@@ -65,8 +65,9 @@ function mutation(storage: ReturnType<typeof memory>["storage"]): ActivityMutati
     locks: {
       async request(name, options, action) {
         expect(name).toBe(SAFE_ACTIVITY_LOCK);
+        if (options.ifAvailable) throw new Error("Expected a queued persistence lock");
         options.signal.throwIfAborted();
-        return action();
+        return action({ name, mode: "exclusive" });
       },
     },
   };
@@ -1104,10 +1105,11 @@ describe("retained import snapshots", () => {
       ...mutation(storage),
       intent: "orphan-cleanup",
       locks: {
-        async request(_name, supplied, action) {
+        async request(name, supplied, action) {
+          if (supplied.ifAvailable) throw new Error("Expected a queued persistence lock");
           await gate;
           supplied.signal.throwIfAborted();
-          return action();
+          return action({ name, mode: "exclusive" });
         },
       },
     };
@@ -1806,10 +1808,12 @@ describe("generation-fenced snapshot repair", () => {
     vi.useFakeTimers();
     const { storage } = memory();
     bookmarks(storage);
-    const waiting = {
-      request<T>(_name: string, options: { signal: AbortSignal }, _action: () => T): Promise<T> {
+    const waiting: NonNullable<ActivityMutation["locks"]> = {
+      request(_name, options, _action) {
+        if (options.ifAvailable) throw new Error("Expected a queued persistence lock");
+        const signal = options.signal;
         return new Promise((_finish, fail) =>
-          options.signal.addEventListener("abort", () => fail(options.signal.reason), {
+          signal.addEventListener("abort", () => fail(signal.reason), {
             once: true,
           }),
         );
@@ -1836,9 +1840,10 @@ describe("generation-fenced snapshot repair", () => {
         async request(name, supplied, action) {
           expect(name).toBe(SAFE_ACTIVITY_LOCK);
           expect(supplied.mode).toBe("exclusive");
+          expect(supplied.ifAvailable).toBeUndefined();
           held = true;
           try {
-            return action();
+            return action({ name, mode: "exclusive" });
           } finally {
             held = false;
           }
@@ -1878,10 +1883,12 @@ describe("generation-fenced snapshot repair", () => {
 it("retains a returned page when its lock deadline expires, without making an unlocked write", async () => {
   const { storage } = memory();
   bookmarks(storage);
-  const locks = {
-    request<T>(_name: string, options: { signal: AbortSignal }, _action: () => T): Promise<T> {
+  const locks: NonNullable<ActivityMutation["locks"]> = {
+    request(_name, options, _action) {
+      if (options.ifAvailable) throw new Error("Expected a queued persistence lock");
+      const signal = options.signal;
       return new Promise((_done, fail) =>
-        options.signal.addEventListener("abort", () => fail(options.signal.reason), { once: true }),
+        signal.addEventListener("abort", () => fail(signal.reason), { once: true }),
       );
     },
   };

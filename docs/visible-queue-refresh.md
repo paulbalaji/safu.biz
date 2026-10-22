@@ -11,7 +11,9 @@ A saved Safe's foreground Overview or transaction list checks pending and multis
 History sequentially. Pending observes page zero; History can follow a bounded
 window to its previous successful checkpoint. The next check starts sixty seconds
 after the previous cycle settles; focus and returning to the view can check sooner when
-source freshness permits. Checks do not overlap. Missing-category bootstrap still
+source freshness permits. A tab skips automatic acquisition while another tab
+owns the account's refresh lock; its next scheduled cycle checks freshness again.
+Checks do not overlap. Missing-category bootstrap still
 has priority. No saved-account scan runs in the background.
 
 Hidden documents, transaction detail/Review routes, other account sections, open

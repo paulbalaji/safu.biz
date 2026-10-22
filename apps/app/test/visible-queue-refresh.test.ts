@@ -112,19 +112,22 @@ function fixture() {
   const gates = new Map<string, Promise<void>>();
   const locks: NonNullable<ActivityAccess["locks"]> = {
     async request(name, options, action) {
-      const previous = gates.get(name) ?? Promise.resolve();
+      const previous = gates.get(name);
+      if (options.ifAvailable) {
+        expect("signal" in options).toBe(false);
+        if (previous) return action(null);
+      }
       let release = () => {};
-      gates.set(
-        name,
-        new Promise((resolve) => {
-          release = resolve;
-        }),
-      );
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      gates.set(name, gate);
       await previous;
       try {
-        options.signal.throwIfAborted();
-        return await action();
+        options.signal?.throwIfAborted();
+        return await action({ name, mode: "exclusive" });
       } finally {
+        if (gates.get(name) === gate) gates.delete(name);
         release();
       }
     },
@@ -446,6 +449,83 @@ describe("selected visible queue freshness", () => {
     const f = fixture();
     await Promise.all([f.run(), f.run()]);
     expect(f.acquire).toHaveBeenCalledTimes(1);
+  });
+  it("settles a contended automatic tab before the owner releases without reading or penalizing its next cycle", async () => {
+    const f = fixture();
+    const owner = new AbortController();
+    let release: (() => void) | undefined;
+    let admitted: (() => void) | undefined;
+    const ready = new Promise<void>((resolve) => {
+      admitted = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const primary = new VisibleQueueRefresh().run(scope, {
+      ...f.options,
+      signal: owner.signal,
+      onAdmitted: async () => {
+        admitted?.();
+        await held;
+      },
+    });
+    const cancelled = expect(primary).rejects.toThrow("Owner navigation");
+    await ready;
+    const before = f.data.get(SAFE_ACTIVITY_KEY);
+    const reads = vi.spyOn(f.storage, "getItem");
+    f.storage.setItem.mockClear();
+    const observe = vi.fn(async () => {});
+    const peer = new VisibleQueueRefresh();
+    let settled = false;
+    const contender = peer.run(scope, { ...f.options, onAdmitted: observe }).then((result) => {
+      settled = true;
+      return result;
+    });
+    try {
+      await vi.waitFor(() => expect(settled).toBe(true));
+      await expect(contender).resolves.toBeUndefined();
+      expect(reads).not.toHaveBeenCalled();
+      expect(observe).not.toHaveBeenCalled();
+      expect(f.known).not.toHaveBeenCalled();
+      expect(f.acquire).not.toHaveBeenCalled();
+      expect(f.storage.setItem).not.toHaveBeenCalled();
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    } finally {
+      owner.abort(new Error("Owner navigation"));
+      release?.();
+    }
+    await cancelled;
+    await expect(peer.run(scope, { ...f.options, onAdmitted: observe })).resolves.toMatchObject({
+      kind: "page",
+      result: { persisted: true },
+    });
+    expect(observe).toHaveBeenCalledOnce();
+    expect(f.known).toHaveBeenCalledOnce();
+    expect(f.acquire).toHaveBeenCalledOnce();
+  });
+  it("checks cancellation inside a granted nonblocking callback before reading or observing", async () => {
+    const f = fixture();
+    const reads = vi.spyOn(f.storage, "getItem");
+    const observe = vi.fn(async () => {});
+    f.storage.setItem.mockClear();
+    await expect(
+      new VisibleQueueRefresh().run(scope, {
+        ...f.options,
+        onAdmitted: observe,
+        locks: {
+          async request(name, options, action) {
+            expect(options).toEqual({ mode: "exclusive", ifAvailable: true });
+            f.controller.abort(new Error("Navigation before grant"));
+            return action({ name, mode: "exclusive" });
+          },
+        },
+      }),
+    ).rejects.toThrow("Navigation before grant");
+    expect(reads).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
+    expect(f.known).not.toHaveBeenCalled();
+    expect(f.acquire).not.toHaveBeenCalled();
+    expect(f.storage.setItem).not.toHaveBeenCalled();
   });
   it("fences a scope clear during acquisition without retaining a late result", async () => {
     const f = fixture();

@@ -585,6 +585,14 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         check();
       });
       assert.ok(held);
+      // Overview's optional display read has a real quiet period. Observe its
+      // result before History navigation can legitimately cancel that read.
+      await tab.getByTestId("token-discovery-error").waitFor();
+      assert.equal(
+        ledger.filter((entry) => entry.path.startsWith("/api/token-discovery?")).length,
+        1,
+        "The planned Overview token discovery settled exactly once",
+      );
       const before = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
       assert.ok(before);
       const prior = loadSafeActivity({
@@ -907,6 +915,21 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
         wallets,
         deadlineMs: mode === "deadline" ? 30000 : undefined,
       });
+    } catch (failure) {
+      console.error(
+        JSON.stringify({
+          phase: "history-discovery-failure",
+          engine,
+          mode,
+          ledger,
+          active: [...active],
+          held: held !== undefined,
+          wallets,
+          errors,
+          external,
+        }),
+      );
+      throw failure;
     } finally {
       if (held) await held.abort().catch(() => undefined);
       await context.close();

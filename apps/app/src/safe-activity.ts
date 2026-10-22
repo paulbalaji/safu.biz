@@ -29,8 +29,10 @@ export type ActivityGeneration = z.infer<typeof generationSchema>;
 interface ActivityLocks {
   request<T>(
     name: string,
-    options: { mode: "exclusive"; signal: AbortSignal },
-    action: () => T,
+    options:
+      | { mode: "exclusive"; signal: AbortSignal; ifAvailable?: never }
+      | { mode: "exclusive"; ifAvailable: true; signal?: never },
+    action: (lock: Lock | null) => T,
   ): Promise<T>;
 }
 export interface ActivityAccess {

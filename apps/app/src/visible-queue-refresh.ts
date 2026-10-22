@@ -89,9 +89,12 @@ export class VisibleQueueRefresh {
     return locks
       .request(
         `safu.visible-queue:${activityScope(scope)}`,
-        { mode: "exclusive", signal },
-        async () => {
+        // Automatic work skips a busy tab rather than queueing a second cycle.
+        // Native Web Locks forbid combining ifAvailable with an AbortSignal.
+        { mode: "exclusive", ifAvailable: true },
+        async (lock) => {
           signal.throwIfAborted();
+          if (!lock) return undefined;
           const stored = loadSafeActivity(options.storage);
           const bookmarks = loadSavedSafes(options.storage);
           if (
