@@ -246,7 +246,14 @@ export async function runRecoveryEvidenceWorkerBrowser(
   try {
     const first = await freshPage("198.51.100.151");
     await reviewed(first, input.mainEvidence);
-    await first.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await first
+      .locator(".review-approvals")
+      .getByRole("group", {
+        name: "Collected current-owner approvals: 2; required: 2",
+        exact: true,
+      })
+      .filter({ hasText: "2 / 2" })
+      .waitFor();
     const exported = first.waitForEvent("download");
     await first.getByTestId("export-recovery-evidence").click();
     const compactFile = join(input.reportDirectory, "compact-recovered-evidence.json");
@@ -299,17 +306,24 @@ export async function runRecoveryEvidenceWorkerBrowser(
       (await first.getByRole("heading", { level: 1 }).textContent())?.trim(),
       "Review transaction",
     );
-    const approvalStatus = (await first.getByTestId("review-approval-status").textContent()) ?? "";
+    const approvalStatus =
+      (await first
+        .locator(".review-approvals")
+        .getByTestId("review-approval-status")
+        .textContent()) ?? "";
     assert.match(approvalStatus, /current threshold is reached/i);
     assert.match(approvalStatus, /block/i);
     assert.equal(
       (
         await first
-          .getByTestId("transaction-timeline")
-          .getByLabel("2 of 2 current-owner approvals")
+          .locator(".review-approvals")
+          .getByRole("group", {
+            name: "Collected current-owner approvals: 2; required: 2",
+            exact: true,
+          })
           .textContent()
       )?.trim(),
-      "2/2",
+      "2 / 2",
     );
     const optionalApproval = first.getByTestId("owner-approval-disclosure");
     const beforeOptional = api.length;
@@ -324,7 +338,14 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await first.close();
     const execute = await freshPage("198.51.100.152", true);
     await reviewed(execute, input.mainEvidence, compactFile);
-    await execute.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await execute
+      .locator(".review-approvals")
+      .getByRole("group", {
+        name: "Collected current-owner approvals: 2; required: 2",
+        exact: true,
+      })
+      .filter({ hasText: "2 / 2" })
+      .waitFor();
     const proposalDownload = execute.waitForEvent("download");
     await revealExactTransactionFields(execute);
     await execute.getByTestId("export-proposal").click();
@@ -524,7 +545,14 @@ export async function runRecoveryEvidenceWorkerBrowser(
     await input.removeOwner();
     const removed = await freshPage("198.51.100.154");
     await reviewed(removed, input.futureEvidence);
-    await removed.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+    await removed
+      .locator(".review-approvals")
+      .getByRole("group", {
+        name: "Collected current-owner approvals: 1; required: 2",
+        exact: true,
+      })
+      .filter({ hasText: "1 / 2" })
+      .waitFor();
     assert.equal(await removed.getByTestId("approval-stale").count(), 0);
     const excluded = removed.getByTestId("retained-approvals");
     assert.ok((await excluded.textContent())?.includes(input.removedOwner));

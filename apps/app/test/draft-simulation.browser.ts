@@ -343,17 +343,20 @@ try {
     }
     async function noAuthority() {
       assert.match(
-        await page.getByTestId("review-approval-status").innerText(),
+        await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
         /^Owner set checked at block .+\. 2 more current-owner approvals are required\.$/,
       );
       assert.equal(
         (
           await page
-            .getByTestId("transaction-timeline")
-            .getByLabel("0 of 2 current-owner approvals")
+            .locator(".review-approvals")
+            .getByRole("group", {
+              name: "Collected current-owner approvals: 0; required: 2",
+              exact: true,
+            })
             .textContent()
         )?.trim(),
-        "0/2",
+        "0 / 2",
       );
       assert.equal(await page.getByTestId("simulation-summary").count(), 0);
       assert.equal(await page.getByTestId("execute-transaction").isEnabled(), false);

@@ -1111,15 +1111,15 @@ async function runChecks() {
             },
           };
           const file = new File([payload], "held-approvals.json", { type: "application/json" });
-          const nativeText = file.text.bind(file);
+          const nativeText = file.text;
           Object.defineProperty(file, "text", {
-            value: async () => {
+            value: async function (this: File) {
               control.reads += 1;
               await held;
-              return nativeText().finally(() => {
+              return nativeText.call(this).finally(() => {
                 control.settled += 1;
               });
-            },
+            }.bind(file),
           });
           Reflect.set(window, "safuHeldApprovalFile", control);
           const transfer = new DataTransfer();

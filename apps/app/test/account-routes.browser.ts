@@ -555,7 +555,12 @@ async function run(browser: Browser, engine: string, width: number) {
     allowInspection = true;
     await page.getByTestId("open-imported-proposal").click();
     await page.getByTestId("transaction-review").waitFor();
-    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    const reviewApprovals = page.locator(".review-approvals");
+    const approvalCount = reviewApprovals.getByRole("group", {
+      name: "Collected current-owner approvals: 2; required: 2",
+      exact: true,
+    });
+    await approvalCount.filter({ hasText: "2 / 2" }).waitFor();
     await page.screenshot({
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-approval-review.png`),
       fullPage: true,
@@ -569,10 +574,18 @@ async function run(browser: Browser, engine: string, width: number) {
       calls: calls.length,
       wallet: walletCalls,
       signatures: await page.getByTestId("signature-output").inputValue(),
-      quorum: await page.getByTestId("approval-count").innerText(),
-      snapshot: await page.getByTestId("approval-snapshot").innerText(),
+      quorum: await approvalCount.innerText(),
+      readiness: await reviewApprovals.getByTestId("review-approval-status").innerText(),
+      currentOwners: (
+        await page.getByTestId("owner-checklist").locator(":scope > summary").textContent()
+      )?.trim(),
       simulationDisabled: await page.getByTestId("simulate-execution").isDisabled(),
     };
+    assert.equal(
+      beforeDisclosure.readiness,
+      "Owner set checked at block 123. The current threshold is reached.",
+    );
+    assert.equal(beforeDisclosure.currentOwners, `Current owners (${owners.length})`);
     const exactApprovals = await validateOwnerSignatures(
       proposal,
       ownerSignatureSchema.array().parse(JSON.parse(beforeDisclosure.signatures)),
@@ -606,10 +619,14 @@ async function run(browser: Browser, engine: string, width: number) {
       await page.getByTestId("signature-output").inputValue(),
       beforeDisclosure.signatures,
     );
-    assert.equal(await page.getByTestId("approval-count").innerText(), beforeDisclosure.quorum);
+    assert.equal(await approvalCount.innerText(), beforeDisclosure.quorum);
     assert.equal(
-      await page.getByTestId("approval-snapshot").innerText(),
-      beforeDisclosure.snapshot,
+      await reviewApprovals.getByTestId("review-approval-status").innerText(),
+      beforeDisclosure.readiness,
+    );
+    assert.equal(
+      (await page.getByTestId("owner-checklist").locator(":scope > summary").textContent())?.trim(),
+      beforeDisclosure.currentOwners,
     );
     assert.equal(
       await page.getByTestId("simulate-execution").isDisabled(),
@@ -624,7 +641,7 @@ async function run(browser: Browser, engine: string, width: number) {
     await page.keyboard.press("Enter");
     await page.locator("#main:focus").waitFor();
     assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
-    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await approvalCount.filter({ hasText: "2 / 2" }).waitFor();
     await page.goBack();
     await expectPath(page, detail);
     assert.equal(await page.getByTestId("transaction-review").isVisible(), true);
@@ -634,7 +651,7 @@ async function run(browser: Browser, engine: string, width: number) {
     await expectPath(page, detail);
     await page.getByTestId("stay-on-review").click();
     assert.equal(await page.getByTestId("proposal-hash").innerText(), proposal.safeTxHash);
-    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await approvalCount.filter({ hasText: "2 / 2" }).waitFor();
     await page.goBack();
     await page.getByTestId("review-exit-dialog").waitFor();
     await page.getByTestId("leave-review").click();
@@ -659,13 +676,13 @@ async function run(browser: Browser, engine: string, width: number) {
     await expectPath(page, detail);
     allowInspection = true;
     await page.getByTestId("open-imported-proposal").click();
-    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await approvalCount.filter({ hasText: "2 / 2" }).waitFor();
     await page.goForward();
     await page.getByTestId("review-exit-dialog").waitFor();
     await expectPath(page, detail);
     await page.getByTestId("stay-on-review").click();
     assert.equal(await page.getByTestId("proposal-hash").innerText(), proposal.safeTxHash);
-    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await approvalCount.filter({ hasText: "2 / 2" }).waitFor();
     await page.goForward();
     await page.getByTestId("review-exit-dialog").waitFor();
     await page.getByTestId("leave-review").click();
