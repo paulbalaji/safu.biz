@@ -309,6 +309,7 @@ try {
             walletCalls.push(method),
           );
           const quietMetadata: { sourceDescriptionId: string; dateOnly: boolean }[] = [];
+          const presentationChecks: unknown[] = [];
           const errors: string[] = [],
             reads: string[] = [];
           const safeName = ["long", "review"].includes(nativeMode)
@@ -976,6 +977,50 @@ try {
           await page.waitForFunction(
             () => !document.body.textContent?.includes("Importing transaction pages:"),
           );
+          if (nativeMode !== "ordering") {
+            const completion = page.getByTestId("activity-import-progress").filter({
+              hasText:
+                /^Transaction import checks finished\. Each category shows what was available\.$/,
+            });
+            await completion.waitFor({ state: "attached" });
+            assert.equal(await completion.getAttribute("role"), "status");
+            assert.equal(await completion.getAttribute("aria-hidden"), null);
+            assert.equal(
+              await page
+                .getByRole("status")
+                .filter({
+                  hasText:
+                    /^Transaction import checks finished\. Each category shows what was available\.$/,
+                })
+                .count(),
+              1,
+              "The routine completion remains exposed as a live status",
+            );
+            const completionStyle = await completion.evaluate((element) => {
+              const style = getComputedStyle(element);
+              const box = element.getBoundingClientRect();
+              return {
+                position: style.position,
+                width: box.width,
+                height: box.height,
+                overflow: style.overflow,
+                clipPath: style.clipPath,
+                display: style.display,
+                visibility: style.visibility,
+                hidden: element.hasAttribute("hidden"),
+                hiddenAncestor: element.closest('[hidden],[aria-hidden="true"]') !== null,
+              };
+            });
+            assert.equal(completionStyle.position, "absolute");
+            assert.equal(completionStyle.width, 1);
+            assert.equal(completionStyle.height, 1);
+            assert.equal(completionStyle.overflow, "hidden");
+            assert.equal(completionStyle.clipPath, "inset(50%)");
+            assert.notEqual(completionStyle.display, "none");
+            assert.equal(completionStyle.visibility, "visible");
+            assert.equal(completionStyle.hidden || completionStyle.hiddenAncestor, false);
+            presentationChecks.push({ kind: "routine-completion-status", ...completionStyle });
+          }
           if (nativeMode === "warning") {
             const warning = page.getByTestId("activity-recovery");
             await warning
@@ -987,10 +1032,37 @@ try {
               !warningClasses.includes("error") && !warningClasses.includes("error-message"),
               "Snapshot recovery retains warning severity",
             );
-            await warning.getByRole("button", { name: /download/i }).waitFor();
+            assert.equal(await warning.isVisible(), true);
+            assert.equal(await warning.getAttribute("role"), "status");
+            assert.equal(
+              await warning.evaluate((element) => element.matches(".overview-import-complete")),
+              false,
+            );
+            const download = warning.getByRole("button", { name: /download/i });
+            await download.waitFor();
+            const warningStyle = await warning.evaluate((element) => {
+              const style = getComputedStyle(element);
+              const box = element.getBoundingClientRect();
+              return { clipPath: style.clipPath, width: box.width, height: box.height };
+            });
+            assert.equal(warningStyle.clipPath, "none");
+            assert.ok(warningStyle.width > 1 && warningStyle.height > 1);
+            assert.equal(await download.isVisible(), true);
+            presentationChecks.push({ kind: "retained-storage-warning", ...warningStyle });
             assert(
               await warning.evaluate((element) => element.scrollHeight <= element.clientHeight),
             );
+          }
+          if (nativeMode === "clock") {
+            const discoveryFailure = page.getByTestId("token-discovery-error");
+            assert.equal(await discoveryFailure.isVisible(), true);
+            assert.equal(await discoveryFailure.getAttribute("role"), "alert");
+            assert.match(await discoveryFailure.innerText(), /unavailable/i);
+            assert.equal(
+              await discoveryFailure.evaluate((element) => getComputedStyle(element).clipPath),
+              "none",
+            );
+            presentationChecks.push({ kind: "asset-discovery-failure", visible: true });
           }
           assert.equal(
             reads.filter((path) => path === "/api/token").length,
@@ -1050,6 +1122,7 @@ try {
             });
             evidence.push({
               quietMetadata,
+              presentationChecks,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1197,6 +1270,30 @@ try {
             );
             const rows = page.locator(".overview-pending-row");
             assert.equal(await rows.count(), 3, "Preview keeps its three-row limit");
+            const separators = await rows.evaluateAll((elements) =>
+              elements.slice(1).map((element) => {
+                const description = element.previousElementSibling;
+                const style = getComputedStyle(element, "::before");
+                return {
+                  previousDescription: description?.classList.contains("sr-only") === true,
+                  previousRow:
+                    description?.previousElementSibling?.classList.contains(
+                      "overview-pending-row",
+                    ) === true,
+                  width: style.borderTopWidth,
+                  style: style.borderTopStyle,
+                  color: style.borderTopColor,
+                };
+              }),
+            );
+            assert.equal(separators.length, 2);
+            for (const separator of separators) {
+              assert.equal(separator.previousDescription && separator.previousRow, true);
+              assert.equal(separator.width, "1px");
+              assert.equal(separator.style, "solid");
+              assert.notEqual(separator.color, "rgba(0, 0, 0, 0)");
+            }
+            presentationChecks.push({ kind: "adjacent-row-separators", separators });
             const expectedProposals = [
               ...orderingProposals
                 .slice(0, 2)
@@ -1262,6 +1359,7 @@ try {
             assert.deepEqual(errors, []);
             evidence.push({
               quietMetadata,
+              presentationChecks,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1360,6 +1458,7 @@ try {
             );
             evidence.push({
               quietMetadata,
+              presentationChecks,
               engine: engine.name(),
               nativeMode,
               width,
@@ -1484,6 +1583,7 @@ try {
             );
             evidence.push({
               quietMetadata,
+              presentationChecks,
               engine: engine.name(),
               scenario: "source-clock",
               ageTickReads: 0,
@@ -1641,6 +1741,7 @@ try {
             evidence.push({
               engine: engine.name(),
               scenario: "quiet-unknown-source-date",
+              presentationChecks,
               width,
               changedSourceObservations: changedRows,
               sourceDescriptionId: unknownDescriptionId,
@@ -1656,26 +1757,91 @@ try {
           if (nativeMode === "zero") {
             const primaryRow = page.locator(".overview-pending-row").first();
             const queueLink = page.getByTestId("overview-open-transactions");
-            const backgroundBefore = await primaryRow.evaluate(
-              (element) => getComputedStyle(element).backgroundColor,
+            const beforeInteractionReads = [...reads];
+            const beforeInteractionStore = await page.evaluate(() =>
+              localStorage.getItem("safu.safe-activity.v1"),
             );
+            const rowAppearance = () =>
+              primaryRow.evaluate((element) => {
+                const style = getComputedStyle(element);
+                const box = element.getBoundingClientRect();
+                return {
+                  background: style.backgroundColor,
+                  stroke: style.boxShadow,
+                  radius: style.borderRadius,
+                  outlineWidth: style.outlineWidth,
+                  outlineStyle: style.outlineStyle,
+                  outlineColor: style.outlineColor,
+                  hover: element.matches(":hover"),
+                  focusVisible:
+                    element === document.activeElement && element.matches(":focus-visible"),
+                  width: box.width,
+                  height: box.height,
+                };
+              });
+            await queueLink.focus();
+            await page.mouse.move(0, 0);
+            const neutral = await rowAppearance();
+            assert.equal(neutral.hover || neutral.focusVisible, false);
+            assert.ok(neutral.width >= 44 && neutral.height >= 44);
+            assert.equal(neutral.radius, "4px");
             await primaryRow.hover();
-            await page.waitForTimeout(150);
-            const backgroundAfter = await primaryRow.evaluate(
-              (element) => getComputedStyle(element).backgroundColor,
+            const hovered = await rowAppearance();
+            assert.equal(hovered.hover, true);
+            assert.equal(hovered.focusVisible, false);
+            assert.equal(
+              hovered.background,
+              neutral.background,
+              "Pointer feedback does not fill the row",
             );
-            assert.notEqual(backgroundAfter, backgroundBefore, "Pending cards expose hover state");
+            assert.notEqual(
+              hovered.stroke,
+              neutral.stroke,
+              "Pointer feedback exposes an inset border",
+            );
+            assert.match(hovered.stroke, /inset/);
+            assert.equal(hovered.width, neutral.width);
+            assert.equal(hovered.height, neutral.height);
+            await page.mouse.move(0, 0);
             await queueLink.focus();
             // macOS WebKit includes links in native traversal with Option+Tab.
             await page.keyboard.press(engine === webkit ? "Alt+Shift+Tab" : "Shift+Tab");
+            const rowFocusState = await rowAppearance();
             assert.equal(
-              await primaryRow.evaluate(
-                (element) =>
-                  element === document.activeElement && element.matches(":focus-visible"),
-              ),
+              rowFocusState.focusVisible,
               true,
               "Pending cards expose native keyboard focus",
             );
+            assert.equal(rowFocusState.hover, false);
+            assert.equal(
+              rowFocusState.background,
+              neutral.background,
+              "Keyboard feedback does not fill the row",
+            );
+            assert.notEqual(rowFocusState.stroke, neutral.stroke);
+            assert.match(rowFocusState.stroke, /inset/);
+            assert.equal(rowFocusState.outlineWidth, "2px");
+            assert.equal(rowFocusState.outlineStyle, "solid");
+            assert.notEqual(rowFocusState.outlineColor, "rgba(0, 0, 0, 0)");
+            assert.equal(rowFocusState.width, neutral.width);
+            assert.equal(rowFocusState.height, neutral.height);
+            assert.deepEqual(
+              reads,
+              beforeInteractionReads,
+              "Preview interaction adds no API reads",
+            );
+            assert.equal(
+              await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+              beforeInteractionStore,
+              "Preview interaction preserves retained source bytes",
+            );
+            assert.deepEqual(walletCalls, []);
+            presentationChecks.push({
+              kind: "preview-pointer-keyboard",
+              neutral,
+              hovered,
+              focused: rowFocusState,
+            });
           }
           assert.equal(
             await page.getByTestId("add-token-address").isVisible(),
@@ -1872,6 +2038,7 @@ try {
           assert.deepEqual(errors, []);
           evidence.push({
             quietMetadata,
+            presentationChecks,
             engine: engine.name(),
             nativeMode,
             width,
@@ -1891,7 +2058,9 @@ try {
     [],
     "Review identity and New reserve disjoint hit targets at every width",
   );
-  console.log(JSON.stringify(evidence, null, 2));
+  console.log(
+    JSON.stringify({ report: resolve(output, "results.json"), records: evidence.length }),
+  );
 } catch (failure) {
   fixtureFailed = true;
   fixtureFailure = failure;

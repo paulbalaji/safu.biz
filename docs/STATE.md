@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #185](https://github.com/paulbalaji/safu.biz/pull/185), `41d1295e0170a317fd6ace452e63d29224127168`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #185](https://github.com/paulbalaji/safu.biz/pull/185), source `41d1295e0170a317fd6ace452e63d29224127168`, Worker `88ab2222-d0d9-4a00-b031-60393acfa4fe` at 100% traffic. |
+| Main      | [PR #186](https://github.com/paulbalaji/safu.biz/pull/186), `744e63cff70648e5d82d017b3b6aaf58f38b5203`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #186](https://github.com/paulbalaji/safu.biz/pull/186), source `744e63cff70648e5d82d017b3b6aaf58f38b5203`, Worker `fb7504c2-ecc3-4109-bb05-f722db9f868d` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -42,6 +42,19 @@ reads, two unchanged retained reads and four disabled-route refusals. Original
 retained bytes and expiry remained intact. Marketing assets were unchanged.
 These controlled local and deployment checks do not establish physical-wallet
 acceptance or complete account history.
+
+PR #186 moves the selector and byte count for recognized transfer Review into the
+existing closed decoding disclosure. Exact quantities, identities, operation and
+unverified interpretation remain visible; incomplete and other fallback diagnostics
+retain their headers. Forty-two focused tests, all 1,665 App tests, required checks
+and build passed. The full two-engine Queue and transfer-vector campaigns passed
+50 contexts and 106 captures; independent review covered all artifact hashes and
+selected images, not every image. All sixteen PR and sixteen distinct main checks
+passed. The immutable App release passed 140 exact-byte asset reads across four
+origins and the same three protected, two unchanged retained and four disabled-route
+checks before and after deployment. Original retained bytes and expiry were
+preserved; marketing assets were unchanged. Physical-wallet and complete workflow
+acceptance remain separate.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only

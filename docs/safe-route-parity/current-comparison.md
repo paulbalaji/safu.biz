@@ -12,8 +12,9 @@ account state of `app.safe.global`.
 The original chapters retain their earlier Safu baseline. This follow-up records
 the current primary surfaces and a completed, finite screenshot batch. It does
 not replace the original route inventory or establish complete visual, functional
-or authorization parity. New screenshot evidence is original upstream Storybook
-rendering with its own synthetic mocks; there are no new hosted route captures.
+or authorization parity. The seven-frame supplement below is original upstream Storybook rendering with
+its own synthetic mocks. The separately dated hosted observations later in this
+follow-up have different provenance and scope.
 
 ## Primary surface comparison at the current source
 
@@ -85,11 +86,47 @@ repository. The unchanged private v12 atlas has 501 PNGs; the separate v13
 supplement adds these seven, including all three rejected diagnostic frames.
 Artifact count is not coverage or passing-test count.
 
+## Hosted read-only observations — 22 October 2026
+
+A separate anonymous Chromium capture observed the public Safe Wallet interface
+at `app.safe.global`, displaying **v1.104.0**, at 1280 px and 390 px. The hosted
+upstream commit is **unknown (`null`)**. The displayed version does not establish
+commit identity or equivalence with the pinned web-v1.103.0 source atlas above.
+That atlas and its original synthetic Storybook evidence remain historical,
+separately attributed references.
+
+The account was added to an anonymous local Watchlist, then the actual visible
+navigation links were followed. No wallet was connected and no transaction was
+signed, submitted or executed. Requests were restricted to permitted public GET
+reads; RPC POSTs and other disallowed requests were refused. These restrictions
+remain part of the observed state, rather than being bypassed to obtain a cleaner
+picture.
+
+| Hosted surface          | Newly observed reference                                                                         | Scope and limitations                                                                                                                                                                                                                                                                                                   |
+| ----------------------- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/transactions/history` | Loaded chronological rows, closed and with one actual row expanded, at both widths: four frames. | The expanded contract-call row shows recipient/token identity, data bytes and an audit log with Created, two Signed entries and Executed. This is visible hosted evidence, not independent verification of signatures, quorum or execution. Nested Transaction details, Show more and audit controls were not operated. |
+| `/balances`             | Assets Tokens table on desktop and an asset card at narrow width: two frames.                    | The table shows Asset, Price, Balance, Weight, Value and Actions; the narrow card presents token identity, amount and value. Send/Swap were not used. The observed values do not establish onchain balances, price accuracy, valuation or a complete holdings inventory.                                                |
+
+Broken token logos remain visible. A blockchain-connection error toast appears in
+the narrow History frames and expanded desktop History frame. The Assets table
+also retains an unexplained trailing blank panel. These are limitations of the
+actual references; the captures were not repaired or substituted. The narrow
+Assets layout was confirmed from its actual card and DOM, even though the
+capture helper's table-only detector did not recognize that layout.
+
+These six frames add genuine hosted layout and read-only disclosure references.
+They do not establish matched Safu/Safe transaction parity, complete History or
+Assets coverage, filters, pagination, export, Send again, wallet behavior or a full
+workflow. The frozen **26 page / 13 workflow** missing-reference counts below are
+unchanged; revising individual cards requires a separate scoped inventory review.
+Images and private qualification receipts remain outside this repository.
+
 ## Remaining evidence inventory
 
-The additional frames close **zero full routes and zero full workflows**. They
-map to workflow cards that already had references, so the frozen availability
-counts remain unchanged:
+The seven-frame Storybook supplement closes **zero full routes and zero full
+workflows** and maps to workflow cards that already had references. The later
+hosted observations are scoped read-only references and have not been used to
+recompute this frozen inventory:
 
 | Inventory                                                       | Any screenshot reference | Meaningful or partial state reference | No screenshot reference |
 | --------------------------------------------------------------- | -----------------------: | ------------------------------------: | ----------------------: |
