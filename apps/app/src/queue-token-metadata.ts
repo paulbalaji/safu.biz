@@ -20,7 +20,7 @@ export class QueueTokenTargets {
     const transient = input.transient;
     const rows = safeActivityRows(
       account,
-      transient && matches(transient) ? transient : undefined,
+      transient && matches(transient) ? [transient] : undefined,
       input.kind === "history" ? "history" : undefined,
     )
       .filter(({ page, row }) =>

@@ -521,6 +521,10 @@ jobs:
         env:
           SAFU_CI_MEMORY_DIAGNOSTICS: "1"
         run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
+      - name: Discover History bursts in Chromium and WebKit
+        env:
+          SAFU_VISIBLE_HISTORY_DISCOVERY: "1"
+        run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-history-discovery.json" pnpm app:visible-queue-refresh
       - name: Decode visible History and later selector targets in both browsers
         run: SAFU_SELECTOR_COVERAGE_REPORT="$RUNNER_TEMP/safu-selector-coverage" pnpm app:selector-coverage
       - name: Decode immediate nested Review calls in both browsers

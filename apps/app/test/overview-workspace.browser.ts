@@ -1327,7 +1327,7 @@ try {
                 !stored ||
                 typeof stored !== "object" ||
                 !("schemaVersion" in stored) ||
-                stored.schemaVersion !== "safu.safe-activity.v5" ||
+                stored.schemaVersion !== "safu.safe-activity.v6" ||
                 !("entries" in stored) ||
                 !Array.isArray(stored.entries) ||
                 !("scopes" in stored) ||

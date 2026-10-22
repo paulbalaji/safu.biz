@@ -20,6 +20,8 @@ import {
   SAFE_ACTIVITY_LOCK,
   type ActivityMutation,
   saveSafeActivityPage,
+  saveHistoryDiscoveryPages,
+  admitHistoryDiscovery,
   removeSafeActivity,
   safeActivityRows,
   activityPage,
@@ -611,7 +613,7 @@ describe("bounded History observations", () => {
       { ...mutation(storage), ...admitted },
     );
     expect(late).toMatchObject({ persisted: false, discarded: "scope" });
-    expect(late.transient).toBeUndefined();
+    expect(late.transientPages).toBeUndefined();
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
     expect(ordinaryActivityPages(late.accounts[0]).map((source) => source.offset)).toEqual([0]);
@@ -653,7 +655,7 @@ describe("bounded History observations", () => {
       );
       expect(late.discarded).toBe(operation === "clear" ? "scope" : "generation");
       expect(late.persisted).toBe(false);
-      expect(late.transient).toBeUndefined();
+      expect(late.transientPages).toBeUndefined();
       expect(late.accounts).toEqual([]);
       expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
       expect(storage.setItem).not.toHaveBeenCalled();
@@ -703,12 +705,12 @@ describe("bounded History observations", () => {
     const changed = observed("history", [99, 98]);
     const result = await saveSafeActivityPage(first.accounts, changed, mutation(storage));
     expect(result.persisted).toBe(false);
-    expect(result.transient).toEqual(changed);
+    expect(result.transientPages).toEqual([changed]);
     expect(result.warning).toContain("changed without a new retrieval identity");
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
     expect(
-      safeActivityRows(result.accounts[0], changed).map(
+      safeActivityRows(result.accounts[0], [changed]).map(
         ({ row: record }) => record.proposal.transaction.nonce,
       ),
     ).toEqual(["6", "5"]);
@@ -741,7 +743,7 @@ describe("bounded History observations", () => {
         refresh(storage),
       );
       expect(result.persisted).toBe(false);
-      expect(result.transient?.retrievedAt).toBe(at);
+      expect(result.transientPages?.[0]?.retrievedAt).toBe(at);
       expect(result.warning).toContain("download it before continuing");
       expect(JSON.stringify(result.accounts)).toBe(original);
       expect(data.get(SAFE_ACTIVITY_KEY)).toBe(bytes);
@@ -749,12 +751,12 @@ describe("bounded History observations", () => {
     }, Promise.resolve());
     expect(storage.setItem).not.toHaveBeenCalled();
     expect(result.accounts[0]?.entries).toHaveLength(20);
-    expect(safeActivityRows(result.accounts[0], fresh)).toHaveLength(42);
+    expect(safeActivityRows(result.accounts[0], [fresh])).toHaveLength(42);
     const html = renderToStaticMarkup(
       <SafeActivity
         scope={scope}
         account={result.accounts[0]}
-        transient={fresh}
+        transient={[fresh]}
         warning={result.warning}
         busy={false}
         paused
@@ -809,7 +811,7 @@ describe("bounded History observations", () => {
         .map((snapshot) => JSON.stringify(snapshot)),
     ).toEqual(pages.map((snapshot) => JSON.stringify(snapshot)));
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
-      "safu.safe-activity.v5",
+      "safu.safe-activity.v6",
     );
   });
 });
@@ -850,7 +852,7 @@ describe("scope-fenced automatic import", () => {
     const before = data.get(SAFE_ACTIVITY_KEY);
     const late = await saveSafeActivityPage(first.accounts, page(), { ...access, ...fence });
     expect(late.discarded).toBe("scope");
-    expect(late.transient).toBeUndefined();
+    expect(late.transientPages).toBeUndefined();
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     const admit = vi.fn();
     await expect(admitSafeActivityScope(scope, fence, admit, access)).rejects.toThrow(/changed/);
@@ -908,7 +910,7 @@ describe("scope-fenced automatic import", () => {
       ...fence,
     });
     expect(late.discarded).toBe("generation");
-    expect(late.transient).toBeUndefined();
+    expect(late.transientPages).toBeUndefined();
     await expect(checkSafeActivityFence(scope, fence, access)).rejects.toThrow(/changed/);
   });
   it("does not automatically retry a retained initial error or append another initial into a continuation", async () => {
@@ -944,7 +946,7 @@ describe("scope-fenced automatic import", () => {
     const pageValue = page();
     const unavailable = { storage, generation: "legacy" as const, initialOnly: true };
     const noLock = await saveSafeActivityPage([], pageValue, unavailable);
-    expect(noLock.transient).toEqual(pageValue);
+    expect(noLock.transientPages).toEqual([pageValue]);
     expect(data.has(SAFE_ACTIVITY_KEY)).toBe(false);
     await expect(captureSafeActivityFence({ chainId: 1, safe }, unavailable)).rejects.toThrow(
       /lock/,
@@ -955,7 +957,7 @@ describe("scope-fenced automatic import", () => {
       return data.get(key) ?? null;
     });
     const readFailed = await saveSafeActivityPage([], pageValue, options);
-    expect(readFailed.transient).toEqual(pageValue);
+    expect(readFailed.transientPages).toEqual([pageValue]);
     expect(readFailed.warning).toMatch(/only in this tab/);
     expect(data.has(SAFE_ACTIVITY_KEY)).toBe(false);
   });
@@ -969,7 +971,7 @@ describe("scope-fenced automatic import", () => {
     await removeSafeActivity([], scope, options);
     const refused = await saveSafeActivityPage([], page(), { storage, ...fence });
     expect(refused.discarded).toBe("scope");
-    expect(refused.transient).toBeUndefined();
+    expect(refused.transientPages).toBeUndefined();
   });
 });
 
@@ -1031,7 +1033,7 @@ describe("retained import snapshots", () => {
     const before = data.get(SAFE_ACTIVITY_KEY);
     const late = await saveSafeActivityPage(initial.accounts, page(), mutation(storage));
     expect(late.discarded).toBe("generation");
-    expect(late.transient).toBeUndefined();
+    expect(late.transientPages).toBeUndefined();
     expect(late.accounts).toEqual([]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
   });
@@ -1047,7 +1049,7 @@ describe("retained import snapshots", () => {
       const failed = page({ status, rows: [], examined: 0 });
       const result = await saveSafeActivityPage(initial.accounts, failed, mutation(storage));
       expect(result.accounts).toEqual(initial.accounts);
-      expect(result.transient).toEqual(failed);
+      expect(result.transientPages).toEqual([failed]);
       expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     }, Promise.resolve());
   });
@@ -1186,7 +1188,7 @@ describe("retained import snapshots", () => {
     expect(failed.persisted).toBe(false);
     expect(failed.warning).toMatch(/kept only in this tab/);
     expect(failed.accounts).toEqual(initial.accounts);
-    expect(failed.transient).toEqual(incoming);
+    expect(failed.transientPages).toEqual([incoming]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     const cleared = await removeSafeActivity(
       initial.accounts,
@@ -1210,7 +1212,7 @@ describe("retained import snapshots", () => {
     expect(full.warning).toContain(
       "There is room for snapshots from 32 Safes. Clear a snapshot first.",
     );
-    expect(full.transient).toEqual(page());
+    expect(full.transientPages).toEqual([page()]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     data.delete(SAFE_ACTIVITY_KEY);
     storage.setItem.mockImplementation(() => {
@@ -1278,7 +1280,7 @@ describe("retained import snapshots", () => {
     const failed = await saveSafeActivityPage(accounts, incoming, mutation(storage));
     expect(failed.persisted).toBe(false);
     expect(failed.accounts).toEqual(accounts);
-    expect(failed.transient).toEqual(incoming);
+    expect(failed.transientPages).toEqual([incoming]);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
     expect(new TextEncoder().encode(before).byteLength).toBeLessThanOrEqual(
       MAX_SAFE_ACTIVITY_BYTES,
@@ -1640,7 +1642,7 @@ describe("explicit source import work", () => {
 });
 
 describe("generation-fenced snapshot repair", () => {
-  it("hydrates valid v1 without writes, then preserves every page in explicit v5 roles", async () => {
+  it("hydrates valid v1 without writes, then preserves every page in explicit v6 roles", async () => {
     const { storage, data } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
@@ -1663,7 +1665,7 @@ describe("generation-fenced snapshot repair", () => {
     const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
     expect(result.persisted).toBe(true);
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
-      schemaVersion: "safu.safe-activity.v5",
+      schemaVersion: "safu.safe-activity.v6",
       generation: "legacy",
       scopes: [],
       entries: [original[0], page({ kind: "history" }), original[1]].map((snapshot) => ({
@@ -1767,14 +1769,14 @@ describe("generation-fenced snapshot repair", () => {
     const generation = await captureActivityGeneration(options);
     data.set(SAFE_ACTIVITY_KEY, "{broken");
     const unknown = await saveSafeActivityPage([], page(), { ...options, generation });
-    expect(unknown.transient).toEqual(page());
+    expect(unknown.transientPages).toEqual([page()]);
     expect(unknown.discarded).toBeUndefined();
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe("{broken");
     await resetUnreadableSafeActivity("{broken", options);
     const marker = data.get(SAFE_ACTIVITY_KEY);
     const stale = await saveSafeActivityPage([], page(), { ...options, generation });
     expect(stale.discarded).toBe("generation");
-    expect(stale.transient).toBeUndefined();
+    expect(stale.transientPages).toBeUndefined();
     expect(stale.warning).toMatch(/snapshots changed/i);
     expect(data.get(SAFE_ACTIVITY_KEY)).toBe(marker);
     const admit = vi.fn();
@@ -1791,7 +1793,7 @@ describe("generation-fenced snapshot repair", () => {
     await expect(captureActivityGeneration({ storage })).rejects.toThrow(/could not be locked/);
     const result = await saveSafeActivityPage([], page(), { storage, generation: "legacy" });
     expect(result.persisted).toBe(false);
-    expect(result.transient).toEqual(page());
+    expect(result.transientPages).toEqual([page()]);
     expect(storage.setItem).toHaveBeenCalledTimes(1); // bookmark setup only
     const admit = vi.fn();
     await expect(admitSafeActivity("legacy", admit, { storage })).rejects.toThrow();
@@ -1884,7 +1886,7 @@ it("retains a returned page when its lock deadline expires, without making an un
   };
   const result = await saveSafeActivityPage([], page(), { storage, generation: "legacy", locks });
   expect(result.persisted).toBe(false);
-  expect(result.transient).toEqual(page());
+  expect(result.transientPages).toEqual([page()]);
   expect(result.discarded).toBeUndefined();
   expect(storage.setItem).toHaveBeenCalledTimes(1);
 });
@@ -2482,7 +2484,7 @@ describe("ordinary and nonce-filtered query identities", () => {
     const fresh = filtered("8", "2026-10-17T00:00:00Z");
     const result = await saveSafeActivityPage(stored.accounts, fresh, mutation(storage));
     expect(result.persisted).toBe(false);
-    expect(result.transient).toEqual(fresh);
+    expect(result.transientPages).toEqual([fresh]);
     expect(result.warning).toMatch(/kept only in this tab/);
     expect(JSON.stringify(loadSafeActivity(storage))).toBe(before);
     expect(
@@ -2579,3 +2581,241 @@ it.each(["absent", "present", "partial"] as const)(
     expect(JSON.stringify(account)).toBe(before);
   },
 );
+
+describe("atomic History discovery checkpoint", () => {
+  const scope = { chainId: 1, safe };
+  const now = Date.parse("2026-10-17T12:00:00Z");
+  const oldAt = "2026-10-16T12:00:00Z";
+  function source(nonces: number[], offset = 0, retrievedAt = oldAt, hasMore = true) {
+    return page({
+      kind: "history",
+      offset,
+      retrievedAt,
+      hasMore,
+      nextOffset: hasMore && offset < 18 ? offset + 2 : null,
+      rows: nonces.map((nonce) => {
+        const input = row({}, "9007199254740993");
+        return {
+          ...input,
+          proposal: createProposal({
+            ...scope,
+            transaction: { ...input.proposal.transaction, nonce: String(nonce) },
+          }),
+          source: { ...input.source, isExecuted: true, executionDate: "2099-01-01T00:00:00Z" },
+        };
+      }),
+    });
+  }
+  function setup(full = false) {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
+    const f = memory();
+    bookmarks(f.storage);
+    const head = source([6, 5]);
+    const pages = full
+      ? Array.from({ length: 10 }, (_, index) =>
+          source([26 - index * 2, 25 - index * 2], index * 2),
+        )
+      : [head, source([4, 3], 2)];
+    const pending = (full ? pages : [source([9, 8])]).map((snapshot) =>
+      page({
+        ...snapshot,
+        kind: "pending",
+        rows: snapshot.rows.map((record) => ({
+          ...record,
+          source: { ...record.source, isExecuted: false, executionDate: null },
+        })),
+      }),
+    );
+    const originals = [...pages, ...pending];
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v5",
+        generation: "legacy",
+        entries: originals.map((snapshotValue) => ({ role: "ordinary", page: snapshotValue })),
+        scopes: [],
+      }),
+    );
+    return { ...f, originals, oldHead: pages[0] ?? head };
+  }
+  async function admit(f: ReturnType<typeof setup>) {
+    const options = {
+      ...mutation(f.storage),
+      refreshKind: "history" as const,
+      refreshFence: activityRefreshFence(loadSafeActivity(f.storage), scope, "history"),
+    };
+    const anchor = await admitHistoryDiscovery(scope, options);
+    return { ...options, refreshFence: anchor.refreshFence };
+  }
+  it("hydrates v5 without writes and seeds v6 only at actual admission, preserving exact ordinary pages", async () => {
+    const f = setup();
+    const original = f.data.get(SAFE_ACTIVITY_KEY);
+    f.storage.setItem.mockClear();
+    expect(loadSafeActivity(f.storage).warning).toBeUndefined();
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+    await admit(f);
+    const stored = JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null");
+    expect(stored.schemaVersion).toBe("safu.safe-activity.v6");
+    expect(f.storage.setItem).toHaveBeenCalledOnce();
+    expect(stored.entries).toEqual(
+      f.originals.map((snapshotValue) => ({ role: "ordinary", page: snapshotValue })),
+    );
+    expect(JSON.parse(original ?? "null").entries).toEqual(stored.entries);
+    expect(stored.scopes[0].historyDiscovery).toEqual({
+      checkpoint: {
+        hashes: f.oldHead.rows.map((recordValue) => recordValue.proposal.safeTxHash),
+        observation: { kind: "history", offset: 0, retrievedAt: oldAt },
+      },
+    });
+  });
+  it("does not turn a capped partial head into the next cycle's successful anchor", async () => {
+    const f = setup();
+    const options = await admit(f);
+    const checkpoint = loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint;
+    const pages = Array.from({ length: 10 }, (_, index) =>
+      source([50 - index * 2, 49 - index * 2], index * 2, new Date(now).toISOString()),
+    );
+    const result = await saveHistoryDiscoveryPages(
+      loadSafeActivity(f.storage).accounts,
+      { pages, discovery: { outcome: "bounded_incomplete", transport: "job" } },
+      options,
+    );
+    expect(result.persisted).toBe(true);
+    expect(result.scopes?.[0]?.historyDiscovery).toEqual({
+      checkpoint,
+      gap: { checkedAt: now, outcome: "bounded_incomplete" },
+    });
+    expect(
+      result.accounts[0]?.entries
+        .filter(({ role }) => role === "ordinary")
+        .map(({ page: snapshotValue }) => snapshotValue),
+    ).toEqual(f.originals);
+    const nextOptions = await admit(f);
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint).toEqual(
+      checkpoint,
+    );
+    vi.setSystemTime(now + 60_000);
+    const repeatedPages = pages.map((snapshotValue) => ({
+      ...snapshotValue,
+      retrievedAt: new Date(now + 60_000).toISOString(),
+    }));
+    const repeated = await saveHistoryDiscoveryPages(
+      result.accounts,
+      { pages: repeatedPages, discovery: { outcome: "bounded_incomplete", transport: "job" } },
+      nextOptions,
+    );
+    expect(repeated.persisted).toBe(true);
+    expect(repeated.accounts[0]?.entries).toHaveLength(result.accounts[0]?.entries.length ?? -1);
+    expect(repeated.scopes?.[0]?.historyDiscovery?.checkpoint).toEqual(checkpoint);
+    expect(
+      repeatedPages.every((snapshotValue) =>
+        repeated.accounts[0]?.entries.some(
+          (entry) => JSON.stringify(entry.page) === JSON.stringify(snapshotValue),
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      repeated.accounts[0]?.entries
+        .filter(({ role }) => role === "ordinary")
+        .map(({ page: snapshotValue }) => snapshotValue),
+    ).toEqual(f.originals);
+    const finalOptions = await admit(f);
+    const later = source([50, 49], 0, new Date(now + 120_000).toISOString());
+    vi.setSystemTime(now + 120_000);
+    await expect(
+      saveHistoryDiscoveryPages(
+        repeated.accounts,
+        { pages: [later], discovery: { outcome: "checkpoint_overlap", transport: "job" } },
+        finalOptions,
+      ),
+    ).resolves.toMatchObject({ persisted: false, transientPages: [later] });
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint).toEqual(
+      checkpoint,
+    );
+  });
+  it.each(["capacity", "quota"] as const)(
+    "keeps old bytes/checkpoint on %s refusal and preserves every exact new page for download",
+    async (failure) => {
+      const f = setup(failure === "capacity");
+      const options = await admit(f);
+      const before = f.data.get(SAFE_ACTIVITY_KEY);
+      const checkpoint = loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint;
+      const overlap = f.oldHead.rows[0];
+      if (!overlap) throw new Error("Missing anchor");
+      const head = source([90, 89], 0, new Date(now).toISOString());
+      const continuation = page({
+        ...source([88, 87], 2, new Date(now).toISOString()),
+        rows: [source([88, 87], 2, new Date(now).toISOString()).rows[0], overlap].filter(
+          (recordValue) => recordValue !== undefined,
+        ),
+      });
+      if (failure === "quota")
+        f.storage.setItem.mockImplementation(() => {
+          throw new Error("Synthetic quota");
+        });
+      const result = await saveHistoryDiscoveryPages(
+        loadSafeActivity(f.storage).accounts,
+        {
+          pages: [head, continuation],
+          discovery: { outcome: "checkpoint_overlap", transport: "job" },
+        },
+        options,
+      );
+      expect(result.persisted).toBe(false);
+      expect(result.transientPages).toEqual([head, continuation]);
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+      expect(loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint).toEqual(
+        checkpoint,
+      );
+      expect(result.warning).toMatch(/download/i);
+      const again = await saveHistoryDiscoveryPages(
+        result.accounts,
+        {
+          pages: [head, continuation],
+          discovery: { outcome: "checkpoint_overlap", transport: "job" },
+        },
+        options,
+      );
+      expect(again.persisted).toBe(false);
+      expect(again.transientPages).toEqual([head, continuation]);
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    },
+  );
+  it("rejects shifted, foreign or future retrievals and a replaced ordinary-window fence without checkpoint advancement", async () => {
+    const f = setup();
+    const options = await admit(f);
+    const before = f.data.get(SAFE_ACTIVITY_KEY);
+    const head = source([9, 8], 0, new Date(now).toISOString());
+    const tail = source([7, 6], 2, new Date(now).toISOString());
+    await [
+      { ...tail, safe: other },
+      { ...tail, retrievedAt: "2099-01-01T00:00:00Z" },
+      { ...tail, rows: head.rows },
+    ].reduce<Promise<void>>(async (previous, bad) => {
+      await previous;
+      await expect(
+        saveHistoryDiscoveryPages(
+          loadSafeActivity(f.storage).accounts,
+          { pages: [head, bad], discovery: { outcome: "checkpoint_overlap", transport: "job" } },
+          options,
+        ),
+      ).rejects.toThrow();
+    }, Promise.resolve());
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    await saveSafeActivityPage(
+      loadSafeActivity(f.storage).accounts,
+      source([8, 7], 0, new Date(now - 1000).toISOString()),
+      mutation(f.storage),
+    );
+    const replacement = f.data.get(SAFE_ACTIVITY_KEY);
+    expect(
+      await saveHistoryDiscoveryPages(
+        loadSafeActivity(f.storage).accounts,
+        { pages: [head, tail], discovery: { outcome: "checkpoint_overlap", transport: "job" } },
+        options,
+      ),
+    ).toMatchObject({ persisted: false, discarded: "scope" });
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(replacement);
+  });
+});

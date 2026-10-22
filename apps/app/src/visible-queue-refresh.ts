@@ -1,5 +1,6 @@
 import type { SafeImportPage, SafeImportQuery } from "@safu/core/safe-import";
 import type { SafeStateSnapshot } from "@safu/core";
+import { historyDiscoveryStop, type ActivityRefreshPages } from "@safu/core/import-job";
 import { loadSavedSafes } from "./saved-safes.js";
 import {
   activityScope,
@@ -8,9 +9,11 @@ import {
   checkPendingRefreshFence,
   loadSafeActivity,
   activityPage,
+  admitHistoryDiscovery,
   recordPendingRefreshFailure,
   safeActivityScopeState,
   saveSafeActivityPage,
+  saveHistoryDiscoveryPages,
   type ActivityAccess,
   type ActivityGeneration,
   type ActivityScopeState,
@@ -56,8 +59,16 @@ export class VisibleQueueRefresh {
     input: Scope,
     options: ActivityAccess & {
       signal: AbortSignal;
+      /** Shared whole-cycle deadline; the caller signal remains independently identifiable. */
+      deadline?: AbortSignal;
       known: (scope: Scope, signal: AbortSignal) => Promise<SafeImportPage | undefined>;
-      acquire: (scope: Scope, signal: AbortSignal, nonceFloor?: string) => Promise<SafeImportPage>;
+      acquire: (
+        scope: Scope,
+        signal: AbortSignal,
+        nonceFloor?: string,
+        historyAnchors?: readonly string[],
+        caller?: AbortSignal,
+      ) => Promise<ActivityRefreshPages>;
       now?: () => number;
       monotonic?: () => number;
       kind?: SafeImportQuery["kind"];
@@ -70,7 +81,8 @@ export class VisibleQueueRefresh {
     const freshMs = options.recurrent ? VISIBLE_ACTIVITY_REFRESH_MS : VISIBLE_QUEUE_FRESH_MS;
     const now = options.now ?? Date.now;
     const monotonic = options.monotonic ?? (() => performance.now());
-    const signal = AbortSignal.any([options.signal, AbortSignal.timeout(30000)]);
+    const deadline = options.deadline ?? AbortSignal.timeout(30000);
+    const signal = AbortSignal.any([options.signal, deadline]);
     const locks = options.locks ?? (typeof navigator === "undefined" ? undefined : navigator.locks);
     if (!locks) return undefined; // No unlocked automatic refresh.
     let attempted: { key: string; fence: string } | undefined;
@@ -102,17 +114,30 @@ export class VisibleQueueRefresh {
           )
             return undefined;
           const lastFailure = kind === "pending" ? state.pendingRefresh : state.historyRefresh;
+          const freshness =
+            kind === "history" && state.historyDiscovery?.gap
+              ? state.historyDiscovery.checkpoint?.observation.retrievedAt
+              : page.retrievedAt;
           if (
-            recentQueueCheck(Date.parse(page.retrievedAt), now(), freshMs) ||
+            (freshness && recentQueueCheck(Date.parse(freshness), now(), freshMs)) ||
+            (kind === "history" &&
+              state.historyDiscovery?.gap &&
+              recentQueueCheck(state.historyDiscovery.gap.checkedAt, now(), freshMs)) ||
             (lastFailure && recentQueueCheck(lastFailure.checkedAt, now()))
           )
             return undefined;
-          const fence = {
+          let fence = {
             generation: stored.generation,
             scopeEpoch: state.epoch,
             refreshFence: activityRefreshFence(stored, scope, kind),
             ...(kind === "history" ? { refreshKind: kind } : {}),
           };
+          let historyAnchors: readonly string[] | undefined;
+          if (kind === "history") {
+            const admitted = await admitHistoryDiscovery(scope, { ...options, ...fence, signal });
+            fence = { ...fence, refreshFence: admitted.refreshFence };
+            historyAnchors = admitted.hashes;
+          }
           const key = `${activityScope(scope)}:${kind}`;
           const attemptKey = JSON.stringify(fence);
           const previous = this.attempts.get(key);
@@ -155,14 +180,14 @@ export class VisibleQueueRefresh {
           };
           let known: SafeImportPage | undefined;
           try {
-            known = await options.known(scope, signal);
+            known = kind === "pending" ? await options.known(scope, signal) : undefined;
           } catch {
             signal.throwIfAborted();
             return recordFailure("unavailable");
           }
           signal.throwIfAborted();
           await checkPendingRefreshFence(scope, mutation);
-          let next: SafeImportPage;
+          let window: ActivityRefreshPages;
           if (
             known &&
             known.status === "ok" &&
@@ -171,19 +196,78 @@ export class VisibleQueueRefresh {
             Date.parse(known.retrievedAt) > Date.parse(page.retrievedAt) &&
             recentQueueCheck(Date.parse(known.retrievedAt), now(), freshMs)
           )
-            next = known;
+            window = { pages: [known] };
           else {
             try {
-              next =
-                nonceFloor === undefined
-                  ? await options.acquire(scope, signal)
-                  : await options.acquire(scope, signal, nonceFloor);
+              window =
+                kind === "history"
+                  ? await options.acquire(scope, signal, undefined, historyAnchors, options.signal)
+                  : nonceFloor === undefined
+                    ? await options.acquire(scope, signal)
+                    : await options.acquire(scope, signal, nonceFloor);
             } catch {
               signal.throwIfAborted();
               return recordFailure("unavailable");
             }
           }
-          signal.throwIfAborted();
+          if (signal.aborted) {
+            options.signal.throwIfAborted();
+            if (
+              kind !== "history" ||
+              !deadline.aborted ||
+              !(signal.reason instanceof DOMException) ||
+              signal.reason.name !== "TimeoutError" ||
+              window.pages.length === 0
+            )
+              signal.throwIfAborted();
+            // Read-only recovery: the operation deadline forbids any new lock or write.
+            // Other categories may have changed while this exact History fence stayed valid.
+            const current = loadSafeActivity(options.storage);
+            const saved = loadSavedSafes(options.storage);
+            const currentScope = safeActivityScopeState(current, scope);
+            if (
+              current.warning ||
+              saved.warning ||
+              current.generation !== fence.generation ||
+              currentScope.epoch !== fence.scopeEpoch ||
+              !currentScope.automatic ||
+              !saved.safes.some((item) => activityScope(item) === activityScope(scope)) ||
+              activityRefreshFence(current, scope, "history") !== fence.refreshFence
+            )
+              return undefined;
+            try {
+              historyDiscoveryStop(window.pages, historyAnchors ?? [], now());
+              if (
+                window.pages.some(
+                  (snapshot) => snapshot.chainId !== scope.chainId || snapshot.safe !== scope.safe,
+                )
+              )
+                return undefined;
+            } catch {
+              return undefined;
+            }
+            options.signal.throwIfAborted();
+            return {
+              kind: "page" as const,
+              result: {
+                ...current,
+                persisted: false,
+                transientPages: window.pages,
+                downloadOnly: true as const,
+                recoveryFence: {
+                  generation: fence.generation,
+                  scopeEpoch: fence.scopeEpoch,
+                  refreshFence: fence.refreshFence,
+                },
+                warning:
+                  "History refresh timed out. The received source pages are available to download; retained snapshots are unchanged.",
+              },
+            };
+          }
+          const next = window.pages[0];
+          if (!next) return recordFailure("unavailable");
+          if (kind === "pending" && (window.pages.length !== 1 || window.discovery !== undefined))
+            return recordFailure("partial");
           if (
             next.chainId !== scope.chainId ||
             next.safe !== scope.safe ||
@@ -196,9 +280,20 @@ export class VisibleQueueRefresh {
             Date.parse(next.retrievedAt) <= Date.parse(page.retrievedAt)
           )
             return recordFailure(next.status === "ok" ? "partial" : next.status);
+          if (kind === "history") {
+            if (!window.discovery) return recordFailure("partial");
+            try {
+              historyDiscoveryStop(window.pages, historyAnchors ?? [], now());
+            } catch {
+              return recordFailure("partial");
+            }
+          }
           return {
             kind: "page" as const,
-            result: await saveSafeActivityPage(stored.accounts, next, mutation),
+            result:
+              kind === "history"
+                ? await saveHistoryDiscoveryPages(stored.accounts, window, mutation)
+                : await saveSafeActivityPage(stored.accounts, next, mutation),
           };
         },
       )
@@ -206,10 +301,6 @@ export class VisibleQueueRefresh {
         // Navigation cancellation is not a source refusal or a fifteen-minute retry penalty.
         if (
           options.signal.aborted &&
-          !(
-            options.signal.reason instanceof DOMException &&
-            options.signal.reason.name === "TimeoutError"
-          ) &&
           attempted &&
           this.attempts.get(attempted.key)?.fence === attempted.fence
         )

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createProposal, type SafeStateSnapshot } from "@safu/core";
 import { zeroAddress } from "viem";
+import type { ActivityRefreshPages } from "@safu/core/import-job";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
 import {
   VisibleQueueRefresh,
@@ -21,6 +22,7 @@ import {
   saveSafeActivityPage,
   type ActivityAccess,
 } from "../src/safe-activity.js";
+import { createImportJobClient } from "../src/import-job-client.js";
 import { saveSavedSafes, upsertSavedSafe } from "../src/saved-safes.js";
 
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
@@ -46,6 +48,45 @@ function page(
     hasMore: false,
   });
 }
+function executedPage(nonces: number[], at: number, offset = 0, hasMore = nonces.length === 2) {
+  return safeImportPageSchema.parse({
+    ...page("history", at),
+    examined: nonces.length,
+    offset,
+    hasMore,
+    nextOffset: hasMore && offset < 18 ? offset + 2 : null,
+    rows: nonces.map((nonce) => ({
+      proposal: createProposal({
+        ...scope,
+        transaction: {
+          to: scope.safe,
+          value: "0",
+          data: "0x",
+          operation: 0,
+          safeTxGas: "0",
+          baseGas: "0",
+          gasPrice: "0",
+          gasToken: zeroAddress,
+          refundReceiver: zeroAddress,
+          nonce: String(nonce),
+        },
+      }),
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: true,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: new Date(at - 1000).toISOString(),
+      },
+    })),
+  });
+}
+
 function fixture() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
@@ -90,13 +131,42 @@ function fixture() {
   };
   const controller = new AbortController();
   const known = vi.fn(async (): Promise<SafeImportPage | undefined> => undefined);
-  const acquire = vi.fn(async () => page("pending", now));
+  const acquire = vi.fn(
+    async (
+      ..._args: [
+        scope: Pick<SafeImportPage, "chainId" | "safe">,
+        signal: AbortSignal,
+        nonceFloor?: string,
+        historyAnchors?: readonly string[],
+        caller?: AbortSignal,
+      ]
+    ) => page("pending", now),
+  );
   const options = {
     storage,
     locks,
     signal: controller.signal,
     known,
-    acquire,
+    acquire: async (
+      ...args: [
+        scope: Pick<SafeImportPage, "chainId" | "safe">,
+        signal: AbortSignal,
+        nonceFloor?: string,
+        historyAnchors?: readonly string[],
+        caller?: AbortSignal,
+      ]
+    ): Promise<ActivityRefreshPages> => {
+      const next = await acquire(...args);
+      return next.kind === "pending"
+        ? { pages: [next] }
+        : {
+            pages: [next],
+            discovery: {
+              outcome: !next.hasMore ? "source_end" : "bounded_incomplete",
+              transport: "direct",
+            },
+          };
+    },
     now: () => now,
     monotonic: () => 1000,
   };
@@ -120,44 +190,7 @@ afterEach(() => {
 describe("selected visible queue freshness", () => {
   it("commits one nonempty History head while preserving known observations and the ordinary cursor", async () => {
     const f = fixture();
-    function history(nonces: number[], at: number) {
-      return safeImportPageSchema.parse({
-        ...page("history", at),
-        examined: nonces.length,
-        hasMore: true,
-        nextOffset: 2,
-        rows: nonces.map((nonce) => ({
-          proposal: createProposal({
-            ...scope,
-            transaction: {
-              to: scope.safe,
-              value: "0",
-              data: "0x",
-              operation: 0,
-              safeTxGas: "0",
-              baseGas: "0",
-              gasPrice: "0",
-              gasToken: zeroAddress,
-              refundReceiver: zeroAddress,
-              nonce: String(nonce),
-            },
-          }),
-          approvalCandidates: [],
-          examinedApprovals: 0,
-          invalidApprovals: 0,
-          unsupportedApprovals: 0,
-          source: {
-            isExecuted: true,
-            isSuccessful: null,
-            transactionHash: null,
-            blockNumber: null,
-            submissionDate: null,
-            executionDate: new Date(at - 1000).toISOString(),
-          },
-        })),
-      });
-    }
-    const original = history([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
+    const original = executedPage([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
     f.data.set(
       SAFE_ACTIVITY_KEY,
       JSON.stringify({
@@ -167,7 +200,7 @@ describe("selected visible queue freshness", () => {
         pages: [page(), original],
       }),
     );
-    const fresh = history([9, 8], now);
+    const fresh = executedPage([9, 8], now);
     f.acquire.mockResolvedValue(fresh);
     const queue = new VisibleQueueRefresh();
     const writes = f.storage.setItem.mock.calls.length;
@@ -186,9 +219,15 @@ describe("selected visible queue freshness", () => {
         .map(({ row }) => row.proposal.transaction.nonce)
         .sort(),
     ).toEqual(["5", "6", "8", "9"]);
-    expect(f.storage.setItem.mock.calls.length - writes).toBe(1);
-    expect(f.known).toHaveBeenCalledOnce();
-    expect(f.acquire).toHaveBeenCalledExactlyOnceWith(scope, expect.any(AbortSignal));
+    expect(f.storage.setItem.mock.calls.length - writes).toBe(2); // One v6 checkpoint admission plus one atomic window.
+    expect(f.known).not.toHaveBeenCalled();
+    expect(f.acquire).toHaveBeenCalledExactlyOnceWith(
+      scope,
+      expect.any(AbortSignal),
+      undefined,
+      original.rows.map((row) => row.proposal.safeTxHash),
+      f.controller.signal,
+    );
     expect(
       await queue.run(scope, { ...f.options, kind: "history", recurrent: true }),
     ).toBeUndefined();
@@ -339,7 +378,7 @@ describe("selected visible queue freshness", () => {
       loadSafeActivity(f.storage).accounts[0]?.entries.map(({ page: snapshot }) => snapshot),
     ).toEqual([f.history, f.continuation, page("pending", now)]);
     expect(JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
-      "safu.safe-activity.v5",
+      "safu.safe-activity.v6",
     );
     await f.run();
     expect(f.acquire).toHaveBeenCalledTimes(1);
@@ -435,7 +474,7 @@ describe("selected visible queue freshness", () => {
     const result = await f.run();
     expect(result).toMatchObject({
       kind: "page",
-      result: { persisted: false, transient: page("pending", now) },
+      result: { persisted: false, transientPages: [page("pending", now)] },
     });
     expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page());
   });
@@ -510,13 +549,7 @@ describe("selected visible queue freshness", () => {
 describe("recurrent selected-account synchronization", () => {
   it("refreshes history zero at sixty seconds and leaves exact other pages and partial pagination intact", async () => {
     const f = fixture();
-    const fresh = {
-      ...page("history", now),
-      examined: 2,
-      duplicates: 2,
-      hasMore: true,
-      nextOffset: 2,
-    };
+    const fresh = executedPage([9, 8], now);
     f.acquire.mockResolvedValue(fresh);
     const before = loadSafeActivity(f.storage)
       .accounts[0]?.entries.map(({ page: snapshot }) => snapshot)
@@ -671,11 +704,14 @@ describe("refresh admission observation and timeout ownership", () => {
   it("retains the fifteen-minute attempt throttle for deadline aborts", async () => {
     const f = fixture();
     const controller = new VisibleQueueRefresh();
+    const deadline = new AbortController();
     f.acquire.mockImplementationOnce(async () => {
-      f.controller.abort(new DOMException("Deadline", "TimeoutError"));
+      deadline.abort(new DOMException("Deadline", "TimeoutError"));
       return page("pending", now);
     });
-    await expect(controller.run(scope, { ...f.options, recurrent: true })).rejects.toThrow();
+    await expect(
+      controller.run(scope, { ...f.options, deadline: deadline.signal, recurrent: true }),
+    ).rejects.toThrow();
     await controller.run(scope, {
       ...f.options,
       signal: new AbortController().signal,
@@ -753,3 +789,299 @@ it("does not reuse an unfiltered normal capture as evidence for a filtered head"
       .filter((p) => p.kind === "pending" && p.offset === 0),
   ).toHaveLength(2);
 });
+
+it.each([true, false])(
+  "discovers the missing seventh only through the same-job History continuation (retained pending: %s)",
+  async (pendingSeventh) => {
+    const f = fixture();
+    const oldHead = executedPage([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
+    const oldTail = executedPage([4, 3], now - VISIBLE_QUEUE_FRESH_MS, 2);
+    const pending = (nonces: number[], offset = 0) =>
+      safeImportPageSchema.parse({
+        ...executedPage(nonces, now - VISIBLE_QUEUE_FRESH_MS, offset),
+        kind: "pending",
+        rows: executedPage(nonces, now - VISIBLE_QUEUE_FRESH_MS, offset).rows.map((row) => ({
+          ...row,
+          source: { ...row.source, isExecuted: false, executionDate: null },
+        })),
+      });
+    const originals = [
+      oldHead,
+      oldTail,
+      pending([9, 8]),
+      ...(pendingSeventh ? [pending([7], 2)] : []),
+    ];
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v5",
+        generation: "legacy",
+        scopes: [],
+        entries: originals.map((snapshotValue) => ({ role: "ordinary", page: snapshotValue })),
+      }),
+    );
+    const originalBytes = originals.map((snapshotValue) => JSON.stringify(snapshotValue));
+    const before = safeActivityRows(loadSafeActivity(f.storage).accounts[0]).find(
+      ({ row }) => row.proposal.transaction.nonce === "7",
+    );
+    expect(before?.page.kind).toBe(pendingSeventh ? "pending" : undefined);
+    const head = executedPage([9, 8], now);
+    const continuation = executedPage([7, 6], now, 2);
+    const acquire = vi.fn<Parameters<VisibleQueueRefresh["run"]>[1]["acquire"]>(
+      async (_scope, signal, floor, anchors) => {
+        signal.throwIfAborted();
+        expect(_scope).toEqual(scope);
+        expect(floor).toBeUndefined();
+        expect(anchors).toEqual(oldHead.rows.map((row) => row.proposal.safeTxHash));
+        expect(
+          safeActivityRows(loadSafeActivity(f.storage).accounts[0], undefined, "history").some(
+            ({ row }) => row.proposal.transaction.nonce === "7",
+          ),
+        ).toBe(false);
+        return {
+          pages: [head, continuation],
+          discovery: { outcome: "checkpoint_overlap", transport: "job" },
+        };
+      },
+    );
+    const result = await new VisibleQueueRefresh().run(scope, {
+      ...f.options,
+      kind: "history",
+      acquire,
+    });
+    expect(result?.kind).toBe("page");
+    if (result?.kind !== "page") throw new Error("Missing window");
+    expect(result.result.persisted).toBe(true);
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(f.known).not.toHaveBeenCalled();
+    const account = result.result.accounts[0];
+    expect(
+      account?.entries
+        .filter(({ role }) => role === "ordinary")
+        .map(({ page: snapshotValue }) => JSON.stringify(snapshotValue)),
+    ).toEqual(originalBytes);
+    expect(account?.entries.filter(({ role }) => role === "latest-history-head")).toEqual([
+      { role: "latest-history-head", page: head },
+    ]);
+    expect(account?.entries.filter(({ role }) => role === "retained-history")).toEqual([
+      { role: "retained-history", page: continuation },
+    ]);
+    const seventh = safeActivityRows(account, undefined, "history").find(
+      ({ row }) => row.proposal.transaction.nonce === "7",
+    );
+    expect(seventh?.page).toEqual(continuation);
+    expect(seventh?.row).toEqual(continuation.rows[0]);
+    expect(seventh?.row.source.isExecuted).toBe(true);
+    expect(seventh?.row.approvalCandidates).toEqual([]);
+    expect(result.result.scopes?.[0]?.historyDiscovery).toEqual({
+      checkpoint: {
+        hashes: head.rows.map((row) => row.proposal.safeTxHash),
+        observation: { kind: "history", offset: 0, retrievedAt: head.retrievedAt },
+      },
+    });
+    expect(originals.map((snapshotValue) => JSON.stringify(snapshotValue))).toEqual(originalBytes);
+  },
+);
+
+it("records duplicated History evidence as partial without replacing its head/checkpoint or bypassing the refusal cooldown", async () => {
+  const f = fixture();
+  const original = loadSafeActivity(f.storage).accounts;
+  const duplicated = safeImportPageSchema.parse({
+    ...page("history", now),
+    examined: 2,
+    duplicates: 2,
+    hasMore: true,
+    nextOffset: 2,
+  });
+  f.acquire.mockResolvedValue(duplicated);
+  const refresh = new VisibleQueueRefresh();
+  const options = { ...f.options, kind: "history" as const, recurrent: true };
+  expect(await refresh.run(scope, options)).toMatchObject({
+    kind: "failure",
+    failure: { outcome: "partial" },
+  });
+  const stored = loadSafeActivity(f.storage);
+  expect(stored.accounts).toEqual(original);
+  expect(stored.scopes?.[0]?.historyDiscovery).toEqual({
+    checkpoint: {
+      hashes: [],
+      observation: { kind: "history", offset: 0, retrievedAt: f.history.retrievedAt },
+    },
+    gap: { checkedAt: now, outcome: "failure" },
+  });
+  expect(stored.scopes?.[0]?.historyRefresh?.outcome).toBe("partial");
+  await refresh.run(scope, { ...options, now: () => now + 60_000 });
+  expect(f.acquire).toHaveBeenCalledOnce();
+});
+
+it.each([
+  "deadline",
+  "caller-timeout",
+  "caller-navigation",
+  "clear",
+  "replacement",
+  "pending-peer",
+] as const)(
+  "keeps accepted History pages download-only only for the owned cycle deadline: %s",
+  async (mode) => {
+    const f = fixture();
+    const history = executedPage([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v4",
+        generation: "legacy",
+        scopes: [],
+        pages: [page(), history],
+      }),
+    );
+    const deadline = new AbortController();
+    const head = executedPage([9, 8], now);
+    const handle = {
+      jobId: "aa".repeat(32),
+      capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    };
+    const ledger: string[] = [];
+    let tailStarted = () => {};
+    const held = new Promise<void>((resolve) => {
+      tailStarted = resolve;
+    });
+    const client = createImportJobClient(async (input, init) => {
+      const path = String(input);
+      const method = init?.method ?? "GET";
+      ledger.push(`${method} ${path}`);
+      if (method === "POST") return Response.json(handle);
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      if (path.endsWith("offset=0"))
+        return Response.json({
+          schemaVersion: "safu.import-job.v1",
+          scope,
+          expiresAt: handle.expiresAt,
+          state: "running",
+          page: head,
+        });
+      expect(path.endsWith("offset=2")).toBe(true);
+      const active = init?.signal;
+      if (!active) throw new Error("Missing bounded request signal");
+      tailStarted();
+      return new Promise<Response>((_resolve, reject) => {
+        active.addEventListener("abort", () => reject(active.reason), { once: true });
+      });
+    });
+    // Same ordering as App: the cycle deadline exists before admission/Safe work;
+    // the client creates its own later deadline only once the job starts.
+    const run = new VisibleQueueRefresh().run(scope, {
+      ...f.options,
+      deadline: deadline.signal,
+      kind: "history",
+      recurrent: true,
+      onAdmitted: async () => "10",
+      acquire: (selected, signal, floor, anchors, caller) =>
+        client.refreshActivityPages(selected, signal, "history", floor, anchors, caller),
+    });
+    await held;
+    if (mode === "clear") f.data.delete(SAFE_ACTIVITY_KEY);
+    if (mode === "replacement")
+      await saveSafeActivityPage(
+        loadSafeActivity(f.storage).accounts,
+        executedPage([8, 7], now - 1),
+        { storage: f.storage, locks: f.options.locks, generation: "legacy" },
+      );
+    if (mode === "pending-peer")
+      await saveSafeActivityPage(loadSafeActivity(f.storage).accounts, page("pending", now - 1), {
+        storage: f.storage,
+        locks: f.options.locks,
+        generation: "legacy",
+      });
+    const before = f.data.get(SAFE_ACTIVITY_KEY);
+    const current = loadSafeActivity(f.storage);
+    f.storage.setItem.mockClear();
+    if (mode === "caller-timeout" || mode === "caller-navigation") {
+      const reason = new DOMException(
+        "Caller left",
+        mode === "caller-timeout" ? "TimeoutError" : "AbortError",
+      );
+      const rejected = expect(run).rejects.toBe(reason);
+      f.controller.abort(reason);
+      await rejected;
+    } else {
+      deadline.abort(new DOMException("Cycle elapsed", "TimeoutError"));
+      const result = await run;
+      if (mode === "clear" || mode === "replacement") expect(result).toBeUndefined();
+      else {
+        expect(result?.kind).toBe("page");
+        if (result?.kind !== "page") throw new Error("Missing bounded recovery");
+        expect(result.result).toMatchObject({
+          persisted: false,
+          downloadOnly: true,
+          transientPages: [head],
+          accounts: current.accounts,
+          recoveryFence: {
+            generation: current.generation,
+            refreshFence: activityRefreshFence(current, scope, "history"),
+          },
+        });
+        expect(result.result.scopes?.[0]?.historyDiscovery?.checkpoint?.hashes).toEqual(
+          history.rows.map((row) => row.proposal.safeTxHash),
+        );
+      }
+    }
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+    expect(ledger).toEqual([
+      "POST /api/import-jobs",
+      `GET /api/import-jobs/${handle.jobId}/pages?kind=history&offset=0`,
+      `GET /api/import-jobs/${handle.jobId}/pages?kind=history&offset=2`,
+      `DELETE /api/import-jobs/${handle.jobId}`,
+    ]);
+  },
+);
+
+it.each(["rate_limited", "auth_required", "unavailable"] as const)(
+  "preserves the fifteen-minute cooldown after a valid head and %s continuation",
+  async (refusal) => {
+    const f = fixture();
+    const history = executedPage([6, 5], now - VISIBLE_QUEUE_FRESH_MS);
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v4",
+        generation: "legacy",
+        scopes: [],
+        pages: [page(), history],
+      }),
+    );
+    const head = executedPage([9, 8], now);
+    const acquire = vi.fn(async (): Promise<ActivityRefreshPages> => ({
+      pages: [head],
+      discovery: { outcome: "failure", transport: "job", refusal },
+    }));
+    const refresh = new VisibleQueueRefresh();
+    const options = { ...f.options, kind: "history" as const, recurrent: true, acquire };
+    expect(await refresh.run(scope, options)).toMatchObject({
+      kind: "page",
+      result: { persisted: true },
+    });
+    const checkpoint = loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint;
+    expect(checkpoint?.hashes).toEqual(history.rows.map((row) => row.proposal.safeTxHash));
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyRefresh).toEqual({
+      checkedAt: now,
+      outcome: refusal,
+    });
+    vi.setSystemTime(now + 60_000);
+    await refresh.run(scope, { ...options, now: () => now + 60_000, monotonic: () => 61_000 });
+    expect(acquire).toHaveBeenCalledOnce();
+    vi.setSystemTime(now + VISIBLE_QUEUE_FRESH_MS);
+    await refresh.run(scope, {
+      ...options,
+      now: () => now + VISIBLE_QUEUE_FRESH_MS,
+      monotonic: () => 901_000,
+    });
+    expect(acquire).toHaveBeenCalledTimes(2);
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.historyDiscovery?.checkpoint).toEqual(
+      checkpoint,
+    );
+  },
+);

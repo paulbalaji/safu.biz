@@ -9,11 +9,14 @@ import {
   importJobCapabilitySchema,
   importJobPageQuerySchema,
   importJobExplanationQuerySchema,
+  historyDiscoveryAnchorsSchema,
+  historyDiscoveryStop,
   type ImportJobScope,
   type ImportJobPurpose,
   type ImportJobPageResponse,
   type ImportJobExplanationResponse,
   type ImportJobTransferResponse,
+  type HistoryDiscoveryOutcome,
 } from "@safu/core/import-job";
 import {
   safeImportPageSchema,
@@ -45,6 +48,8 @@ export interface ImportJobRecord {
   scope: ImportJobScope;
   purpose?: ImportJobPurpose | undefined;
   nonceFloor?: string | undefined;
+  historyAnchors?: string[] | undefined;
+  discovery?: HistoryDiscoveryOutcome | undefined;
   capability: string;
   prefix: string;
   expires: number;
@@ -80,6 +85,7 @@ const startSchema = z
     scope: importJobScopeSchema,
     purpose: importJobPurposeSchema.optional(),
     nonceFloor: safeImportPageSchema.shape.nonceFloor,
+    historyAnchors: historyDiscoveryAnchorsSchema.optional(),
     capability: importJobCapabilitySchema,
     prefix: z
       .string()
@@ -89,6 +95,11 @@ const startSchema = z
   .refine(
     (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
     "A nonce floor requires a visible pending refresh",
+  )
+  .refine(
+    (value) =>
+      (value.purpose === "visible-history-discovery") === (value.historyAnchors !== undefined),
+    "History discovery requires its checkpoint hashes",
   );
 const encoder = new TextEncoder();
 const RECORD_BYTES = IMPORT_JOB_LIMITS.storedBytes - 8192;
@@ -105,6 +116,9 @@ const status = (job: ImportJobRecord): Omit<ImportJobPageResponse, "page"> => ({
   state: job.state,
   expiresAt: new Date(job.expires).toISOString(),
   ...(job.reason ? { reason: job.reason } : {}),
+  ...(job.purpose === "visible-history-discovery" && job.state !== "running"
+    ? { discovery: job.discovery ?? ("failure" as const) }
+    : {}),
 });
 function json(value: unknown, code = 200): Response {
   const body = JSON.stringify(value);
@@ -219,7 +233,8 @@ export class ImportJobController {
               !sameScope(previous.scope, start.scope) ||
               previous.prefix !== start.prefix ||
               previous.purpose !== start.purpose ||
-              previous.nonceFloor !== start.nonceFloor
+              previous.nonceFloor !== start.nonceFloor ||
+              JSON.stringify(previous.historyAnchors) !== JSON.stringify(start.historyAnchors)
             )
               return undefined;
             return previous;
@@ -233,7 +248,7 @@ export class ImportJobController {
             queue:
               start.purpose === "visible-pending-refresh"
                 ? [{ kind: "pending", offset: 0 }]
-                : start.purpose === "visible-history-refresh"
+                : start.purpose === "visible-history-discovery"
                   ? [{ kind: "history", offset: 0 }]
                   : start.purpose === "visible-incoming-transfers"
                     ? [{ kind: "incoming-transfers" }]
@@ -521,10 +536,16 @@ export class ImportJobController {
           return;
         }
         const queue = latest.queue.slice(1);
+        const discovery =
+          latest.purpose === "visible-history-discovery" &&
+          page.schemaVersion === "safu.safe-import.v1" &&
+          page.status === "ok"
+            ? historyDiscoveryStop([...latest.pages, page], latest.historyAnchors ?? [], this.now())
+            : undefined;
         if (
           page.schemaVersion === "safu.safe-import.v1" &&
           latest.purpose !== "visible-pending-refresh" &&
-          latest.purpose !== "visible-history-refresh" &&
+          (latest.purpose !== "visible-history-discovery" || discovery === undefined) &&
           page.status === "ok" &&
           page.nextOffset !== null &&
           page.offset < (IMPORT_JOB_LIMITS.pagesPerKind - 1) * 2
@@ -551,6 +572,9 @@ export class ImportJobController {
           queue: reason ? [] : queue,
           state: reason ? "stopped" : queue.length ? "running" : "complete",
           ...(reason ? { reason } : {}),
+          ...(latest.purpose === "visible-history-discovery" && (reason || discovery)
+            ? { discovery: reason ? "failure" : discovery }
+            : {}),
         };
         if (sourceSize(record) > RECORD_BYTES) {
           await values.write({ ...rest, state: "stopped", reason: "storage_limit", queue: [] });

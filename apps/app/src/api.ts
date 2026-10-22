@@ -75,13 +75,14 @@ import {
   readImportJobPage,
   readKnownPendingPage,
   readPendingTransaction,
-  refreshPendingPage,
+  refreshActivityPages,
   readImportJobExplanation,
   cancelImportJob,
   getImportJobPersistenceWarning,
   readIncomingTransferPage,
 } from "./import-job-client.js";
 import type { SafeTransferActivityQuery } from "@safu/core/safe-transfer-activity";
+import { historyDiscoveryStop, type ActivityRefreshPages } from "@safu/core/import-job";
 
 let backgroundImports = false;
 let importModeKnown = false;
@@ -285,14 +286,17 @@ export const api = {
     scope: { chainId: number; safe: SafeImportQuery["safe"] },
     signal: AbortSignal,
   ) => (backgroundImports ? readKnownPendingPage(scope, signal) : Promise.resolve(undefined)),
-  refreshPendingPage: async (
+  refreshActivityPages: async (
     scope: { chainId: number; safe: SafeImportQuery["safe"] },
     signal: AbortSignal,
     kind: SafeImportQuery["kind"] = "pending",
     nonceFloor?: string,
-  ) => {
+    historyAnchors: readonly string[] = [],
+    caller: AbortSignal = signal,
+  ): Promise<ActivityRefreshPages> => {
     if (!importModeKnown) throw new AppError("Wait for the import source configuration.");
-    if (backgroundImports) return refreshPendingPage(scope, signal, kind, nonceFloor);
+    if (backgroundImports)
+      return refreshActivityPages(scope, signal, kind, nonceFloor, historyAnchors, caller);
     if (nonceFloor !== undefined)
       throw new AppError("Nonce-filtered refresh requires background imports.");
     const query = safeImportQuerySchema.parse({ ...scope, kind, offset: 0 });
@@ -308,7 +312,16 @@ export const api = {
       page.offset !== 0
     )
       throw new AppError("The imported transactions do not match this Safe or requested page.");
-    return page;
+    return kind === "pending"
+      ? { pages: [page] }
+      : {
+          pages: [page],
+          discovery: {
+            outcome:
+              historyDiscoveryStop([page], historyAnchors, Date.now()) ?? "bounded_incomplete",
+            transport: "direct",
+          },
+        };
   },
   safeImport: async (input: SafeImportQuery, signal: AbortSignal) => {
     const query = safeImportQuerySchema.parse(input);

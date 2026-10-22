@@ -90,7 +90,7 @@ interface Props {
   ): void;
   scope: Pick<SafeImportQuery, "chainId" | "safe">;
   account?: SafeActivityAccount | undefined;
-  transient?: SafeImportPage | undefined;
+  transient?: readonly SafeImportPage[] | undefined;
   busy: boolean;
   importing?: boolean;
   currency?:
@@ -351,35 +351,39 @@ function ScopedSafeActivity({
     selectedIncoming,
   ]);
   const current = account && activityScope(account) === activityScope(scope) ? account : undefined;
-  const localPage =
-    transient && activityScope(transient) === activityScope(scope) ? transient : undefined;
+  const localPages = useMemo(() => {
+    const pages = transient ?? [];
+    return pages.filter((page) => activityScope(page) === activityScope(scope));
+  }, [transient, scope.chainId, scope.safe]);
+  const localPage = localPages[0];
   const pages = useMemo(() => {
     const retained = activityPages(current);
-    if (
-      localPage?.status === "ok" &&
-      !retained.some((page) => activityObservationKey(page) === activityObservationKey(localPage))
-    )
-      retained.push(localPage);
+    for (const local of localPages)
+      if (
+        local.status === "ok" &&
+        !retained.some((page) => activityObservationKey(page) === activityObservationKey(local))
+      )
+        retained.push(local);
     return retained;
-  }, [current, localPage]);
+  }, [current, localPages]);
   const displayed = useMemo(() => {
     if (selectedHash) {
       if (selectedKind === "history") {
-        const history = safeActivityRows(current, localPage, "history");
+        const history = safeActivityRows(current, localPages, "history");
         if (history.some(({ row }) => row.proposal.safeTxHash === selectedHash)) return history;
       }
       // Canonical hash URLs omit category and parse as pending. Preserve the latest global
       // observation for that default instead of reopening an older pending copy of History.
-      const fallback = safeActivityRows(current, localPage).find(
+      const fallback = safeActivityRows(current, localPages).find(
         ({ row }) => row.proposal.safeTxHash === selectedHash,
       );
-      return fallback ? safeActivityRows(current, localPage, fallback.page.kind) : [];
+      return fallback ? safeActivityRows(current, localPages, fallback.page.kind) : [];
     }
     return [
-      ...safeActivityRows(current, localPage).filter(({ page }) => page.kind === "pending"),
-      ...safeActivityRows(current, localPage, "history"),
+      ...safeActivityRows(current, localPages).filter(({ page }) => page.kind === "pending"),
+      ...safeActivityRows(current, localPages, "history"),
     ];
-  }, [current, localPage, selectedKind, selectedHash]);
+  }, [current, localPages, selectedKind, selectedHash]);
   const detailKind = selectedHash
     ? (displayed.find(({ row }) => row.proposal.safeTxHash === selectedHash)?.page.kind ??
       selectedKind)
@@ -584,6 +588,15 @@ function ScopedSafeActivity({
     >
       <div className="safe-activity-source-content">
         {refreshNote && <p>{refreshNote}</p>}
+        {refreshState?.historyDiscovery?.gap && (
+          <p>
+            {refreshState.historyDiscovery.gap.outcome === "bounded_incomplete"
+              ? "History refresh reached its limit."
+              : "History refresh stopped early."}{" "}
+            The previous successful checkpoint is unchanged; observed source pages do not establish
+            complete account history.
+          </p>
+        )}
         {(["pending", "history"] as const).map((kind) => {
           const check =
             kind === "pending" ? refreshState?.pendingRefresh : refreshState?.historyRefresh;
@@ -845,6 +858,11 @@ function ScopedSafeActivity({
         </button>
       </div>
       {sourcePanel}
+      {selectedKind === "history" && refreshState?.historyDiscovery?.gap && (
+        <p role="status" data-testid="history-discovery-gap">
+          Some recent transactions may be missing.
+        </p>
+      )}
       {hasTabs && selectedKind === "history" && historyExportError && (
         <p className="inline-error" role="alert" data-testid="history-export-error">
           {historyExportError}
