@@ -143,7 +143,7 @@ export function OverviewPending({
     <aside className="overview-pending" aria-labelledby="overview-pending-heading">
       <div className="overview-section-heading">
         <h2 id="overview-pending-heading">
-          Transactions <span className="badge badge-numeric">{rows.length}</span>
+          Transactions {hasSnapshot && <span className="badge badge-numeric">{rows.length}</span>}
         </h2>
       </div>
       {snapshot.snapshotAt && (
@@ -284,13 +284,7 @@ export function OverviewPending({
                 ? "No imported pending transactions"
                 : "Queue unavailable"}
           </strong>
-          <p>
-            {importing
-              ? "Your queue and history will appear automatically."
-              : hasSnapshot
-                ? "Open transactions to view history and import status."
-                : "Open transactions to check import status."}
-          </p>
+          {importing && <p>Your queue and history will appear automatically.</p>}
         </div>
       )}
       <button

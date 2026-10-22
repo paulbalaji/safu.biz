@@ -327,21 +327,62 @@ describe("overview pending actions", () => {
     expect(markup).not.toContain("Ready to execute");
     expect(JSON.stringify(pages)).toBe(before);
   });
-  it("distinguishes imported empty, unavailable and still importing", () => {
-    expect(render([page([])])).toContain("No imported pending transactions");
-    expect(render([page([], "unsupported")])).toContain("Queue unavailable");
-    expect(render([], true)).toContain("Importing transactions…");
+  it("shows an observed zero while keeping unavailable and loading counts unknown", () => {
+    const empty = render([page([])]);
+    expect(empty).toContain("No imported pending transactions");
+    expect(empty).toContain('class="badge badge-numeric">0</span>');
+    expect(empty).toContain("Source snapshot");
+    expect(empty).not.toContain("Open transactions to view history and import status.");
+    expect(empty.match(/Open transactions/g)).toHaveLength(1);
+    const unavailable = render([page([], "unsupported")]);
+    expect(unavailable).toContain("Queue unavailable");
+    expect(unavailable).not.toContain('class="badge badge-numeric"');
+    expect(unavailable).not.toContain("Open transactions to check import status.");
+    expect(unavailable.match(/Open transactions/g)).toHaveLength(1);
+    const importing = render([], true);
+    expect(importing).toContain("Importing transactions…");
+    expect(importing).toContain("Your queue and history will appear automatically.");
+    expect(importing).not.toContain('class="badge badge-numeric"');
+    expect(render([page([])], true)).toContain('class="badge badge-numeric">0</span>');
+  });
+  it.each([{ nonces: [] }, { nonces: [7, 8] }])(
+    "retains the observed count after a failed refresh: $nonces",
+    ({ nonces }) => {
+      const source = page(nonces);
+      const before = JSON.stringify(source);
+      const markup = render([source], false, state, undefined, [], {
+        generation: "legacy",
+        refreshState: {
+          chainId: 1,
+          safe,
+          epoch: "legacy",
+          automatic: true,
+          pendingRefresh: { checkedAt: Date.now(), outcome: "unavailable" },
+        },
+      });
+      expect(markup).toContain(`class="badge badge-numeric">${nonces.length}</span>`);
+      expect(markup).toContain("Refresh unavailable");
+      expect(markup).toContain("Last import");
+      expect(JSON.stringify(source)).toBe(before);
+    },
+  );
+  it("does not infer a Queue count from a History-only snapshot", () => {
+    const markup = render([page([7], "ok", null, {}, { kind: "history" })]);
+    expect(markup).toContain("Queue unavailable");
+    expect(markup).not.toContain('class="badge badge-numeric"');
   });
   it("does not reuse another chain’s queue or claim it is empty", () => {
     const markup = render([page([7])], false, { ...state, chainId: 10 });
     expect(markup).toContain("Queue unavailable");
     expect(markup).not.toContain("#7");
+    expect(markup).not.toContain('class="badge badge-numeric"');
   });
   it("does not reuse queue context after the selected Safe changes", () => {
     const otherSafe = getAddress(numberToHex(4, { size: 20 }));
     const markup = render([page([9])], false, { ...state, safe: otherSafe });
     expect(markup).toContain("Queue unavailable");
     expect(markup).not.toContain("not in imported queue");
+    expect(markup).not.toContain('class="badge badge-numeric"');
   });
   it("resolves only the exact chain and address and qualifies saved names without replacing canonical context", () => {
     const wrong: Contact[] = [
