@@ -8,6 +8,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
+import { validateOwnerSignatures } from "@safu/core";
 import {
   NATIVE_COORDINATION_LIMITS,
   nativeCoordinationWriteSchema,
@@ -22,6 +23,7 @@ import {
 import {
   CoordinationSqlite,
   coordinationInspection,
+  coordinationOwners,
   coordinationProposal,
   coordinationSafe,
   coordinationSubmission,
@@ -61,6 +63,7 @@ const key = Buffer.alloc(32, 7).toString("base64url");
 const scope = { chainId: 31337, safe: coordinationSafe };
 let alarm = null,
   inspectionCount = 0;
+const time = { now: 1_000_000 };
 const getByName = (name) => {
   assert.equal(name, NATIVE_COORDINATION_NAME);
   return { fetch: (request) => controller.fetch(request) };
@@ -74,7 +77,7 @@ const bindings = {
 };
 const createController = () =>
   new NativeCoordinationController(database, bindings, {
-    now: () => 1_000_000,
+    now: () => time.now,
     equal: timingSafeEqual,
     inspect: async (proposal) => {
       inspectionCount++;
@@ -91,7 +94,7 @@ const createController = () =>
     },
   });
 let controller = createController();
-const app = createApp({ now: () => 1_000_000, nativeCredentialEqual: timingSafeEqual });
+const app = createApp({ now: () => time.now, nativeCredentialEqual: timingSafeEqual });
 const origin = "https://native-coordination.invalid";
 const ownerBase = `${origin}/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api`;
 const nativeBase = `${origin}/api/native/v1/chains/${scope.chainId}/safes/${scope.safe}/proposals`;
@@ -308,6 +311,78 @@ try {
   assert.equal(inspectionCount, beforeUnsupported);
   assert.equal(captures.length, 27);
   assert.equal(inspectionCount, 5);
+
+  // An independently generated second encoding must not replace this owner's
+  // retained evidence. Only an explicit retry of the retained bytes may succeed.
+  const owner = coordinationOwners[0];
+  assert.ok(owner);
+  assert.equal(owner.address, direct.confirmation.owner);
+  const personal = await owner.signMessage({ message: { raw: direct.proposal.safeTxHash } });
+  assert.ok(personal.endsWith("1b") || personal.endsWith("1c"));
+  const personalWire = `0x${personal.slice(2, 130)}${personal.endsWith("1b") ? "1f" : "20"}`;
+  const [alternativeConfirmation] = await validateOwnerSignatures(
+    direct.proposal,
+    [{ owner: owner.address, signature: personalWire }],
+    coordinationOwners.map(({ address }) => address),
+  );
+  assert.ok(alternativeConfirmation);
+  const alternative = alternativeConfirmation.signature;
+  assert.notEqual(alternative, direct.confirmation.signature);
+  time.now += 1000;
+  const conflictStart = captures.length;
+  await assertSdkFailure(
+    () => sdk.confirmTransaction(direct.proposal.safeTxHash, alternative),
+    409,
+    "native_confirmation_conflict",
+  );
+  assert.equal(
+    captures.length,
+    conflictStart + 1,
+    "SDK conflict must not trigger an automatic retry",
+  );
+  const conflictCapture = captures.at(-1);
+  assert.ok(conflictCapture);
+  assert.equal(conflictCapture.status, 409);
+  assert.equal(conflictCapture.method, "POST");
+  assert.equal(
+    conflictCapture.path,
+    `${new URL(ownerBase).pathname}/v1/multisig-transactions/${direct.proposal.safeTxHash}/confirmations/`,
+  );
+  assert.deepEqual(conflictCapture.fields, ["signature"]);
+  assert.equal(conflictCapture.bodySha256, digest(JSON.stringify({ signature: alternative })));
+  assert.deepEqual(
+    nativeCoordinationRecordSchema.parse(
+      await (await nativeCall(`${nativeBase}/${direct.proposal.safeTxHash}`)).json(),
+    ),
+    directResult.record,
+    "Conflicting signature must not change canonical record, owner evidence or expiry",
+  );
+  time.now += 1000;
+  const retryStart = captures.length;
+  assert.deepEqual(
+    await sdk.confirmTransaction(direct.proposal.safeTxHash, direct.confirmation.signature),
+    { signature: direct.confirmation.signature },
+  );
+  assert.equal(captures.length, retryStart + 1, "Retained signature retry must remain explicit");
+  const retryCapture = captures.at(-1);
+  assert.ok(retryCapture);
+  assert.equal(retryCapture.status, 201);
+  assert.equal(retryCapture.method, "POST");
+  assert.equal(retryCapture.path, conflictCapture.path);
+  assert.deepEqual(retryCapture.fields, ["signature"]);
+  assert.equal(
+    retryCapture.bodySha256,
+    digest(JSON.stringify({ signature: direct.confirmation.signature })),
+  );
+  assert.deepEqual(
+    nativeCoordinationRecordSchema.parse(
+      await (await nativeCall(`${nativeBase}/${direct.proposal.safeTxHash}`)).json(),
+    ),
+    directResult.record,
+    "Exact retry after conflict must preserve original bytes and nonrenewed expiry",
+  );
+  assert.equal(captures.length, 31);
+  assert.equal(inspectionCount, 7);
   signal.throwIfAborted();
   const report = {
     scope:
@@ -323,6 +398,10 @@ try {
       explicitUnsupportedReadsAndNextNonce: true,
       exactPendingQuerySerialization: true,
       sdkStatusCodeAndStructuredErrors: true,
+      sdkAlternativeOwnerSignatureConflict: true,
+      conflictPreservesRecordAndExpiry: true,
+      explicitRetainedSignatureRetryAfterConflict: true,
+      noAutomaticRetryAfterConflict: true,
       sdkOriginNullDataAndUnsafeNonceRefused: true,
       unsupportedMetadataDelegatesEstimationAndMixedHistoryRefused: true,
       exactTwoOwnerSignatures: true,
