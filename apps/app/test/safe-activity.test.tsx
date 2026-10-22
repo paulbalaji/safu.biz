@@ -1341,10 +1341,58 @@ describe("Transaction summary hierarchy", () => {
     expect(summary).not.toContain("Pending when imported");
     expect(summary).toContain('aria-label="Source-reported submission time: 2026-10-17T11:59:00Z"');
     expect(html).toContain("Pending when imported. This snapshot may be stale or incomplete.");
-    expect(html.indexOf('class="disclosure safe-activity-retention"')).toBeLessThan(
+    expect(html.indexOf('data-testid="activity-source-panel"')).toBeLessThan(
       html.indexOf('data-testid="safe-activity-pending"'),
     );
     expect(html).toContain('data-testid="clear-safe-activity"');
+  });
+
+  it("links each closed Source trigger to its own mounted evidence panel", () => {
+    const html = renderToStaticMarkup(
+      <>
+        {[safe, other].map((address) => (
+          <SafeActivity
+            key={address}
+            layout="transactions"
+            scope={{ chainId: 1, safe: address }}
+            account={{
+              chainId: 1,
+              safe: address,
+              pages: [page({ safe: address, rows: [row({ safe: address })] })],
+            }}
+            busy={false}
+            paused={false}
+            onReview={() => {}}
+            onContinue={() => {}}
+            onClear={() => {}}
+            onExportTransient={() => {}}
+          />
+        ))}
+      </>,
+    );
+    const triggers = [
+      ...html.matchAll(/<button\b[^>]*data-testid="toggle-activity-source"[^>]*>/g),
+    ];
+    expect(triggers).toHaveLength(2);
+    const panels = new Set<string>();
+    for (const [trigger] of triggers) {
+      const panelId = /aria-controls="([^"]+)"/.exec(trigger)?.[1];
+      const triggerId = /\bid="([^"]+)"/.exec(trigger)?.[1];
+      if (!panelId || !triggerId) throw new Error("Source trigger is missing its panel identity");
+      expect(trigger).toContain('type="button"');
+      expect(trigger).toContain('aria-expanded="false"');
+      expect(panels.has(panelId)).toBe(false);
+      panels.add(panelId);
+      const panelStart = html.indexOf(`<div id="${panelId}"`);
+      expect(panelStart).toBeGreaterThanOrEqual(0);
+      const panel = html.slice(panelStart, html.indexOf(">", panelStart) + 1);
+      expect(panel).toContain('data-testid="activity-source-panel"');
+      expect(panel).toContain('role="region"');
+      expect(panel).toContain(`aria-labelledby="${triggerId}"`);
+      expect(panel).toContain('hidden=""');
+    }
+    expect(html.match(/class="disclosure safe-activity-import-records"/g)).toHaveLength(2);
+    expect(html.match(/data-testid="clear-safe-activity"/g)).toHaveLength(2);
   });
 
   it.each([undefined, { kind: "multisig" as const, query: "#7" }])(

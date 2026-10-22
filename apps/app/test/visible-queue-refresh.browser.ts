@@ -784,7 +784,7 @@ try {
             undefined,
             { polling: 50, timeout: 10000 },
           );
-          await tab.locator(".safe-activity-retention > summary").click();
+          await tab.getByTestId("toggle-activity-source").click();
           await tab.getByText("Earlier proposal records", { exact: true }).click();
           const earlier = tab.locator(
             `.safe-activity-source-content a[href$="${proposal.safeTxHash}"]`,

@@ -34,11 +34,41 @@
   overflow-wrap: anywhere;
 }
 .explanation-heading-amount {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  grid-column: 1 / -1;
+  grid-row: 2;
   min-width: 0;
+  max-width: 100%;
   font: 600 var(--text-xl) / var(--leading-tight) var(--sans);
   font-variant-numeric: tabular-nums;
-  overflow-wrap: anywhere;
   user-select: all;
+}
+.explanation-heading-quantity,
+.explanation-heading-unit {
+  display: inline-block;
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.explanation-heading-quantity {
+  font: inherit;
+}
+.explanation-heading-native {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.explanation-heading-native > div {
+  grid-column: 2;
+  grid-row: 1;
+}
+.explanation-heading-native > .explanation-operation {
+  grid-column: 3;
+  grid-row: 1;
 }
 .explanation-heading p {
   margin: 0;
@@ -300,6 +330,13 @@
   gap: var(--space-2);
   margin-bottom: var(--space-1);
 }
+.activity-explanation .explanation-heading.explanation-heading-native {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+.activity-explanation .explanation-heading-native > div {
+  grid-column: 1;
+}
 .activity-explanation .explanation-heading h2 {
   display: block;
   margin: 0;
@@ -343,6 +380,17 @@
   .explanation-heading > .explanation-operation {
     grid-column: 2;
     justify-self: start;
+  }
+  .explanation-heading-native {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+  .explanation-heading-native > .explanation-operation {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .explanation-heading-amount {
+    font-size: var(--text-md);
   }
   .transaction-explanation.activity-explanation {
     padding: var(--space-2) var(--space-3);

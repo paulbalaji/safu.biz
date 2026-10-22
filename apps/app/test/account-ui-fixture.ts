@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 
 async function revealDisclosure(disclosure: Locator) {
@@ -74,7 +75,10 @@ export async function openTransactionAction(
 
 /** Open secondary storage controls through their visible disclosure. */
 export async function openActivityStorage(page: Page) {
-  const details = page.locator(".safe-activity-retention");
-  if ((await details.getAttribute("open")) === null)
-    await details.locator(":scope > summary").click();
+  const trigger = page.getByTestId("toggle-activity-source");
+  const panel = page.getByTestId("activity-source-panel");
+  assert.equal(await trigger.getAttribute("aria-controls"), await panel.getAttribute("id"));
+  if ((await trigger.getAttribute("aria-expanded")) === "false") await trigger.click();
+  await panel.waitFor();
+  assert.equal(await trigger.getAttribute("aria-expanded"), "true");
 }

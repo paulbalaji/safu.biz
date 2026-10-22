@@ -33,16 +33,22 @@ interface Props extends NestedEvidenceProps {
   observedTokenAmount?: string | undefined;
 }
 
+function nativeQuantity(value: string, currency: NativeCurrency | undefined) {
+  return {
+    quantity: currency ? formatUnits(BigInt(value), currency.nativeCurrencyDecimals) : value,
+    unit: currency ? currency.nativeCurrencySymbol : "native base units",
+  };
+}
+
 function nativeValue(value: string, currency: NativeCurrency | undefined) {
-  return currency
-    ? `${formatUnits(BigInt(value), currency.nativeCurrencyDecimals)} ${currency.nativeCurrencySymbol}`
-    : `${value} native base units`;
+  const amount = nativeQuantity(value, currency);
+  return `${amount.quantity} ${amount.unit}`;
 }
 
 function heading(
   call: Call,
   currency: NativeCurrency | undefined,
-): { action: string; amount?: string } {
+): { action: string; amount?: ReturnType<typeof nativeQuantity> } {
   if (call.candidates.some((candidate) => candidate.kind === "batch_candidate"))
     return { action: "Possible batch" };
   if (call.operation === 1) return { action: "Delegatecall" };
@@ -61,7 +67,7 @@ function heading(
   if (call.data === "0x")
     return call.value === "0"
       ? { action: "Call address" }
-      : { action: "Send", amount: nativeValue(call.value, currency) };
+      : { action: "Send", amount: nativeQuantity(call.value, currency) };
   return { action: "Contract call" };
 }
 
@@ -531,27 +537,29 @@ export function TransactionExplanation({
   observedTokenAmount,
 }: Props) {
   const headingId = useId();
+  const amountId = `${headingId}-amount`;
   const call = explanation.root;
   const headline = heading(call, nativeCurrency);
   const activity = variant === "activity";
   return (
     <section
       className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
-      aria-labelledby={headingId}
+      aria-labelledby={headline.amount ? `${headingId} ${amountId}` : headingId}
       data-testid="transaction-explanation"
     >
-      <div className="explanation-heading">
+      <div className={`explanation-heading${headline.amount ? " explanation-heading-native" : ""}`}>
         {!activity && (
           <span className="explanation-icon" aria-hidden="true">
             <Icon name={call.children ? "grid" : "arrowUpRight"} />
           </span>
         )}
         <div>
-          <h2 id={headingId} data-testid="explanation-action">
+          <h2
+            id={headingId}
+            data-testid="explanation-action"
+            aria-describedby={headline.amount ? amountId : undefined}
+          >
             <span>{headline.action}</span>
-            {headline.amount && (
-              <code className="explanation-heading-amount">{headline.amount}</code>
-            )}
           </h2>
           {(!activity || call.children !== undefined) && (!compact || call.data !== "0x") && (
             <p>
@@ -565,6 +573,12 @@ export function TransactionExplanation({
             </p>
           )}
         </div>
+        {headline.amount && (
+          <span className="explanation-heading-amount" id={amountId}>
+            <code className="explanation-heading-quantity">{headline.amount.quantity}</code>{" "}
+            <span className="explanation-heading-unit">{headline.amount.unit}</span>
+          </span>
+        )}
         {(!activity || call.operation === 1) &&
           (!compact || call.operation === 1 || call.data !== "0x") && (
             <span className="badge badge-mono explanation-operation">

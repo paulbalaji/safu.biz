@@ -3039,7 +3039,9 @@ summary {
     inset: auto 0 0;
     z-index: 15;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns:
+      repeat(2, minmax(var(--target), 1fr)) minmax(max-content, 1fr)
+      repeat(2, minmax(var(--target), 1fr));
     margin: 0;
     padding: 7px 7px max(8px, env(safe-area-inset-bottom));
     gap: 2px;
@@ -3047,6 +3049,7 @@ summary {
     border-top: 1px solid var(--line);
   }
   .account-navigation > :is(button, a) {
+    min-width: var(--target);
     min-height: 54px;
     padding: 8px 2px;
     flex-direction: column;
@@ -3187,6 +3190,9 @@ summary {
   }
   .account-page-heading {
     margin-bottom: var(--space-3);
+  }
+  .account-workspace > [data-testid="account-section"] > .mobile-home {
+    margin-bottom: var(--space-2);
   }
   .account-workspace > [data-testid="account-section"]:has(.overview-workspace) {
     display: grid;

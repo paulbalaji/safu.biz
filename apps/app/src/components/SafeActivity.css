@@ -148,7 +148,7 @@
   font-size: var(--text-xs);
 }
 
-/* Disclosure rows: summaries come from the shared .disclosure primitive. */
+/* Source evidence and row disclosures share secondary text styling. */
 .safe-activity-row-details,
 .safe-activity-retention {
   color: var(--muted);
@@ -198,7 +198,7 @@
   flex: 1 0 auto;
 }
 .safe-activity-toolbar-action,
-.safe-activity-toolbar > .safe-activity-retention > summary {
+.safe-activity-source-toggle {
   min-width: var(--target);
   min-height: var(--target);
   margin: 0;
@@ -211,8 +211,44 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.safe-activity-toolbar > .safe-activity-retention[open] {
-  flex-basis: 100%;
+.safe-activity-source-toggle[aria-expanded="false"] > .ui-icon {
+  transform: rotate(-90deg);
+}
+@container (max-width: 620px) {
+  .safe-activity-transactions .safe-activity-toolbar {
+    column-gap: var(--space-2);
+  }
+}
+@container (max-width: 340px) {
+  .safe-activity-transactions .safe-activity-toolbar:has(.safe-activity-toolbar-action) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) repeat(3, auto);
+    row-gap: var(--space-1);
+  }
+  .safe-activity-transactions
+    .safe-activity-toolbar:has(.safe-activity-toolbar-action)
+    > .safe-activity-tabs {
+    grid-column: 1 / -1;
+  }
+  .safe-activity-transactions
+    .safe-activity-toolbar:has(.safe-activity-toolbar-action)
+    > .safe-activity-toolbar-action {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .safe-activity-transactions
+    .safe-activity-toolbar:has(.safe-activity-toolbar-action)
+    > .safe-activity-toolbar-action
+    + .safe-activity-toolbar-action {
+    grid-column: 3;
+  }
+  .safe-activity-transactions
+    .safe-activity-toolbar:has(.safe-activity-toolbar-action)
+    > .safe-activity-source-toggle {
+    grid-column: 4;
+    grid-row: 2;
+    min-width: 0;
+  }
 }
 .safe-activity-source-content {
   padding-block: var(--space-2) var(--space-3);
@@ -268,6 +304,12 @@
   min-width: 0;
   color: var(--muted);
   font-size: var(--text-xs);
+}
+.history-filter > .text-button,
+.safe-activity-storage-actions > .text-button {
+  min-width: var(--target);
+  min-height: var(--target);
+  justify-content: center;
 }
 .history-filter input {
   box-sizing: border-box;
