@@ -88,6 +88,9 @@ jobs:
       - name: Qualify configured-Safe API Kit hash-only confirmation scope
         timeout-minutes: 1
         run: SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-safe-scope.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+      - name: Qualify API Kit gateway rate refusal and explicit retry
+        timeout-minutes: 1
+        run: SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-rate-limit.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
       - name: Check formatting, native quality, types, and quality lifecycle tests
         run: pnpm check
       - name: Run behavior and contract tests with bounded workspace concurrency
