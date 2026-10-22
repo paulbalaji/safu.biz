@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import {
   decodeContractAbiCandidates,
   type ContractAbiCandidates as DecodedCandidates,
@@ -17,6 +17,12 @@ import { FunctionSignatureCandidates } from "./FunctionSignatureCandidates.js";
 import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 import "./ContractAbiCandidates.css";
 
+interface ContractDecodingView {
+  options: ReactNode;
+  status: ReactNode;
+  optionsSummary: RefObject<HTMLElement | null>;
+}
+
 interface Props {
   chainId: number;
   proposalHash: Hex;
@@ -26,6 +32,7 @@ interface Props {
   allowImplementationLookup?: boolean;
   automatic?: boolean;
   onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
+  render?: ((view: ContractDecodingView) => ReactNode) | undefined;
 }
 interface LookupProps {
   chainId: number;
@@ -38,6 +45,7 @@ interface LookupProps {
   implementationEligible: boolean;
   automatic: boolean;
   onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
+  render?: ((view: ContractDecodingView) => ReactNode) | undefined;
 }
 interface Result {
   evidence: ContractAbiEvidence;
@@ -55,6 +63,7 @@ export function ContractAbiCandidates({
   allowImplementationLookup = false,
   automatic = false,
   onEvidence,
+  render,
 }: Props) {
   const implementationEligible =
     allowImplementationLookup &&
@@ -70,6 +79,7 @@ export function ContractAbiCandidates({
     <ContractAbiLookup
       key={scope}
       onEvidence={onEvidence}
+      render={render}
       chainId={chainId}
       address={call.to}
       data={call.data}
@@ -94,6 +104,7 @@ function ContractAbiLookup({
   implementationEligible,
   automatic,
   onEvidence,
+  render,
 }: LookupProps) {
   const [result, setResult] = useState<Result | undefined>(() => {
     const initialEvidence = frozenEvidence ?? observedEvidence;
@@ -267,66 +278,68 @@ function ContractAbiLookup({
     finish(pending);
   }
 
-  return (
-    <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
+  const directoryCandidates = (
+    <>
       {automatic && directoryFallback && (
         <FunctionSignatureCandidates key={data} data={data} chainId={chainId} automatic />
       )}
-      <details className="disclosure explanation-decode-options" data-testid="abi-decode-options">
-        <summary ref={optionsSummary}>ABI decode options</summary>
-        <div className="explanation-decode-options-body">
-          {(!frozenEvidence || implementationEligible) && (
-            <div className="contract-abi-actions">
-              {!frozenEvidence && (
-                <button
-                  ref={lookupButton}
-                  type="button"
-                  className="text-button"
-                  data-testid="lookup-contract-abi"
-                  disabled={unavailable || pending !== undefined}
-                  onClick={() => void lookup("direct")}
-                >
-                  {pending === "direct"
-                    ? "Looking up contract ABI…"
-                    : result
-                      ? "Refresh contract ABI"
-                      : "Look up contract ABI"}
-                </button>
-              )}
-              {implementationEligible && (
-                <button
-                  ref={implementationButton}
-                  type="button"
-                  className="text-button"
-                  data-testid="lookup-implementation-abi"
-                  disabled={pending !== undefined}
-                  onClick={() => void lookup("implementation")}
-                >
-                  {pending === "implementation"
-                    ? "Looking up implementation ABI…"
-                    : implementationResult
-                      ? "Refresh implementation ABI"
-                      : "Look up implementation ABI"}
-                </button>
-              )}
-            </div>
+    </>
+  );
+  const options = (
+    <div className="explanation-decode-options-body">
+      {(!frozenEvidence || implementationEligible) && (
+        <div className="contract-abi-actions">
+          {!frozenEvidence && (
+            <button
+              ref={lookupButton}
+              type="button"
+              className="text-button"
+              data-testid="lookup-contract-abi"
+              disabled={unavailable || pending !== undefined}
+              onClick={() => void lookup("direct")}
+            >
+              {pending === "direct"
+                ? "Looking up contract ABI…"
+                : result
+                  ? "Refresh contract ABI"
+                  : "Look up contract ABI"}
+            </button>
           )}
           {implementationEligible && (
-            <p className="contract-abi-note">
-              Implementation lookup checks exact canonical minimal-clone code first, then the
-              target’s fixed ERC-1967 slot. It shares the observed implementation address with
-              Sourcify.
-            </p>
-          )}
-          {!unavailable && (
-            <p className="contract-abi-note">
-              {frozenEvidence
-                ? "ABI evidence was captured when preparing this transaction. Edit the transaction to refresh it."
-                : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
-            </p>
+            <button
+              ref={implementationButton}
+              type="button"
+              className="text-button"
+              data-testid="lookup-implementation-abi"
+              disabled={pending !== undefined}
+              onClick={() => void lookup("implementation")}
+            >
+              {pending === "implementation"
+                ? "Looking up implementation ABI…"
+                : implementationResult
+                  ? "Refresh implementation ABI"
+                  : "Look up implementation ABI"}
+            </button>
           )}
         </div>
-      </details>
+      )}
+      {implementationEligible && (
+        <p className="contract-abi-note">
+          Implementation lookup checks exact canonical minimal-clone code first, then the target’s
+          fixed ERC-1967 slot. It shares the observed implementation address with Sourcify.
+        </p>
+      )}
+      {!unavailable && (
+        <p className="contract-abi-note">
+          {frozenEvidence
+            ? "ABI evidence was captured when preparing this transaction. Edit the transaction to refresh it."
+            : "This lookup shares only the chain and target address with Sourcify through Safu, without sending calldata."}
+        </p>
+      )}
+    </div>
+  );
+  const status = (
+    <>
       {pending && (
         <button
           ref={cancelButton}
@@ -492,6 +505,28 @@ function ContractAbiLookup({
           </div>
         )}
       </div>
+    </>
+  );
+  if (render)
+    return render({
+      options,
+      status: (
+        <>
+          {directoryCandidates}
+          {status}
+        </>
+      ),
+      optionsSummary,
+    });
+
+  return (
+    <div className="contract-abi-lookup" data-testid="contract-abi-lookup">
+      {directoryCandidates}
+      <details className="disclosure explanation-decode-options" data-testid="abi-decode-options">
+        <summary ref={optionsSummary}>ABI decode options</summary>
+        {options}
+      </details>
+      {status}
     </div>
   );
 }

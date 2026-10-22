@@ -445,6 +445,47 @@ describe("offline imported calldata details", () => {
 });
 
 describe("transaction explanation lookup policy", () => {
+  it("groups known transfer Review tools behind one closed disclosure without hiding exact fields", () => {
+    const proposal = make();
+    const before = JSON.stringify(proposal);
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    const markup = renderToStaticMarkup(
+      <TransactionExplanation explanation={decodeProposal(proposal)} />,
+    );
+    expect(markup).toContain('data-testid="review-decoding-details"><summary>Decoding details');
+    expect(markup.match(/<details/g)).toHaveLength(1);
+    expect(markup).not.toContain(" open=");
+    expect(markup).toContain("<h3>Calldata interpretation</h3>");
+    expect(markup).toContain("<h3>Function decode options</h3>");
+    expect(markup).toContain("<h3>ABI decode options</h3>");
+    expect(markup).toContain(
+      "Possible ERC-20 call. Token type, behavior and effects are unverified.",
+    );
+    expect(markup).toContain(`<code>${target}</code>`);
+    expect(markup).toContain(`<code>${recipient}</code>`);
+    expect(markup).toContain("Quantity (base units)");
+    expect(markup).toContain(
+      'aria-label="Quantity (base units), argument 2 (uint256). Select exact value to copy.">7</pre>',
+    );
+    expect(markup).not.toContain('class="explanation-footnote"');
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(JSON.stringify(proposal)).toBe(before);
+  });
+  it.each([
+    { name: "unknown selector", proposal: make("0xdeadbeef"), allowLookups: true },
+    { name: "truncated transfer", proposal: make("0xa9059cbb"), allowLookups: true },
+    { name: "native transfer", proposal: make("0x"), allowLookups: true },
+    { name: "delegatecall", proposal: make(transfer, 1), allowLookups: true },
+    { name: "batch", proposal: make(batch(2)), allowLookups: true },
+    { name: "offline transfer", proposal: make(), allowLookups: false },
+  ])("retains the existing disclosure policy for $name", ({ proposal, allowLookups }) => {
+    const before = JSON.stringify(proposal);
+    const markup = renderToStaticMarkup(
+      <TransactionExplanation explanation={decodeProposal(proposal)} allowLookups={allowLookups} />,
+    );
+    expect(markup).not.toContain('data-testid="review-decoding-details"');
+    expect(JSON.stringify(proposal)).toBe(before);
+  });
   it("preserves existing interactive lookups by default and removes both in the offline consumer", () => {
     const explanation = decodeProposal(make());
     const existing = renderToStaticMarkup(<TransactionExplanation explanation={explanation} />);

@@ -480,6 +480,7 @@ try {
     geometry.push(dimensions);
     await page.screenshot({ path: join(output, `abi-${width}.png`), fullPage: true });
   }, Promise.resolve());
+  let directoryResult = "";
   await (["match", "empty", "incomplete"] as const).reduce<Promise<void>>(
     async (previous, selected) => {
       await previous;
@@ -494,14 +495,22 @@ try {
         await revealDecodingOptions(page.getByTestId("lookup-function").first());
         await page.getByTestId("lookup-function").first().click();
         await page.getByTestId("function-lookup-result").first().waitFor();
+        directoryResult = await page.getByTestId("function-lookup-result").first().innerHTML();
         assert.equal(
           await result().isVisible(),
           true,
           "Directory fallback preserves separate ABI evidence",
         );
       }
-      if (selected === "incomplete")
+      if (selected === "incomplete") {
         assert.equal(await result().getByTestId("contract-abi-incomplete").isVisible(), true);
+        assert.ok(directoryResult.length > 0);
+        assert.equal(
+          await page.getByTestId("function-lookup-result").first().innerHTML(),
+          directoryResult,
+          "ABI result refresh preserves the separate Function evidence",
+        );
+      }
     },
     Promise.resolve(),
   );
@@ -530,12 +539,19 @@ try {
   assert.match(await result().getByTestId("contract-abi-ambiguity").innerText(), /2 compatible/);
   assert.match(await result().innerText(), /transfer\(address,uint256\)/);
   assert.match(await result().innerText(), /workMyDirefulOwner\(uint256,uint256\)/);
+  const decoding = page.getByTestId("review-decoding-details");
+  const requestsBeforeResultCollapse = requests.length;
+  await decoding.locator(":scope > summary").click();
+  assert.equal(await decoding.getAttribute("open"), null);
+  assert.equal(await result().isVisible(), true);
+  assert.equal(await result().getByTestId("contract-abi-candidate").first().isVisible(), true);
+  assert.equal(requests.length, requestsBeforeResultCollapse);
   mode = "exact";
   holding = true;
   await page.evaluate(() => Reflect.set(window, "fixtureIgnoreAbiAbort", true));
   await revealDecodingOptions(lookup());
   await clickHeldLookup(lookup());
-  const collapsedAbiOptions = page.getByTestId("abi-decode-options").first();
+  const collapsedAbiOptions = page.getByTestId("review-decoding-details");
   const requestsBeforeCollapse = requests.length;
   await collapsedAbiOptions.locator(":scope > summary").click();
   assert.equal(await lookup().isVisible(), false);
@@ -546,7 +562,7 @@ try {
   await page.waitForFunction(
     () =>
       document.activeElement ===
-      document.querySelector("[data-testid=abi-decode-options] > summary"),
+      document.querySelector("[data-testid=review-decoding-details] > summary"),
   );
   const cancelled = held.shift();
   assert.ok(cancelled);

@@ -28,7 +28,7 @@ export async function revealTokenReviewDetails(page: Page) {
 export async function revealDecodingOptions(control: Locator) {
   await revealDisclosure(
     control.locator(
-      "xpath=ancestor::details[@data-testid='function-decode-options' or @data-testid='abi-decode-options'][1]",
+      "xpath=ancestor::details[@data-testid='function-decode-options' or @data-testid='abi-decode-options' or @data-testid='review-decoding-details'][1]",
     ),
   );
   await control.waitFor();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   decodeFunctionCandidates,
   type FunctionCandidates,
@@ -11,6 +11,11 @@ import { useAutomaticLookup } from "../use-automatic-lookup.js";
 import "./FunctionSignatureCandidates.css";
 import { DecodedArgumentValue } from "./DecodedArgumentValue.js";
 
+interface FunctionDecodingView {
+  options: ReactNode;
+  status: ReactNode;
+}
+
 // A keyed instance belongs to exactly one proposal/call/calldata scope. This
 // optional lookup never receives a wallet, approval collection or signing callback.
 export function FunctionSignatureCandidates({
@@ -18,11 +23,13 @@ export function FunctionSignatureCandidates({
   chainId,
   automatic = false,
   evidence,
+  render,
 }: {
   data: Hex;
   chainId: number;
   automatic?: boolean;
   evidence?: FunctionSignatures | undefined;
+  render?: ((view: FunctionDecodingView) => ReactNode) | undefined;
 }) {
   const [manualResult, setResult] = useState<FunctionCandidates>();
   const result = useMemo(() => {
@@ -83,35 +90,31 @@ export function FunctionSignatureCandidates({
     setPending(false);
   }
 
-  return (
-    <div className="function-lookup" data-testid="function-lookup">
-      <details
-        className="disclosure explanation-decode-options"
-        data-testid="function-decode-options"
-      >
-        <summary>Function decode options</summary>
-        <div className="explanation-decode-options-body">
-          <div className="function-lookup-actions">
-            <button
-              type="button"
-              className="text-button"
-              data-testid="lookup-function"
-              disabled={pending}
-              onClick={() => void lookup()}
-            >
-              {pending
-                ? "Looking up function…"
-                : result
-                  ? "Refresh function candidates"
-                  : "Look up function candidates"}
-            </button>
-          </div>
-          <p className="function-lookup-note">
-            Sends only {data.slice(0, 10)} to 4byte.directory through Safu. Results do not verify
-            the target or what it will do.
-          </p>
-        </div>
-      </details>
+  const options = (
+    <div className="explanation-decode-options-body">
+      <div className="function-lookup-actions">
+        <button
+          type="button"
+          className="text-button"
+          data-testid="lookup-function"
+          disabled={pending}
+          onClick={() => void lookup()}
+        >
+          {pending
+            ? "Looking up function…"
+            : result
+              ? "Refresh function candidates"
+              : "Look up function candidates"}
+        </button>
+      </div>
+      <p className="function-lookup-note">
+        Sends only {data.slice(0, 10)} to 4byte.directory through Safu. Results do not verify the
+        target or what it will do.
+      </p>
+    </div>
+  );
+  const status = (
+    <>
       {pending && (
         <button type="button" className="text-button" onClick={cancel}>
           Cancel lookup
@@ -189,6 +192,20 @@ export function FunctionSignatureCandidates({
           </div>
         )}
       </div>
+    </>
+  );
+  if (render) return render({ options, status });
+
+  return (
+    <div className="function-lookup" data-testid="function-lookup">
+      <details
+        className="disclosure explanation-decode-options"
+        data-testid="function-decode-options"
+      >
+        <summary>Function decode options</summary>
+        {options}
+      </details>
+      {status}
     </div>
   );
 }
