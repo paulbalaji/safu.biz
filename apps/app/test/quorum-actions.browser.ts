@@ -1207,7 +1207,8 @@ async function runChecks() {
     );
     await page.getByTestId("remove-approval").last().click();
     await page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
-    const signatureDetails = page.getByText("View collected signature data", { exact: true });
+    const rawCollection = page.getByTestId("collection-raw");
+    const signatureDetails = rawCollection.locator(":scope > summary");
     await signatureDetails.click();
     await page.getByTestId("signature-output").focus();
     await imports(page, 2);
@@ -1218,7 +1219,12 @@ async function runChecks() {
       true,
       "Completing quorum retains focus inside the moved collection",
     );
-    await signatureDetails.click();
+    assert.equal(await rawCollection.getAttribute("open"), "");
+    assert.equal(await page.getByTestId("signature-output").isVisible(), true);
+    await signatureDetails.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await rawCollection.getAttribute("open"), null);
+    assert.equal(await page.getByTestId("signature-output").isVisible(), false);
     const beforeToggle = {
       hash: await page.getByTestId("proposal-hash").textContent(),
       approvals: await page.getByTestId("signature-output").inputValue(),
@@ -1300,6 +1306,8 @@ async function runChecks() {
       false,
       "Optional owner action can be collapsed without losing its mounted control",
     );
+    assert.equal(await rawCollection.getAttribute("open"), null);
+    assert.equal(await page.getByTestId("signature-output").isVisible(), false);
     await page.getByTestId("review-data").focus();
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
