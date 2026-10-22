@@ -582,7 +582,8 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
       const presentation: { width: number; requests: number }[] = [];
       const capture = async () => {
         const terminalReads = ledger.length;
-        for (const width of [390, 1280]) {
+        await [390, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+          await previousWidth;
           await tab.setViewportSize({ width, height: 900 });
           await settle(tab);
           assert.equal(
@@ -598,7 +599,7 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
           assert.equal(wallets, 0);
           assert.equal(await tab.getByTestId("transaction-review").count(), 0);
           presentation.push({ width, requests: ledger.length });
-        }
+        }, Promise.resolve());
       };
       if (mode === "deadline") {
         await tab
