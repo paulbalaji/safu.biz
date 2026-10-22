@@ -351,6 +351,9 @@ jobs:
         run: SAFU_BATCH_FEEDBACK_SCREENSHOTS="$RUNNER_TEMP/safu-native-batch-feedback" pnpm app:native-batch-feedback
       - name: Run app:contract-abi
         run: SAFU_ABI_SCREENSHOTS="$RUNNER_TEMP/safu-contract-abi" pnpm app:contract-abi
+      - name: Verify native batch Worker readiness and owned cleanup
+        timeout-minutes: 2
+        run: pnpm exec tsx --test scripts/native-batch-worker-readiness.test.ts
       - name: Run app:native-batch-worker
         timeout-minutes: 3
         run: pnpm app:native-batch-worker
