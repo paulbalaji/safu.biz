@@ -50,6 +50,76 @@ afterEach(() => {
   vi.mocked(analyzeTransaction).mockClear();
 });
 
+describe("exact native Review amount presentation", () => {
+  it.each([
+    {
+      value: "500000000000000001",
+      currency: { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
+      quantity: "0.500000000000000001",
+      unit: "ETH",
+    },
+    {
+      value: "1234567",
+      currency: { nativeCurrencySymbol: "LOCAL", nativeCurrencyDecimals: 6 },
+      quantity: "1.234567",
+      unit: "LOCAL",
+    },
+    {
+      value: ((1n << 256n) - 1n).toString(),
+      currency: { nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 },
+      quantity: "115792089237316195423570985008687907853269984665640564039457.584007913129639935",
+      unit: "ETH",
+    },
+    {
+      value: ((1n << 256n) - 1n).toString(),
+      currency: undefined,
+      quantity: "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      unit: "native base units",
+    },
+  ])(
+    "keeps every digit separate from its unit ($unit, $value)",
+    ({ value, currency, quantity, unit }) => {
+      const proposal = createProposal({
+        chainId: 1,
+        safe: "0x1111111111111111111111111111111111111111",
+        transaction: {
+          to: "0x2222222222222222222222222222222222222222",
+          value,
+          data: "0x",
+          operation: 0,
+          nonce: "7",
+          safeTxGas: "0",
+          baseGas: "0",
+          gasPrice: "0",
+          gasToken: zeroAddress,
+          refundReceiver: zeroAddress,
+        },
+      });
+      const before = JSON.stringify(proposal);
+      const markup = renderToStaticMarkup(
+        <TransactionExplanation
+          explanation={decodeProposal(proposal)}
+          nativeCurrency={currency}
+          compact
+          allowLookups={false}
+        />,
+      );
+      expect(markup).toContain("explanation-heading-native");
+      expect(markup).toContain(`<code class="explanation-heading-quantity">${quantity}</code>`);
+      expect(markup).toContain(`<span class="explanation-heading-unit">${unit}</span>`);
+      const amountId = /class="explanation-heading-amount" id="([^"]+)"/.exec(markup)?.[1];
+      const headingId = /<h2 id="([^"]+)"/.exec(markup)?.[1];
+      expect(amountId).toBeDefined();
+      expect(headingId).toBeDefined();
+      expect(markup).toContain(`aria-labelledby="${headingId} ${amountId}"`);
+      expect(markup).toContain(`aria-describedby="${amountId}"`);
+      expect(markup).toContain("<span>Send</span>");
+      expect(markup).not.toContain("<details");
+      expect(JSON.stringify(proposal)).toBe(before);
+    },
+  );
+});
+
 describe("offline imported calldata details", () => {
   it("binds the interpretation and all ten raw fields to the complete canonical proposal", () => {
     const proposal = make();
@@ -448,8 +518,11 @@ describe("Activity expansion explanation admission", () => {
         <SafeActivityDetails id="second" proposal={make("0x")} />
       </>,
     );
-    const labels = [...html.matchAll(/aria-labelledby="([^"]+)"/g)].map((match) => match[1]);
-    expect(labels.length).toBeGreaterThanOrEqual(2);
+    const labelGroups = [...html.matchAll(/aria-labelledby="([^"]+)"/g)].map(
+      (match) => match[1] ?? "",
+    );
+    expect(labelGroups.length).toBeGreaterThanOrEqual(2);
+    const labels = labelGroups.flatMap((group) => group.trim().split(/\s+/));
     expect(new Set(labels).size).toBe(labels.length);
     for (const label of labels) expect(html).toContain(`id="${label}"`);
   });
