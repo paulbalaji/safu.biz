@@ -421,6 +421,8 @@ jobs:
         run: SAFU_ACTIVITY_MIXED_HISTORY=1 SAFU_ACTIVITY_BROWSER=webkit SAFU_ACTIVITY_SCREENSHOTS="$RUNNER_TEMP/safu-mixed-history-webkit" pnpm app:safe-activity
       - name: Format visible transaction amounts using bounded token observations
         run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
+      - name: Check transfer Review quantities and exact identity disclosures
+        run: SAFU_QUEUE_TOKEN_TRANSFER_VECTORS=1 SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-transfer-review-vectors" pnpm app:queue-token-metadata
       - name: Run app:safe-import-worker
         run: pnpm app:safe-import-worker
       - name: Check incoming transfer jobs in an owned Worker

@@ -261,7 +261,7 @@ describe("offline imported calldata details", () => {
     for (const id of headingIds) expect(markup).toContain(`aria-labelledby="${id}"`);
     for (const id of dataIds) expect(markup).toContain(`for="${id}"`);
   });
-  it("keeps full Review addresses and discloses exact Activity addresses", () => {
+  it("discloses compact transfer identities while retaining full Review and Activity addresses", () => {
     const explanation = decodeProposal(make());
     const review = renderToStaticMarkup(<TransactionExplanation explanation={explanation} />);
     const activity = renderToStaticMarkup(
@@ -270,13 +270,76 @@ describe("offline imported calldata details", () => {
 
     expect(review).toContain(`<code>${target}</code>`);
     expect(review).toContain(`<code>${recipient}</code>`);
-    expect(review).not.toContain('class="explanation-address"');
     for (const [index, address] of [target, recipient].entries()) {
-      expect(activity).toContain(
-        `aria-label="Show full address for ${address}. ${index === 0 ? "Target" : "Recipient, argument 1"} (address)"`,
+      for (const markup of [review, activity]) {
+        expect(markup).toContain(
+          `aria-label="Show full address for ${address}. ${index === 0 ? "Target" : "Recipient, argument 1"} (address)"`,
+        );
+        expect(markup).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
+        expect(markup).toContain(`<code>${address}</code>`);
+      }
+    }
+  });
+  it.each([
+    { quantity: 1_500_001n, observed: "1.500001 UNIT" },
+    { quantity: 1_500_001n, observed: undefined },
+    { quantity: (1n << 256n) - 1n, observed: undefined },
+  ])(
+    "leads transfer Review with exact quantity and recipient before its target ($observed)",
+    ({ quantity, observed }) => {
+      const proposal = make(`0xa9059cbb${addressWord}${word(quantity)}`);
+      const before = JSON.stringify(proposal);
+      const fetcher = vi.spyOn(globalThis, "fetch");
+      const markup = renderToStaticMarkup(
+        <TransactionExplanation
+          explanation={decodeProposal(proposal)}
+          observedTokenAmount={observed}
+        />,
       );
-      expect(activity).toContain(`${address.slice(0, 6)}…${address.slice(-4)}`);
-      expect(activity).toContain(`<code>${address}</code>`);
+      const label = observed ? "Quantity" : "Quantity (base units)";
+      const amountAt = markup.indexOf(`<dt>${label}</dt>`);
+      const recipientAt = markup.indexOf("<dt>Recipient</dt>");
+      const targetAt = markup.indexOf("<dt>Target</dt>");
+      expect(amountAt).toBeGreaterThan(-1);
+      expect(recipientAt).toBeGreaterThan(amountAt);
+      expect(targetAt).toBeGreaterThan(recipientAt);
+      expect(markup).toContain(`${label}, argument 2 (uint256).`);
+      expect(markup).toContain(observed ? `>${quantity}</code>` : `>${quantity}</pre>`);
+      if (observed) expect(markup).toContain(observed);
+      else {
+        expect(markup).not.toContain("Observed token symbol and decimals");
+        expect(markup).not.toContain(" UNIT");
+      }
+      expect(markup).toContain(`<code>${recipient}</code>`);
+      expect(markup).toContain(`<code>${target}</code>`);
+      expect(markup).toContain("Transfer call");
+      expect(markup).toContain(
+        "Possible ERC-20 call. Token type, behavior and effects are unverified.",
+      );
+      expect(markup).toContain("<dt>Native value</dt>");
+      expect(markup).toContain("19 native base units");
+      expect(markup).not.toContain(" open=");
+      expect(markup).not.toContain("<span>Send</span>");
+      expect(JSON.stringify(proposal)).toBe(before);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it("retains ordinary argument order and full identities for ambiguous or delegatecall interpretations", () => {
+    const explanation = decodeProposal(make());
+    const ambiguous = {
+      ...explanation,
+      root: {
+        ...explanation.root,
+        candidates: [...explanation.root.candidates, ...explanation.root.candidates],
+      },
+    };
+    for (const input of [ambiguous, decodeProposal(make(transfer, 1))]) {
+      const markup = renderToStaticMarkup(<TransactionExplanation explanation={input} />);
+      expect(markup).not.toContain("review-transfer-arguments");
+      expect(markup).not.toContain('class="explanation-address"');
+      expect(markup.indexOf("<dt>Target</dt>")).toBeLessThan(markup.indexOf("<dt>Recipient</dt>"));
+      expect(markup).toContain(`<code>${target}</code>`);
+      expect(markup).toContain(`<code>${recipient}</code>`);
     }
   });
   it("refuses a replaced same-hash proposal while preserving its actual raw fields", () => {
@@ -453,7 +516,7 @@ describe("transaction explanation lookup policy", () => {
       <TransactionExplanation explanation={decodeProposal(proposal)} />,
     );
     expect(markup).toContain('data-testid="review-decoding-details"><summary>Decoding details');
-    expect(markup.match(/<details/g)).toHaveLength(1);
+    expect(markup.match(/<details/g)).toHaveLength(3);
     expect(markup).not.toContain(" open=");
     expect(markup).toContain("<h3>Calldata interpretation</h3>");
     expect(markup).toContain("<h3>Function decode options</h3>");

@@ -96,6 +96,16 @@ Existing pending items keep their scope.
       candidate; this does not establish current quorum or complete account history.
       Broader presentation, upstream-reference and device gates remain open.
 
+- [x] Catch up visible History after execution bursts. PR #177 passed all sixteen
+      final PR and distinct main checks and deployed main `66d64db`, App Worker
+      `87542d66-dcab-43bd-ad33-0f1a526d75d1` at 100%. The History window shares
+      thirty polls and thirty seconds across at most ten two-row pages; partial
+      results retain a visible gap. Original refresh and affected two-engine
+      browser cases, real local Worker/SQLite/alarm checks and independent reviews
+      passed. All 140 static GETs and protected/retained/disabled-route readbacks
+      passed. Unknown rows beyond that window, source omissions, physical wallets
+      and complete RTU account parity remain unverified.
+
 ## Current backend priorities
 
 The [coordination inventory](safe-ui-parity.md#coordination-and-backend-source-recheck-20-october-2026)

@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #176](https://github.com/paulbalaji/safu.biz/pull/176), `58f205de6e031c9c1c57fbe6a9155ed2d05d5547`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #176](https://github.com/paulbalaji/safu.biz/pull/176), source `58f205de6e031c9c1c57fbe6a9155ed2d05d5547`, Worker `3e1e3a7d-c1fb-4895-9796-e12f0e7062b5` at 100% traffic. |
+| Main      | [PR #177](https://github.com/paulbalaji/safu.biz/pull/177), `66d64dbc5d9a5b8e17989d8f4661cf77c13ae596`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #177](https://github.com/paulbalaji/safu.biz/pull/177), source `66d64dbc5d9a5b8e17989d8f4661cf77c13ae596`, Worker `87542d66-dcab-43bd-ad33-0f1a526d75d1` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -107,6 +107,20 @@ passed 140 exact-byte public static reads and the protected, retained and
 disabled-route checks above. Marketing remained unchanged. Earlier rejected
 visual iterations and the failed stale-fixture preflight remain preserved.
 
+PR #177 closes gaps left by execution bursts beyond the newest History page.
+One bounded window follows the previous successful checkpoint or the actual source
+end; partial work retains the checkpoint and exposes a gap. Complete-window
+recovery and nonblocking cross-tab refresh preserve existing ownership fences.
+Both engines passed the original 42-case refresh profile and six affected History
+cases with real thirty-second deadlines; twelve current frames were independently
+reviewed. The actual local Worker/SQLite/alarm fixture passed its original
+20-page/40-row, restart, cancellation and browser checks plus History overlap and
+early stopping. All sixteen final PR and distinct main checks passed. Its immutable
+App release passed 140 exact-byte static reads and the same protected, retained and
+disabled-route readbacks; marketing remained unchanged. Earlier failed CI and local
+verification attempts remain preserved. This does not establish complete RTU history
+or physical-wallet acceptance.
+
 ## Supported user flows
 
 Existing Safes have Overview, Assets, Transactions, Contacts and Settings
@@ -181,9 +195,8 @@ source pages remain available. The existing twenty-page, forty-source-row per
 Safe and 2 MiB snapshot limits include these retained observations; the read and
 refresh budgets are unchanged. See [observed History](safe-activity.md#observed-history-and-pagination).
 
-The deployed PR #176 refresher observes only a bounded recent head, so an execution
-burst can leave previously unknown rows undiscovered. This branch implements a
-History-discovery follow-up: one ephemeral job can capture up to ten two-row
+PR #177 extends the earlier head-only refresher to discover previously unknown
+History rows after an execution burst. One ephemeral job can capture up to ten two-row
 History pages, stopping at a pre-cycle successful History checkpoint or the actual
 source end. The observer shares one thirty-poll, thirty-second budget. Pending
 remains one page; the maximum normal multisig capture per cycle increases from
@@ -195,8 +208,8 @@ advances its checkpoint only after verified overlap/end, and preserves an explic
 gap after partial work. The v6 envelope hydrates older versions without writes;
 ordinary pagination, source qualifications and current Safe authority stay
 separate. Received pages may be recovered for download after an owned timeout;
-navigation and stale fences still discard late work. Final combined-source
-browser, Worker, CI and rollout qualification remains pending. Bursts beyond
+navigation and stale fences still discard late work. The combined local browser,
+Worker, CI and stated rollout checks passed for PR #177. Bursts beyond
 twenty rows, source omissions and changing offsets can still leave unknown rows
 undiscovered; this does not establish complete RTU or account parity.
 
