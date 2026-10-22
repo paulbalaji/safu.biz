@@ -519,6 +519,9 @@
   font-size: var(--text-2xs);
   padding-inline: 6px;
 }
+.safe-activity-transactions .safe-activity-candidates[data-empty="true"] {
+  visibility: hidden;
+}
 .safe-activity-transactions .safe-activity-time,
 .safe-activity-transactions .safe-activity-reported-status {
   min-width: 0;
@@ -714,6 +717,9 @@
     grid-row: 3;
     align-self: center;
   }
+  .safe-activity-transactions .safe-activity-candidates[data-empty="true"] {
+    display: none;
+  }
 }
 @container (max-width: 440px) {
   .safe-activity-transactions .safe-activity-list > li {
@@ -764,6 +770,19 @@
   }
   .safe-activity-transactions [data-kind="pending"] .safe-activity-row-meta {
     grid-row: 5;
+  }
+  .safe-activity-transactions
+    [data-kind="pending"]
+    .safe-activity-candidates[data-empty="true"]
+    ~ .safe-activity-row-meta {
+    grid-row: 4;
+  }
+  .safe-activity-transactions
+    [data-kind="pending"]
+    [data-transfer="true"]
+    > .safe-activity-candidates[data-empty="true"]
+    ~ .safe-activity-row-meta {
+    grid-row: 3;
   }
   .safe-activity-transactions
     [data-kind="pending"]
