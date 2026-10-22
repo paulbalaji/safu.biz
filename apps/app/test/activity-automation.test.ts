@@ -1,19 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { numberToHex } from "viem";
+import { numberToHex, zeroAddress } from "viem";
+import { createProposal } from "@safu/core";
 import {
   SAFE_IMPORT_LIMITS,
   safeImportPageSchema,
   type SafeImportPage,
 } from "@safu/core/safe-import";
-import { ActivityAutomation, automaticContinuationQuery } from "../src/activity-automation.js";
-import type { SafeActivityResult } from "../src/safe-activity.js";
+import {
+  ActivityAutomation,
+  automaticContinuationQuery,
+  loadedPendingPageLimit,
+} from "../src/activity-automation.js";
+import type { SafeActivityAccount, SafeActivityResult } from "../src/safe-activity.js";
 
 const scopes = Array.from({ length: 32 }, (_, index) => ({
   chainId: 1,
   safe: numberToHex(index + 1, { size: 20 }),
 }));
+if (!scopes[0]) throw new Error("Missing fixture scope");
 const scope = scopes[0];
-if (!scope) throw new Error("Missing fixture scope");
 const stored = (): SafeActivityResult => ({ accounts: [], generation: "legacy", scopes: [] });
 function sourcePage(
   input: Partial<Omit<SafeImportPage, "offset" | "nextOffset">> & {
@@ -305,5 +310,191 @@ describe("nonce-filtered head cursor isolation", () => {
         stored(),
       ),
     ).toEqual({ ...scope, kind: "pending", offset: 2 });
+  });
+});
+
+it("bounds Queue refresh by the loaded contiguous prefix, never detached offsets", () => {
+  const prefix = [0, 2, 4].map((offset) =>
+    sourcePage({
+      kind: "pending",
+      offset,
+      hasMore: true,
+      nextOffset: offset + 2,
+      examined: 2,
+      rejected: 0,
+      duplicates: 2,
+    }),
+  );
+  const account = {
+    ...scope,
+    entries: prefix.map((page) => ({ role: "ordinary" as const, page })),
+  };
+  expect(loadedPendingPageLimit(account)).toBe(3);
+  expect(
+    loadedPendingPageLimit({
+      ...account,
+      entries: [account.entries[0], account.entries[2]].filter((entry) => entry !== undefined),
+    }),
+  ).toBe(1);
+  expect(loadedPendingPageLimit(undefined)).toBe(1);
+});
+
+describe("visible Pending tail catch-up", () => {
+  function pending(nonces: number[], offset = 0, floor?: string) {
+    return sourcePage({
+      kind: "pending",
+      offset,
+      rejected: 0,
+      duplicates: 0,
+      examined: nonces.length,
+      hasMore: nonces.length === SAFE_IMPORT_LIMITS.pageSize,
+      nextOffset:
+        nonces.length === SAFE_IMPORT_LIMITS.pageSize && offset < SAFE_IMPORT_LIMITS.maxOffset
+          ? offset + SAFE_IMPORT_LIMITS.pageSize
+          : null,
+      ...(floor === undefined ? {} : { nonceFloor: floor }),
+      rows: nonces.map((nonce) => ({
+        proposal: createProposal({
+          ...scope,
+          transaction: {
+            to: scope.safe,
+            value: "0",
+            data: "0x",
+            operation: 0,
+            safeTxGas: "0",
+            baseGas: "0",
+            gasPrice: "0",
+            gasToken: zeroAddress,
+            refundReceiver: zeroAddress,
+            nonce: String(nonce),
+          },
+        }),
+        approvalCandidates: [],
+        examinedApprovals: 0,
+        invalidApprovals: 0,
+        unsupportedApprovals: 0,
+        source: {
+          isExecuted: false,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          submissionDate: null,
+          executionDate: null,
+        },
+      })),
+    });
+  }
+  function account(): SafeActivityAccount {
+    return {
+      ...scope,
+      entries: [
+        ...[pending([9, 10]), pending([12, 13], 2)].map((page) => ({
+          role: "ordinary" as const,
+          page,
+        })),
+        ...[pending([9, 10], 0, "9"), pending([11, 12], 2, "9")].map((page) => ({
+          role: "latest-pending-window" as const,
+          page,
+        })),
+      ],
+    };
+  }
+  it("adds exactly one page for the active omitted ordinary tail, deduping repeated observations", () => {
+    const current = account();
+    expect(loadedPendingPageLimit(current, "9")).toBe(3);
+    const tail = current.entries[1];
+    if (!tail) throw new Error("Missing tail fixture");
+    current.entries.push({ ...tail, role: "retained-pending" });
+    expect(loadedPendingPageLimit(current, "9")).toBe(3);
+    expect(loadedPendingPageLimit(current)).toBe(2);
+    expect(loadedPendingPageLimit(current, "10")).toBe(2);
+  });
+  it("catches up to a retained-only Pending tail", () => {
+    const current = account();
+    current.entries = current.entries.filter(({ role }) => role !== "ordinary");
+    current.entries.push({ role: "retained-pending", page: pending([13], 4, "9") });
+    expect(loadedPendingPageLimit(current, "9")).toBe(3);
+  });
+  it.each(["covered", "consumed", "history", "executed", "detached", "future-tail"] as const)(
+    "does not grow for a %s tail",
+    (mode) => {
+      const current = account();
+      const tail = current.entries[1];
+      if (!tail) throw new Error("Missing tail fixture");
+      const row = tail.page.rows[1];
+      if (!row) throw new Error("Missing tail row");
+      if (mode === "covered")
+        current.entries.push({ role: "latest-pending-window", page: pending([13, 14], 4, "9") });
+      if (mode === "consumed") {
+        current.entries = current.entries.filter(({ role }) => role !== "latest-pending-window");
+        current.entries.push(
+          ...[pending([14, 15], 0, "14"), pending([16, 17], 2, "14")].map((page) => ({
+            role: "latest-pending-window" as const,
+            page,
+          })),
+        );
+      }
+      if (mode === "history")
+        current.entries.push({
+          role: "retained-history",
+          page: sourcePage({
+            kind: "history",
+            examined: 1,
+            rejected: 0,
+            hasMore: false,
+            nextOffset: null,
+            rows: [{ ...row, source: { ...row.source, isExecuted: true } }],
+            retrievedAt: "2026-10-17T00:00:00Z",
+          }),
+        });
+      if (mode === "executed")
+        tail.page.rows[1] = { ...row, source: { ...row.source, isExecuted: true } };
+      if (mode === "detached") tail.page.offset = 6;
+      if (mode === "future-tail") tail.page.retrievedAt = "9999-01-01T00:00:00Z";
+      expect(loadedPendingPageLimit(current, mode === "consumed" ? "14" : "9")).toBe(
+        mode === "covered" ? 3 : 2,
+      );
+    },
+  );
+  it("keeps a legitimate known hash eligible when its latest observation is detached", () => {
+    const current = account();
+    current.entries.push({
+      role: "ordinary",
+      page: {
+        ...pending([13, 14], 6),
+        retrievedAt: "2026-10-17T00:00:00Z",
+      },
+    });
+    expect(loadedPendingPageLimit(current, "9")).toBe(3);
+  });
+  it.each(["source-end", "failed", "missing", "future", "mixed-floor"] as const)(
+    "does not infer growth from %s window evidence",
+    (mode) => {
+      const current = account();
+      const tail = current.entries.at(-1);
+      if (!tail) throw new Error("Missing window fixture");
+      if (mode === "source-end") {
+        tail.page.hasMore = false;
+        tail.page.nextOffset = null;
+      }
+      if (mode === "failed") tail.page.status = "unavailable";
+      if (mode === "missing") tail.page.offset = 4;
+      if (mode === "future") tail.page.retrievedAt = "9999-01-01T00:00:00Z";
+      if (mode === "mixed-floor") tail.page.nonceFloor = "10";
+      expect(loadedPendingPageLimit(current, "9")).toBe(2);
+    },
+  );
+  it("never admits an eleventh page or offset20", () => {
+    const current = account();
+    current.entries = [
+      { role: "ordinary", page: pending([99, 100]) },
+      ...Array.from({ length: 10 }, (_, index) => ({
+        role: "latest-pending-window" as const,
+        page: pending([9 + index * 2, 10 + index * 2], index * 2, "9"),
+      })),
+    ];
+    const limit = loadedPendingPageLimit(current, "9");
+    expect(limit).toBe(10);
+    expect(Array.from({ length: limit }, (_, index) => index * 2)).not.toContain(20);
   });
 });

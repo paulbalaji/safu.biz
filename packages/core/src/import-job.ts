@@ -31,13 +31,69 @@ export const historyDiscoveryOutcomeSchema = z.enum([
   "failure",
 ]);
 export type HistoryDiscoveryOutcome = z.infer<typeof historyDiscoveryOutcomeSchema>;
+export const pendingRefreshPageLimitSchema = z
+  .number()
+  .int()
+  .min(1)
+  .max(IMPORT_JOB_LIMITS.pagesPerKind);
+export type PendingWindowOutcome = "source_end" | "loaded_range" | "failure";
 export interface ActivityRefreshPages {
   pages: SafeImportPage[];
+  pendingWindow?: {
+    limit: number;
+    outcome: PendingWindowOutcome;
+    refusal?: Exclude<SafeImportPage["status"], "ok">;
+  };
   discovery?: {
     outcome: HistoryDiscoveryOutcome;
     transport: "job" | "direct";
     refusal?: Exclude<SafeImportPage["status"], "ok">;
   };
+}
+/** One nonce-filtered prefix; identical proposal hashes never establish approval freshness. */
+export function pendingRefreshStop(
+  pages: readonly SafeImportPage[],
+  limit: number,
+  now: number,
+): Exclude<PendingWindowOutcome, "failure"> | undefined {
+  pendingRefreshPageLimitSchema.parse(limit);
+  if (
+    pages.length > limit ||
+    new TextEncoder().encode(JSON.stringify(pages)).byteLength > IMPORT_JOB_LIMITS.storedBytes
+  )
+    throw new Error("Pending refresh window limit");
+  const hashes = new Set<string>();
+  for (const [index, page] of pages.entries()) {
+    const previous = pages[index - 1];
+    if (
+      page.kind !== "pending" ||
+      page.status !== "ok" ||
+      page.rejected !== 0 ||
+      page.duplicates !== 0 ||
+      page.nonceFloor === undefined ||
+      !Number.isFinite(Date.parse(page.retrievedAt)) ||
+      Date.parse(page.retrievedAt) > now ||
+      (index === 0
+        ? page.offset !== 0
+        : !previous ||
+          previous.nextOffset !== page.offset ||
+          previous.chainId !== page.chainId ||
+          previous.safe !== page.safe ||
+          previous.nonceFloor !== page.nonceFloor ||
+          Date.parse(page.retrievedAt) < Date.parse(previous.retrievedAt))
+    )
+      throw new Error("Pending refresh context changed");
+    for (const row of page.rows) {
+      if (hashes.has(row.proposal.safeTxHash)) throw new Error("Pending refresh source shifted");
+      hashes.add(row.proposal.safeTxHash);
+    }
+    if (!page.hasMore && page.nextOffset === null) {
+      if (index !== pages.length - 1)
+        throw new Error("Pending refresh continued beyond source end");
+      return "source_end";
+    }
+  }
+  return pages.length === limit ? "loaded_range" : undefined;
 }
 /** Exact same-window evidence only. A stop hint never verifies execution or quorum. */
 export function historyDiscoveryStop(
@@ -90,8 +146,15 @@ export const importJobCreateSchema = importJobScopeSchema
   .extend({
     purpose: importJobPurposeSchema.optional(),
     nonceFloor: safeImportPageSchema.shape.nonceFloor,
+    pendingPageLimit: pendingRefreshPageLimitSchema.optional(),
     historyAnchors: historyDiscoveryAnchorsSchema.optional(),
   })
+  .refine(
+    (value) =>
+      value.pendingPageLimit === undefined ||
+      (value.purpose === "visible-pending-refresh" && value.nonceFloor !== undefined),
+    "A pending window requires its filtered pending purpose",
+  )
   .refine(
     (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
     "A nonce floor requires a visible pending refresh",
@@ -143,9 +206,19 @@ export const importJobPageQuerySchema = safeImportQuerySchema.pick({ kind: true,
 export const importJobPageResponseSchema = status
   .extend({
     page: safeImportPageSchema.optional(),
+    pendingPageLimit: pendingRefreshPageLimitSchema.optional(),
     discovery: historyDiscoveryOutcomeSchema.optional(),
   })
   .superRefine((value, context) => {
+    if (
+      value.pendingPageLimit !== undefined &&
+      (value.discovery !== undefined ||
+        (value.page && (value.page.kind !== "pending" || value.page.nonceFloor === undefined)))
+    )
+      context.addIssue({
+        code: "custom",
+        message: "Pending window response requires its filtered Pending evidence",
+      });
     if (value.discovery && value.state === "running")
       context.addIssue({ code: "custom", message: "Running discovery cannot claim a stop" });
     if (

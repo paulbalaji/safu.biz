@@ -241,7 +241,7 @@ function same(left: unknown, right: unknown) {
 
 function multisigCoverage(
   page: SafeImportPage,
-  role: z.infer<typeof observationRole> = "transient",
+  role: SafeActivityEntry["role"] | "transient" = "transient",
 ) {
   const {
     kind,
@@ -257,7 +257,7 @@ function multisigCoverage(
     hasMore,
   } = page;
   return {
-    role,
+    role: observationRole.parse(role),
     kind,
     offset,
     source,

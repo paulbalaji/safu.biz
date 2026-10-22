@@ -22,6 +22,8 @@ import {
   type ActivityMutation,
   saveSafeActivityPage,
   saveHistoryDiscoveryPages,
+  savePendingWindowPages,
+  latestPendingWindow,
   admitHistoryDiscovery,
   removeSafeActivity,
   safeActivityRows,
@@ -813,7 +815,7 @@ describe("bounded History observations", () => {
         .map((snapshot) => JSON.stringify(snapshot)),
     ).toEqual(pages.map((snapshot) => JSON.stringify(snapshot)));
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
-      "safu.safe-activity.v6",
+      "safu.safe-activity.v7",
     );
   });
 });
@@ -1645,7 +1647,7 @@ describe("explicit source import work", () => {
 });
 
 describe("generation-fenced snapshot repair", () => {
-  it("hydrates valid v1 without writes, then preserves every page in explicit v6 roles", async () => {
+  it("hydrates valid v1 without writes, then preserves every page in explicit v7 roles", async () => {
     const { storage, data } = memory();
     bookmarks(storage, [
       { chainId: 1, safe },
@@ -1668,7 +1670,7 @@ describe("generation-fenced snapshot repair", () => {
     const result = await saveSafeActivityPage(loaded.accounts, page({ kind: "history" }), options);
     expect(result.persisted).toBe(true);
     expect(JSON.parse(data.get(SAFE_ACTIVITY_KEY) ?? "null")).toEqual({
-      schemaVersion: "safu.safe-activity.v6",
+      schemaVersion: "safu.safe-activity.v7",
       generation: "legacy",
       scopes: [],
       entries: [original[0], page({ kind: "history" }), original[1]].map((snapshot) => ({
@@ -2452,13 +2454,17 @@ describe("ordinary and nonce-filtered query identities", () => {
       filtered("9", "2026-10-18T00:00:00Z"),
       mutation(storage),
     );
-    expect(stored.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)).toHaveLength(2);
+    expect(stored.accounts[0]?.entries.map(({ page: snapshot }) => snapshot)).toHaveLength(3);
+    expect(
+      stored.accounts[0]?.entries.find((entry) => entry.role === "retained-pending")?.page
+        .nonceFloor,
+    ).toBe("8");
     expect(
       stored.accounts[0]?.entries
         .map(({ page: snapshot }) => snapshot)
         .filter((p) => p.nonceFloor !== undefined)
         .map((p) => p.nonceFloor),
-    ).toEqual(["9"]);
+    ).toEqual(["9", "8"]);
     expect(
       JSON.stringify(
         stored.accounts[0]?.entries
@@ -2512,17 +2518,15 @@ it("uses complete current-head membership only within its observed scope, time a
     retrievedAt: "2026-10-17T00:00:00Z",
   });
   const before = JSON.stringify(previous);
-  expect(isActivePending(item, "7", head)).toBe(false);
-  expect(isActivePending(item, "7", { ...head, hasMore: true })).toBe(true);
+  expect(isActivePending(item, "7", [head])).toBe(false);
+  expect(isActivePending(item, "7", [{ ...head, hasMore: true }])).toBe(true);
   expect(
-    isActivePending(
-      { ...item, page: { ...previous, retrievedAt: "2026-10-18T00:00:00Z" } },
-      "7",
+    isActivePending({ ...item, page: { ...previous, retrievedAt: "2026-10-18T00:00:00Z" } }, "7", [
       head,
-    ),
+    ]),
   ).toBe(true);
-  expect(isActivePending(item, "7", { ...head, chainId: 2 })).toBe(true);
-  expect(isActivePending(item, "7", { ...head, nonceFloor: "8" })).toBe(true);
+  expect(isActivePending(item, "7", [{ ...head, chainId: 2 }])).toBe(true);
+  expect(isActivePending(item, "7", [{ ...head, nonceFloor: "8" }])).toBe(true);
   expect(JSON.stringify(previous)).toBe(before);
 });
 
@@ -2580,7 +2584,7 @@ it.each(["absent", "present", "partial"] as const)(
       expect(
         safeActivityRows(account).some(
           (item) =>
-            isActivePending(item, "7", head) &&
+            isActivePending(item, "7", [head]) &&
             item.row.proposal.safeTxHash === cancellation.proposal.safeTxHash,
         ),
       ).toBe(true);
@@ -2656,7 +2660,7 @@ describe("atomic History discovery checkpoint", () => {
     const anchor = await admitHistoryDiscovery(scope, options);
     return { ...options, refreshFence: anchor.refreshFence };
   }
-  it("hydrates v5 without writes and seeds v6 only at actual admission, preserving exact ordinary pages", async () => {
+  it("hydrates v5 without writes and seeds v7 only at actual admission, preserving exact ordinary pages", async () => {
     const f = setup();
     const original = f.data.get(SAFE_ACTIVITY_KEY);
     f.storage.setItem.mockClear();
@@ -2664,7 +2668,7 @@ describe("atomic History discovery checkpoint", () => {
     expect(f.storage.setItem).not.toHaveBeenCalled();
     await admit(f);
     const stored = JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null");
-    expect(stored.schemaVersion).toBe("safu.safe-activity.v6");
+    expect(stored.schemaVersion).toBe("safu.safe-activity.v7");
     expect(f.storage.setItem).toHaveBeenCalledOnce();
     expect(stored.entries).toEqual(
       f.originals.map((snapshotValue) => ({ role: "ordinary", page: snapshotValue })),
@@ -2850,4 +2854,399 @@ it("acknowledges only every exact retained page in order, including an empty ter
   const replacement = page({ kind: "history", retrievedAt: "2026-10-22T10:00:00Z" });
   expect(matchesRetainedActivityPages([replacement, terminal], window)).toBe(false);
   expect(matchesRetainedActivityPages([], [])).toBe(false);
+});
+
+describe("atomic loaded Queue window observations", () => {
+  const at = Date.parse("2026-10-21T12:00:00Z");
+  const scope = { chainId: 1, safe };
+  function pending(
+    nonces: number[],
+    offset: number,
+    stamp: number,
+    filtered = true,
+    hasMore = true,
+  ) {
+    return page({
+      offset,
+      retrievedAt: new Date(stamp).toISOString(),
+      ...(filtered ? { nonceFloor: "9" } : {}),
+      hasMore,
+      nextOffset: hasMore && offset < 18 ? offset + 2 : null,
+      rows: nonces.map((nonce) => {
+        const original = row();
+        return {
+          ...original,
+          proposal: createProposal({
+            ...scope,
+            transaction: { ...original.proposal.transaction, nonce: String(nonce) },
+          }),
+        };
+      }),
+    });
+  }
+  function setup() {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(at + 120000);
+    const f = memory();
+    bookmarks(f.storage);
+    const originals = [
+      pending([9, 10], 0, at - 60000, false),
+      pending([12, 13], 2, at - 60000, false),
+      page({ kind: "history" }),
+    ];
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v6",
+        generation: "legacy",
+        entries: originals.map((snapshot) => ({ role: "ordinary", page: snapshot })),
+        scopes: [],
+      }),
+    );
+    const stored = loadSafeActivity(f.storage);
+    return {
+      ...f,
+      originals,
+      stored,
+      options: () => ({
+        ...mutation(f.storage),
+        refreshFence: activityRefreshFence(loadSafeActivity(f.storage), scope, "pending"),
+      }),
+    };
+  }
+  it("updates reported tail candidates and discovers an unknown hash without changing exact ordinary/History bytes", async () => {
+    const f = setup();
+    const original = JSON.stringify(f.originals);
+    const head = pending([9, 10], 0, at);
+    const tail = pending([11, 12], 2, at + 1);
+    const candidate = { owner: other, signature: `0x${"01".repeat(64)}1b` };
+    const enriched = safeImportPageSchema.parse({
+      ...tail,
+      rows: tail.rows.map((record) =>
+        record.proposal.transaction.nonce === "12"
+          ? { ...record, approvalCandidates: [candidate], examinedApprovals: 1 }
+          : record,
+      ),
+    });
+    expect(
+      safeActivityRows(f.stored.accounts[0]).some(
+        ({ row: record }) => record.proposal.transaction.nonce === "11",
+      ),
+    ).toBe(false);
+    const saved = await savePendingWindowPages(
+      f.stored.accounts,
+      { pages: [head, enriched], pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    expect(saved.persisted).toBe(true);
+    expect(ordinaryActivityPages(saved.accounts[0])).toEqual(f.originals);
+    expect(latestPendingWindow(saved.accounts[0])).toEqual([head, enriched]);
+    const rows = safeActivityRows(saved.accounts[0]);
+    expect(
+      rows.find(({ row: record }) => record.proposal.transaction.nonce === "11")?.page,
+    ).toEqual(enriched);
+    expect(
+      rows.find(({ row: record }) => record.proposal.transaction.nonce === "12")?.row
+        .approvalCandidates,
+    ).toEqual([candidate]);
+    expect(
+      rows.find(({ row: record }) => record.proposal.transaction.nonce === "13"),
+    ).toBeDefined();
+    expect(JSON.stringify(f.originals)).toBe(original);
+    expect(JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
+      "safu.safe-activity.v7",
+    );
+    const fenced = activityRefreshFence(saved, scope, "pending");
+    const changedTail = structuredClone(saved);
+    const peerTail = changedTail.accounts[0]?.entries.find(
+      ({ role, page: snapshot }) => role === "latest-pending-window" && snapshot.offset === 2,
+    );
+    if (!peerTail) throw new Error("Missing retained tail");
+    peerTail.page = { ...peerTail.page, retrievedAt: new Date(at + 2).toISOString() };
+    expect(activityRefreshFence(changedTail, scope, "pending")).not.toBe(fenced);
+    const next = [pending([9, 10], 0, at + 60000), pending([14, 15], 2, at + 60001)];
+    const shifted = await savePendingWindowPages(
+      saved.accounts,
+      { pages: next, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    expect(shifted.persisted).toBe(true);
+    expect(
+      shifted.accounts[0]?.entries.some(
+        ({ role, page: snapshot }) =>
+          role === "retained-pending" &&
+          snapshot.rows.some((record) => record.proposal.transaction.nonce === "11"),
+      ),
+    ).toBe(true);
+    expect(
+      safeActivityRows(shifted.accounts[0]).find(
+        ({ row: record }) => record.proposal.transaction.nonce === "11",
+      ),
+    ).toBeDefined();
+  });
+  it("keeps a later refusal download-only with old window bytes/freshness and the normal failure cooldown", async () => {
+    const f = setup();
+    const pages = [pending([9, 10], 0, at), pending([11, 12], 2, at + 1)];
+    const saved = await savePendingWindowPages(
+      f.stored.accounts,
+      { pages, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    const before = JSON.stringify(saved.accounts);
+    const received = [pending([9, 10], 0, at + 60000)];
+    const failure = await savePendingWindowPages(
+      saved.accounts,
+      { pages: received, pendingWindow: { limit: 2, outcome: "failure", refusal: "rate_limited" } },
+      f.options(),
+    );
+    expect(JSON.stringify(loadSafeActivity(f.storage).accounts)).toBe(before);
+    expect(failure.transientPages).toEqual(received);
+    expect(failure.downloadOnly).toBe(true);
+    expect(failure.scopes?.find((state) => state.safe === safe)?.pendingRefresh).toEqual({
+      checkedAt: at + 120000,
+      outcome: "rate_limited",
+    });
+  });
+  it("does not grow storage for repeated stable windows or replace the last Pending reference with History", async () => {
+    const f = setup();
+    const observedPending = pending([11, 12], 2, at);
+    const history = page({
+      kind: "history",
+      rows: observedPending.rows.map((record) => ({
+        ...record,
+        source: { ...record.source, isExecuted: true },
+      })),
+    });
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v6",
+        generation: "legacy",
+        scopes: [],
+        entries: [...f.originals.slice(0, 2), history].map((snapshot) => ({
+          role: "ordinary",
+          page: snapshot,
+        })),
+      }),
+    );
+    let current = loadSafeActivity(f.storage);
+    const size = current.accounts[0]?.entries.length;
+    if (size === undefined) throw new Error("Missing stored account");
+    await [at, at + 30000, at + 60000].reduce<Promise<void>>(async (previous, stamp) => {
+      await previous;
+      const pages = [pending([9, 10], 0, stamp), pending([11, 12], 2, stamp + 1)];
+      const saved = await savePendingWindowPages(
+        current.accounts,
+        { pages, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+        f.options(),
+      );
+      expect(saved.persisted).toBe(true);
+      expect(saved.accounts[0]?.entries).toHaveLength(size + 2);
+      current = saved;
+    }, Promise.resolve());
+    const shifted = await savePendingWindowPages(
+      current.accounts,
+      {
+        pages: [pending([9, 10], 0, at + 90000), pending([14, 15], 2, at + 90001)],
+        pendingWindow: { limit: 2, outcome: "loaded_range" },
+      },
+      f.options(),
+    );
+    expect(shifted.persisted).toBe(true);
+    const archived = shifted.accounts[0]?.entries.find(({ role }) => role === "retained-pending");
+    expect(archived?.page.rows.map((record) => record.proposal.transaction.nonce)).toEqual([
+      "11",
+      "12",
+    ]);
+    expect(
+      ordinaryActivityPages(shifted.accounts[0]).find((snapshot) => snapshot.kind === "history"),
+    ).toEqual(history);
+  });
+  it("does not infer absence from a loaded-range prefix but accepts exact whole-window source end", () => {
+    const ordinary = pending([13], 0, at - 60000, false, false);
+    const record = ordinary.rows[0];
+    if (!record) throw new Error("Missing old observation");
+    const head = pending([9, 10], 0, at);
+    const tail = pending([11, 12], 2, at + 1);
+    expect(isActivePending({ row: record, page: ordinary }, "9", [head, tail])).toBe(true);
+    const terminal = pending([], 4, at + 2, true, false);
+    expect(isActivePending({ row: record, page: ordinary }, "9", [head, tail, terminal])).toBe(
+      false,
+    );
+    expect(
+      isActivePending({ row: record, page: ordinary }, "9", [
+        head,
+        { ...tail, nonceFloor: "10" },
+        terminal,
+      ]),
+    ).toBe(true);
+  });
+  it("hydrates a real v6 filtered singleton without a write and keeps it out of ordinary cursors", () => {
+    const f = setup();
+    const prior = pending([9, 10], 0, at);
+    const raw = JSON.stringify({
+      schemaVersion: "safu.safe-activity.v6",
+      generation: "legacy",
+      scopes: [],
+      entries: [{ role: "ordinary", page: prior }],
+    });
+    f.data.set(SAFE_ACTIVITY_KEY, raw);
+    f.storage.setItem.mockClear();
+    const hydrated = loadSafeActivity(f.storage);
+    expect(hydrated.warning).toBeUndefined();
+    expect(latestPendingWindow(hydrated.accounts[0])).toEqual([prior]);
+    expect(ordinaryActivityPages(hydrated.accounts[0])).toEqual([]);
+    expect(f.storage.setItem).not.toHaveBeenCalled();
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v6",
+        generation: "legacy",
+        scopes: [],
+        entries: [{ role: "latest-pending-window", page: prior }],
+      }),
+    );
+    expect(loadSafeActivity(f.storage).warning).toBeDefined();
+  });
+  it.each([1, 2, 3, 4, 5, 6])(
+    "keeps a genuine v%i filtered singleton readable without changing its source bytes",
+    (version) => {
+      const f = setup();
+      const prior = pending([9, 10], 0, at);
+      const raw = JSON.stringify({
+        schemaVersion: `safu.safe-activity.v${version}`,
+        ...(version > 1 ? { generation: "legacy" } : {}),
+        ...(version > 2 ? { scopes: [] } : {}),
+        ...(version > 4 ? { entries: [{ role: "ordinary", page: prior }] } : { pages: [prior] }),
+      });
+      f.data.set(SAFE_ACTIVITY_KEY, raw);
+      f.storage.setItem.mockClear();
+      const hydrated = loadSafeActivity(f.storage);
+      expect(hydrated.warning).toBeUndefined();
+      expect(latestPendingWindow(hydrated.accounts[0])).toEqual([prior]);
+      expect(ordinaryActivityPages(hydrated.accounts[0])).toEqual([]);
+      expect(f.storage.setItem).not.toHaveBeenCalled();
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+    },
+  );
+  it("discards a held whole-window response after a peer replaces its admitted window", async () => {
+    const f = setup();
+    const first = [pending([9, 10], 0, at), pending([11, 12], 2, at + 1)];
+    const saved = await savePendingWindowPages(
+      f.stored.accounts,
+      { pages: first, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    const heldOptions = f.options();
+    const peerPages = [pending([9, 10], 0, at + 60000), pending([14, 15], 2, at + 60001)];
+    const peer = await savePendingWindowPages(
+      saved.accounts,
+      { pages: peerPages, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    expect(peer.persisted).toBe(true);
+    const peerRaw = f.data.get(SAFE_ACTIVITY_KEY);
+    const late = await savePendingWindowPages(
+      saved.accounts,
+      {
+        pages: [pending([9, 10], 0, at + 90000), pending([16, 17], 2, at + 90001)],
+        pendingWindow: { limit: 2, outcome: "loaded_range" },
+      },
+      heldOptions,
+    );
+    expect(late.persisted).toBe(false);
+    expect(late.discarded).toBe("scope");
+    expect(late.transientPages).toBeUndefined();
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(peerRaw);
+    expect(latestPendingWindow(loadSafeActivity(f.storage).accounts[0])).toEqual(peerPages);
+  });
+  it.each(["quota", "lock"] as const)(
+    "keeps a refused partial window download-only after %s metadata failure",
+    async (mode) => {
+      const f = setup();
+      const raw = f.data.get(SAFE_ACTIVITY_KEY);
+      const received = [pending([9, 10], 0, at)];
+      const options = f.options();
+      if (mode === "quota")
+        f.storage.setItem.mockImplementation(() => {
+          throw new Error("QuotaExceededError");
+        });
+      const result = await savePendingWindowPages(
+        f.stored.accounts,
+        {
+          pages: received,
+          pendingWindow: { limit: 2, outcome: "failure", refusal: "rate_limited" },
+        },
+        mode === "lock"
+          ? {
+              ...options,
+              locks: {
+                request: async () => {
+                  throw new Error("Lock unavailable");
+                },
+              },
+            }
+          : options,
+      );
+      expect(result.persisted).toBe(false);
+      expect(result.downloadOnly).toBe(true);
+      expect(result.transientPages).toEqual(received);
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+      expect(result.accounts).toEqual(f.stored.accounts);
+    },
+  );
+  it.each([1, 2, 3, 4])(
+    "does not reinterpret a forged v%i filtered continuation as a new window",
+    (version) => {
+      const f = setup();
+      const raw = JSON.stringify({
+        schemaVersion: `safu.safe-activity.v${version}`,
+        ...(version > 1 ? { generation: "legacy" } : {}),
+        ...(version > 2 ? { scopes: [] } : {}),
+        pages: [pending([9, 10], 0, at), pending([11, 12], 2, at + 1)],
+      });
+      f.data.set(SAFE_ACTIVITY_KEY, raw);
+      f.storage.setItem.mockClear();
+      expect(loadSafeActivity(f.storage).warning).toBeDefined();
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+      expect(f.storage.setItem).not.toHaveBeenCalled();
+    },
+  );
+  it("atomically refuses new pending pages at the unchanged physical-page quota", async () => {
+    const f = setup();
+    const originalHistory = f.originals[2];
+    const originalAccount = f.stored.accounts[0];
+    if (!originalHistory || !originalAccount) throw new Error("Missing source fixture");
+    const entries = [
+      ...originalAccount.entries,
+      ...Array.from({ length: 17 }, (_, index) => ({
+        role: "retained-history" as const,
+        page: { ...originalHistory, retrievedAt: new Date(at - 120000 - index).toISOString() },
+      })),
+    ];
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v6",
+        generation: "legacy",
+        scopes: [],
+        entries,
+      }),
+    );
+    const raw = f.data.get(SAFE_ACTIVITY_KEY);
+    const before = loadSafeActivity(f.storage);
+    expect(before.warning).toBeUndefined();
+    const pages = [pending([9, 10], 0, at), pending([11, 12], 2, at + 1)];
+    const result = await savePendingWindowPages(
+      before.accounts,
+      { pages, pendingWindow: { limit: 2, outcome: "loaded_range" } },
+      f.options(),
+    );
+    expect(result.persisted).toBe(false);
+    expect(result.transientPages).toEqual(pages);
+    expect(result.warning).toBeDefined();
+    expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(raw);
+    expect(loadSafeActivity(f.storage).accounts).toEqual(before.accounts);
+  });
 });

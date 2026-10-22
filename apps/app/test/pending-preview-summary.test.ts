@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createProposal } from "@safu/core";
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { summarizePendingPreview } from "../src/pending-preview-summary.js";
 
@@ -196,4 +197,57 @@ describe("pending preview source display", () => {
     summary(pages);
     expect(JSON.stringify(pages)).toBe(before);
   });
+});
+
+it("includes each exact loaded Queue window date without claiming complete queue coverage", () => {
+  const head = safeImportPageSchema.parse({
+    ...page(),
+    nonceFloor: "9",
+    examined: 2,
+    hasMore: true,
+    nextOffset: 2,
+    rows: [9, 10].map((nonce) => ({
+      proposal: createProposal({
+        ...scope,
+        transaction: {
+          to: scope.safe,
+          value: "0",
+          data: "0x",
+          operation: 0,
+          safeTxGas: "0",
+          baseGas: "0",
+          gasPrice: "0",
+          gasToken: "0x0000000000000000000000000000000000000000",
+          refundReceiver: "0x0000000000000000000000000000000000000000",
+          nonce: String(nonce),
+        },
+      }),
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: false,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: null,
+      },
+    })),
+  });
+  const tail = { ...page({ offset: 2, at: now - 30000 }), nonceFloor: "9" };
+  const result = summary([], {
+    account: {
+      ...scope,
+      entries: [head, tail].map((snapshot) => ({
+        role: "latest-pending-window" as const,
+        page: snapshot,
+      })),
+    },
+  });
+  expect(result.hasSnapshot).toBe(true);
+  expect(result.mixed).toBe(true);
+  expect(result.partial).toBe(true);
+  expect(result.snapshotAt).toBe(head.retrievedAt);
 });

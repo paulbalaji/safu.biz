@@ -17,6 +17,7 @@ import {
   activityScope,
   activityPage,
   activityPages,
+  pendingActivityWindow,
   ordinaryActivityPages,
   activityObservationKey,
   safeActivityRows,
@@ -388,9 +389,9 @@ function ScopedSafeActivity({
     ? (displayed.find(({ row }) => row.proposal.safeTxHash === selectedHash)?.page.kind ??
       selectedKind)
     : selectedKind;
-  const pendingHead = useMemo(
-    () => activityPage({ accounts: current ? [current] : [] }, scope, "pending", localPage),
-    [scope.chainId, scope.safe, current, localPage],
+  const pendingWindow = useMemo(
+    () => pendingActivityWindow({ accounts: current ? [current] : [] }, scope, localPages),
+    [scope.chainId, scope.safe, current, localPages],
   );
   const cancellationNonces = useMemo(
     () =>
@@ -398,14 +399,14 @@ function ScopedSafeActivity({
         displayed
           .filter(
             ({ row, page }) =>
-              isActivePending({ row, page }, currentNonce, pendingHead) &&
+              isActivePending({ row, page }, currentNonce, pendingWindow) &&
               row.proposal.transaction.data === "0x" &&
               row.proposal.transaction.to === row.proposal.safe &&
               isSafeCancellationProposal(row.proposal),
           )
           .map(({ row }) => row.proposal.transaction.nonce),
       ),
-    [displayed, currentNonce, pendingHead],
+    [displayed, currentNonce, pendingWindow],
   );
   const evidenceProposals = useMemo(() => {
     if (selectedIncoming) return [];
@@ -413,7 +414,7 @@ function ScopedSafeActivity({
       selectedHash
         ? row.proposal.safeTxHash === selectedHash && page.kind === detailKind
         : selectedKind === "pending"
-          ? isActivePending({ row, page }, currentNonce, pendingHead)
+          ? isActivePending({ row, page }, currentNonce, pendingWindow)
           : page.kind === selectedKind,
     );
     const records =
@@ -435,7 +436,7 @@ function ScopedSafeActivity({
     detailKind,
     selectedHash,
     currentNonce,
-    pendingHead,
+    pendingWindow,
     selectedIncoming,
     selectedHistoryFilter,
     contacts,
@@ -623,7 +624,7 @@ function ScopedSafeActivity({
         <p>History exports include shown rows and source coverage, not complete account history.</p>
         {displayed.some(
           (item) =>
-            item.page.kind === "pending" && !isActivePending(item, currentNonce, pendingHead),
+            item.page.kind === "pending" && !isActivePending(item, currentNonce, pendingWindow),
         ) && (
           <details className="disclosure">
             <summary>Earlier proposal records</summary>
@@ -635,7 +636,7 @@ function ScopedSafeActivity({
                 .filter(
                   (item) =>
                     item.page.kind === "pending" &&
-                    !isActivePending(item, currentNonce, pendingHead),
+                    !isActivePending(item, currentNonce, pendingWindow),
                 )
                 .map(({ row }) => (
                   <li key={row.proposal.safeTxHash}>
@@ -669,11 +670,16 @@ function ScopedSafeActivity({
                 >
                   {page.kind === "pending" ? "Queue" : "History"} · offset {page.offset} ·{" "}
                   {current?.entries.some(
-                    (entry) => entry.page === page && entry.role === "retained-history",
+                    (entry) =>
+                      entry.page === page &&
+                      (entry.role === "retained-history" || entry.role === "retained-pending"),
                   ) && <>retained observation · </>}
                   {current?.entries.some(
                     (entry) => entry.page === page && entry.role === "latest-history-head",
                   ) && <>latest head · separate source window · </>}
+                  {current?.entries.some(
+                    (entry) => entry.page === page && entry.role === "latest-pending-window",
+                  ) && <>latest Queue window · </>}
                   {page.nonceFloor !== undefined && (
                     <>nonce ≥ {page.nonceFloor} · filtered page only · </>
                   )}
@@ -703,7 +709,7 @@ function ScopedSafeActivity({
     </div>
   );
   const queueCount = displayed.filter((item) =>
-    isActivePending(item, currentNonce, pendingHead),
+    isActivePending(item, currentNonce, pendingWindow),
   ).length;
   return (
     <section
@@ -893,7 +899,7 @@ function ScopedSafeActivity({
               item.page.kind === kind &&
               (kind !== "pending" ||
                 selectedHash !== undefined ||
-                isActivePending(item, currentNonce, pendingHead)) &&
+                isActivePending(item, currentNonce, pendingWindow)) &&
               (!selectedHash || item.row.proposal.safeTxHash === selectedHash),
           )
           .sort((left, right) =>

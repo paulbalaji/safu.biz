@@ -21,6 +21,7 @@ import {
   IMPORT_JOB_LIMITS,
   importJobPageResponseSchema,
   importJobExplanationResponseSchema,
+  pendingRefreshStop,
   type ImportJobHandle,
 } from "@safu/core/import-job";
 
@@ -28,7 +29,14 @@ import { normalizeSafeImportPage } from "@safu/core/safe-import";
 import { parseDecodingEvidence } from "@safu/core/decoding-evidence";
 // Actual workerd + SQLite + alarms. ONLY the fixed Safe source fetch is injected.
 // No RPC, wallet, chain transaction, production secret, or public source request.
-const sourceLedger: { safe: string; kind: string; offset: number; at: number }[] = [];
+const sourceLedger: {
+  safe: string;
+  kind: string;
+  offset: number;
+  at: number;
+  nonceFloor?: string;
+  executed?: string | null;
+}[] = [];
 const directory = await mkdtemp(join(tmpdir(), "safu-import-job-"));
 const reportPath = resolve(process.env.SAFU_IMPORT_JOB_REPORT ?? join(directory, "proof.json"));
 const appDist = resolve(process.env.SAFU_IMPORT_JOB_APP_DIST ?? "apps/app/dist");
@@ -121,7 +129,14 @@ const bridge = createServer(async (request, response) => {
     const kind = history ? "history" : "pending";
     const offset = Number(source.searchParams.get("offset"));
     assert.ok(Number.isInteger(offset) && offset >= 0 && offset <= 18 && offset % 2 === 0);
-    sourceLedger.push({ safe, kind, offset, at: Date.now() });
+    const nonceFloor = source.searchParams.get("nonce__gte");
+    sourceLedger.push({
+      safe,
+      kind,
+      offset,
+      at: Date.now(),
+      ...(nonceFloor === null ? {} : { nonceFloor, executed: source.searchParams.get("executed") }),
+    });
     if ((safe === safeFor(6) && !restartSeen) || safe === safeFor(7)) {
       if (safe === safeFor(6)) restartSeen = true;
       await new Promise<void>((done) => {
@@ -287,6 +302,7 @@ async function create(
   id: number,
   purpose?: "visible-pending-refresh" | "visible-history-discovery",
   historyAnchors?: readonly string[],
+  pendingWindow?: { nonceFloor: string; pendingPageLimit: number },
 ) {
   const response = await fetch(`${origin}/api/import-jobs`, {
     method: "POST",
@@ -296,6 +312,7 @@ async function create(
       safe: safeFor(id),
       ...(purpose ? { purpose } : {}),
       ...(historyAnchors !== undefined ? { historyAnchors } : {}),
+      ...(pendingWindow ?? {}),
     }),
   });
   assert.equal(response.status, 201);
@@ -933,7 +950,7 @@ async function browserConsumer() {
     const storeText = await tab.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storeText);
     const store = parseActivityFixtureStore(storeText);
-    assert.equal(store.schemaVersion, "safu.safe-activity.v6");
+    assert.equal(store.schemaVersion, "safu.safe-activity.v7");
     assert.equal(store.entries.length, 0);
     assert.equal(
       store.scopes.find((entry) => entry.chainId === 31337 && entry.safe === selected)?.automatic,
@@ -1177,6 +1194,84 @@ try {
     await page(handle, "pending"),
     first,
     "Deleting ephemeral refresh preserves the normal immutable job",
+  );
+  const pendingWindowSourceStart = sourceLedger.length;
+  const pendingWindow = await create(1, "visible-pending-refresh", undefined, {
+    nonceFloor: "0",
+    pendingPageLimit: 2,
+  });
+  assert.notEqual(pendingWindow.jobId, handle.jobId);
+  assert.notEqual(pendingWindow.jobId, refreshed.jobId);
+  assert.deepEqual(pendingWindow.scope, handle.scope);
+  const pendingWindowExpiry = Date.parse(pendingWindow.expiresAt) - Date.now();
+  assert.ok(pendingWindowExpiry > 0 && pendingWindowExpiry <= IMPORT_JOB_LIMITS.ttlMs + 5000);
+  let pendingWindowPolls = 0;
+  const pendingWindowFinal = await eventually(async () => {
+    assert.ok(
+      pendingWindowPolls < 30,
+      "The new same-job window shares a bounded metadata poll budget",
+    );
+    pendingWindowPolls++;
+    const captured = await page(pendingWindow, "pending", 2);
+    assert.equal(captured.state, "complete");
+    assert.ok(captured.page);
+    return captured;
+  });
+  const pendingWindowHead = await page(pendingWindow, "pending");
+  assert.ok(pendingWindowHead.page && pendingWindowFinal.page);
+  for (const captured of [pendingWindowHead, pendingWindowFinal]) {
+    assert.equal(captured.state, "complete");
+    assert.equal(captured.expiresAt, pendingWindow.expiresAt);
+    assert.equal(captured.pendingPageLimit, 2);
+    assert.equal(captured.discovery, undefined);
+    assert.ok(captured.page);
+    assert.equal(captured.page.kind, "pending");
+    assert.equal(captured.page.nonceFloor, "0");
+    assert.equal(captured.page.hasMore, true);
+    assert.equal(captured.page.nextOffset, captured.page.offset + 2);
+    assert.deepEqual(
+      captured.page.rows.map((record) => record.proposal),
+      [proposal(safeFor(1), captured.page.offset), proposal(safeFor(1), captured.page.offset + 1)],
+    );
+  }
+  assert.equal(pendingWindowHead.page.offset, 0);
+  assert.equal(pendingWindowFinal.page.offset, 2);
+  const pendingWindowOutcome = pendingRefreshStop(
+    [pendingWindowHead.page, pendingWindowFinal.page],
+    2,
+    Date.now(),
+  );
+  assert.equal(pendingWindowOutcome, "loaded_range");
+  const pendingWindowSource = sourceLedger.slice(pendingWindowSourceStart);
+  assert.deepEqual(
+    pendingWindowSource.map(({ safe, kind, offset, nonceFloor, executed }) => ({
+      safe,
+      kind,
+      offset,
+      nonceFloor,
+      executed,
+    })),
+    [0, 2].map((offset) => ({
+      safe: safeFor(1),
+      kind: "pending",
+      offset,
+      nonceFloor: "0",
+      executed: "false",
+    })),
+    "Only the same-job filtered prefix is captured; no History or offset four request",
+  );
+  const deletedPendingWindow = await fetch(`${origin}/api/import-jobs/${pendingWindow.jobId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${pendingWindow.capability}` },
+  });
+  assert.equal(deletedPendingWindow.status, 204);
+  const cancelledPendingWindow = await page(pendingWindow, "pending");
+  assert.equal(cancelledPendingWindow.state, "cancelled");
+  assert.equal(cancelledPendingWindow.page, undefined);
+  assert.deepEqual(
+    await page(handle, "pending"),
+    first,
+    "Deleting the filtered window leaves the ordinary capture unchanged",
   );
   const historyDiscoveryProof: {
     safe: string;
@@ -1431,6 +1526,17 @@ try {
       sourceReads: refreshLedger.length,
       pendingOffset: 0,
       noContinuation: true,
+      cancelledPayloadAbsent: true,
+      normalJobUnchanged: true,
+    },
+    visiblePendingWindow: {
+      requestedNonceFloor: "0",
+      requestedPageLimit: 2,
+      sourceReads: pendingWindowSource.length,
+      sourceOffsets: pendingWindowSource.map(({ offset }) => offset),
+      metadataPolls: pendingWindowPolls,
+      additionalHttpRequests: pendingWindowPolls + 5,
+      outcome: pendingWindowOutcome,
       cancelledPayloadAbsent: true,
       normalJobUnchanged: true,
     },

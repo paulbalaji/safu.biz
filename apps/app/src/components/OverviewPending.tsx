@@ -3,7 +3,7 @@ import { buildRoute, safeRoute } from "../account-routes.js";
 import {
   safeActivityRows,
   isActivePending,
-  activityPage,
+  pendingActivityWindow,
   activityPages,
   type SafeActivityAccount,
   type ActivityGeneration,
@@ -49,11 +49,14 @@ export function OverviewPending({
   const contacts = useContacts();
   const scopedAccount =
     account?.chainId === safe.chainId && account.safe === safe.safe ? account : undefined;
-  const head = activityPage({ accounts: scopedAccount ? [scopedAccount] : [] }, safe, "pending");
+  const pendingWindow = pendingActivityWindow(
+    { accounts: scopedAccount ? [scopedAccount] : [] },
+    safe,
+  );
   const rows = safeActivityRows(scopedAccount)
     .filter(
       (item) =>
-        isActivePending(item, safe.nonce, head) &&
+        isActivePending(item, safe.nonce, pendingWindow) &&
         item.row.proposal.chainId === safe.chainId &&
         item.row.proposal.safe === safe.safe,
     )

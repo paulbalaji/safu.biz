@@ -5,6 +5,7 @@ import {
   type ActivityScopeState,
   type SafeActivityAccount,
   activityPage,
+  pendingActivityWindow,
   ordinaryActivityPages,
 } from "./safe-activity.js";
 import type { RecordedQueueRefreshFailure } from "./visible-queue-refresh.js";
@@ -43,9 +44,9 @@ export function summarizePendingPreview(input: {
     : [];
   const zero =
     matching && account ? activityPage({ accounts: [account] }, account, "pending") : undefined;
-  // The existing ten ordinary windows can coexist with one filtered head.
-  // Include that exact head in display clocks without expanding continuation traversal.
-  const clockPages = zero && !pages.includes(zero) ? [...pages, zero] : pages;
+  const window = matching && account ? pendingActivityWindow({ accounts: [account] }, account) : [];
+  // Include every exact filtered page in display clocks, never ordinary continuation.
+  const clockPages = [...pages, ...window.filter((page) => !pages.includes(page))];
   const successful = clockPages.filter((page) => page.status === "ok");
   const ordered = [...successful].sort(
     (a, b) => Date.parse(a.retrievedAt) - Date.parse(b.retrievedAt),

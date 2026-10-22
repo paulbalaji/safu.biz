@@ -12,6 +12,7 @@ import { api, AppError } from "./api.js";
 import {
   historyDiscoveryAnchorsSchema,
   historyDiscoveryStop,
+  pendingRefreshStop,
   IMPORT_JOB_LIMITS,
   type ActivityRefreshPages,
 } from "@safu/core/import-job";
@@ -79,7 +80,12 @@ export interface SafeActivityAccount extends Scope {
   entries: SafeActivityEntry[];
 }
 export interface SafeActivityEntry {
-  role: "ordinary" | "latest-history-head" | "retained-history";
+  role:
+    | "ordinary"
+    | "latest-history-head"
+    | "retained-history"
+    | "latest-pending-window"
+    | "retained-pending";
   page: SafeImportPage;
 }
 export interface SafeActivityResult {
@@ -107,19 +113,42 @@ const pagesSchema = z
       abort: true,
     },
   )
-  .pipe(z.array(safeImportPageSchema));
+  .pipe(z.array(safeImportPageSchema))
+  .refine(legacyFilteredPages, "Legacy snapshots admit only their original single filtered head");
+function legacyFilteredPages(pages: readonly SafeImportPage[]) {
+  const filtered = pages.filter((page) => page.nonceFloor !== undefined);
+  return (
+    filtered.every((page) => page.offset === 0) &&
+    new Set(filtered.map((page) => `${page.chainId}:${page.safe}`)).size === filtered.length
+  );
+}
 export const safeActivityEntrySchema = z
   .strictObject({
-    role: z.enum(["ordinary", "latest-history-head", "retained-history"]),
+    role: z.enum([
+      "ordinary",
+      "latest-history-head",
+      "retained-history",
+      "latest-pending-window",
+      "retained-pending",
+    ]),
     page: safeImportPageSchema,
   })
   .refine(
     ({ role, page }) =>
-      role === "ordinary" ||
+      (role === "ordinary" &&
+        (page.nonceFloor === undefined ||
+          (page.offset === 0 &&
+            (page.status !== "ok" || page.rejected !== 0 || page.duplicates !== 0)))) ||
+      ((role === "latest-pending-window" || role === "retained-pending") &&
+        page.kind === "pending" &&
+        page.status === "ok" &&
+        (role === "retained-pending" ||
+          (page.nonceFloor !== undefined && page.rejected === 0 && page.duplicates === 0))) ||
       (page.kind === "history" &&
         page.status === "ok" &&
+        (role === "latest-history-head" || role === "retained-history") &&
         (role !== "latest-history-head" || (page.offset === 0 && page.rejected === 0))),
-    "Retained observations require History rows; a visible head requires a clean offset-zero page",
+    "Observation roles must match their source category and filtered window constraints",
   );
 const entriesSchema = z
   .unknown()
@@ -130,6 +159,31 @@ const entriesSchema = z
     { abort: true },
   )
   .pipe(z.array(safeActivityEntrySchema));
+const legacyEntrySchema = z
+  .strictObject({
+    role: z.enum(["ordinary", "latest-history-head", "retained-history"]),
+    page: safeImportPageSchema,
+  })
+  .refine(
+    ({ role, page }) =>
+      role === "ordinary" ||
+      (page.kind === "history" &&
+        page.status === "ok" &&
+        (role !== "latest-history-head" || (page.offset === 0 && page.rejected === 0))),
+  );
+const legacyEntriesSchema = z
+  .unknown()
+  .refine(
+    (value) =>
+      Array.isArray(value) &&
+      value.length <= MAX_SAFE_ACTIVITY_ACCOUNTS * SAFE_IMPORT_LIMITS.pages * 2,
+    { abort: true },
+  )
+  .pipe(z.array(legacyEntrySchema))
+  .refine(
+    (entries) => legacyFilteredPages(entries.map(({ page }) => page)),
+    "Legacy snapshots admit only their original single filtered head",
+  );
 const scopeStateSchema = z.strictObject({
   chainId: safeImportQuerySchema.shape.chainId,
   safe: safeImportQuerySchema.shape.safe,
@@ -194,15 +248,21 @@ const discoveryScopesSchema = z
   );
 const storedSchema = z.discriminatedUnion("schemaVersion", [
   z.strictObject({
-    schemaVersion: z.literal("safu.safe-activity.v6"),
+    schemaVersion: z.literal("safu.safe-activity.v7"),
     generation: generationSchema,
     entries: entriesSchema,
     scopes: discoveryScopesSchema,
   }),
   z.strictObject({
+    schemaVersion: z.literal("safu.safe-activity.v6"),
+    generation: generationSchema,
+    entries: legacyEntriesSchema,
+    scopes: discoveryScopesSchema,
+  }),
+  z.strictObject({
     schemaVersion: z.literal("safu.safe-activity.v5"),
     generation: generationSchema,
-    entries: entriesSchema,
+    entries: legacyEntriesSchema,
     scopes: refreshScopesSchema,
   }),
   z.strictObject({
@@ -236,7 +296,15 @@ export const activityPages = (account: SafeActivityAccount | undefined) =>
   account?.entries.map(({ page }) => page) ?? [];
 /** Only an admitted ordinary source window can supply pagination offsets. */
 export const ordinaryActivityPages = (account: SafeActivityAccount | undefined) =>
-  account?.entries.filter(({ role }) => role === "ordinary").map(({ page }) => page) ?? [];
+  account?.entries
+    .filter(({ role, page }) => role === "ordinary" && page.nonceFloor === undefined)
+    .map(({ page }) => page) ?? [];
+/** One admitted filtered source window; archived Pending observations never supply a head/cursor. */
+export const latestPendingWindow = (account: SafeActivityAccount | undefined) =>
+  account?.entries
+    .filter(({ role }) => role === "latest-pending-window")
+    .map(({ page }) => page)
+    .toSorted((a, b) => a.offset - b.offset) ?? [];
 
 export class ActivityStorageError extends AppError {
   constructor(
@@ -286,10 +354,15 @@ function grouped(entries: SafeActivityEntry[]): SafeActivityAccount[] {
     )
       throw new AppError("Only one visible History head can be retained per Safe.");
     if (
+      role === "ordinary" &&
       page.nonceFloor !== undefined &&
-      account.entries.some(({ page: previous }) => previous.nonceFloor !== undefined)
+      account.entries.some(
+        (previous) => previous.role === "ordinary" && previous.page.nonceFloor !== undefined,
+      )
     )
-      throw new AppError("Only one filtered pending head can be retained per Safe.");
+      throw new AppError(
+        "Only the original partial filtered singleton may retain its legacy role.",
+      );
     account.entries.push(entry);
     if (
       account.entries.length > SAFE_IMPORT_LIMITS.pages * 2 ||
@@ -297,6 +370,11 @@ function grouped(entries: SafeActivityEntry[]): SafeActivityAccount[] {
         MAX_SAFE_ACTIVITY_ROWS
     )
       throw new AppError(`A Safe snapshot can retain up to ${MAX_SAFE_ACTIVITY_ROWS} source rows.`);
+  }
+  for (const account of accounts.values()) {
+    const window = latestPendingWindow(account);
+    // Hydration validates shape/identity, not wall-clock freshness. Admission checks now separately.
+    if (window.length) pendingRefreshStop(window, window.length, Number.POSITIVE_INFINITY);
   }
   return [...accounts.values()];
 }
@@ -306,12 +384,12 @@ function serialized(
   scopes: readonly ActivityScopeState[] = [],
 ) {
   const value = storedSchema.parse({
-    schemaVersion: "safu.safe-activity.v6",
+    schemaVersion: "safu.safe-activity.v7",
     generation: generationSchema.parse(generation),
     scopes,
     entries: accounts.flatMap((account) => account.entries),
   });
-  if (value.schemaVersion !== "safu.safe-activity.v6") throw new Error("Invalid activity version");
+  if (value.schemaVersion !== "safu.safe-activity.v7") throw new Error("Invalid activity version");
   grouped(value.entries);
   const text = JSON.stringify(value);
   if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
@@ -323,12 +401,23 @@ function parsedStore(text: string | null): SafeActivityResult {
   if (text.length > MAX_SAFE_ACTIVITY_BYTES || bytes(text) > MAX_SAFE_ACTIVITY_BYTES)
     throw new Error("Oversized stored activity");
   const stored = storedSchema.parse(JSON.parse(text));
+  const entries =
+    "entries" in stored
+      ? stored.entries
+      : stored.pages.map((page) => ({ role: "ordinary" as const, page }));
+  const hydrated =
+    stored.schemaVersion === "safu.safe-activity.v7"
+      ? entries
+      : entries.map((entry) =>
+          entry.page.nonceFloor !== undefined &&
+          entry.page.status === "ok" &&
+          entry.page.rejected === 0 &&
+          entry.page.duplicates === 0
+            ? { role: "latest-pending-window" as const, page: entry.page }
+            : entry,
+        );
   return {
-    accounts: grouped(
-      "entries" in stored
-        ? stored.entries
-        : stored.pages.map((page) => ({ role: "ordinary", page })),
-    ),
+    accounts: grouped(hydrated),
     generation: stored.schemaVersion === "safu.safe-activity.v1" ? "legacy" : stored.generation,
     scopes: "scopes" in stored ? stored.scopes : [],
   };
@@ -405,6 +494,18 @@ export function safeActivityScopeState(
 export function pendingActivityPage(stored: SafeActivityResult, scope: Scope) {
   return activityPage(stored, scope, "pending");
 }
+export function pendingActivityWindow(
+  stored: SafeActivityResult,
+  scope: Scope,
+  transient: readonly SafeImportPage[] = [],
+) {
+  const account = stored.accounts.find((item) => activityScope(item) === activityScope(scope));
+  const head = activityPage(stored, scope, "pending", transient[0]);
+  if (!head) return [];
+  if (transient[0] === head) return [...transient];
+  const window = latestPendingWindow(account);
+  return window[0] === head ? window : [head];
+}
 export function activityPage(
   stored: SafeActivityResult,
   scope: Scope,
@@ -428,7 +529,11 @@ function activityHeadEntry(
   return stored.accounts
     .find((account) => activityScope(account) === activityScope(scope))
     ?.entries.filter(
-      ({ role, page }) => role !== "retained-history" && page.kind === kind && page.offset === 0,
+      ({ role, page }) =>
+        role !== "retained-history" &&
+        role !== "retained-pending" &&
+        page.kind === kind &&
+        page.offset === 0,
     )
     .toSorted(
       (left, right) =>
@@ -444,6 +549,7 @@ export function activityRefreshFence(
   const account = stored.accounts.find((item) => activityScope(item) === activityScope(scope));
   return JSON.stringify({
     head: activityHeadEntry(stored, scope, kind) ?? null,
+    ...(kind === "pending" ? { window: latestPendingWindow(account) } : {}),
     cursors: ordinaryActivityPages(account)
       .filter((page) => page.kind === kind)
       .map(activityObservationKey)
@@ -748,14 +854,19 @@ function replaceActivityEntry(
   }
   return next;
 }
-function retainHistoryReferences(entries: SafeActivityEntry[], window: readonly SafeImportPage[]) {
+function retainActivityReferences(
+  entries: SafeActivityEntry[],
+  window: readonly SafeImportPage[],
+  kind: SafeImportQuery["kind"],
+) {
+  const archiveRole = kind === "history" ? "retained-history" : "retained-pending";
   const current = new Set(window.map(activityObservationKey));
   const fixed = entries.filter(
-    (entry) => entry.role !== "retained-history" || current.has(activityObservationKey(entry.page)),
+    (entry) => entry.role !== archiveRole || current.has(activityObservationKey(entry.page)),
   );
   const seen = new Set(
     fixed
-      .filter(({ page }) => page.kind === "history")
+      .filter(({ page }) => page.kind === kind)
       .flatMap(({ page }) => page.rows.map((row) => row.proposal.safeTxHash)),
   );
   for (const entry of entries
@@ -767,6 +878,26 @@ function retainHistoryReferences(entries: SafeActivityEntry[], window: readonly 
     }
   }
   return fixed;
+}
+function replacePendingWindow(previous: readonly SafeActivityEntry[], pages: SafeImportPage[]) {
+  const incoming = new Map(pages.map((page) => [activityObservationKey(page), page]));
+  for (const entry of previous) {
+    const matching = incoming.get(activityObservationKey(entry.page));
+    if (matching && JSON.stringify(matching) !== JSON.stringify(entry.page))
+      throw new AppError("This source observation changed without a new retrieval identity.");
+  }
+  const displaced = previous.filter(
+    ({ role, page }) =>
+      role === "latest-pending-window" || (role === "ordinary" && page.nonceFloor !== undefined),
+  );
+  const next = previous.filter(
+    (entry) => !displaced.includes(entry) && !incoming.has(activityObservationKey(entry.page)),
+  );
+  for (const page of pages) next.push({ role: "latest-pending-window", page });
+  for (const entry of displaced)
+    if (entry.page.status === "ok" && !incoming.has(activityObservationKey(entry.page)))
+      next.push({ role: "retained-pending", page: entry.page });
+  return retainActivityReferences(next, pages, "pending");
 }
 /** Cooperating mutations share a lock; old bundles/external storage writes do not. */
 export async function saveSafeActivityPage(
@@ -791,11 +922,23 @@ export async function saveHistoryDiscoveryPages(
   historyDiscoveryStop(pages, [], Date.now());
   return saveActivityObservations(session, pages, options, window.discovery);
 }
+export async function savePendingWindowPages(
+  session: readonly SafeActivityAccount[],
+  window: ActivityRefreshPages,
+  options: ActivityMutation & { refreshFence: string },
+) {
+  if (!window.pendingWindow || !window.pages.length || window.discovery)
+    throw new AppError("Pending refresh did not return its bounded source window.");
+  const pages = window.pages.map((input) => safeImportPageSchema.parse(input));
+  pendingRefreshStop(pages, window.pendingWindow.limit, Date.now());
+  return saveActivityObservations(session, pages, options, undefined, window.pendingWindow);
+}
 async function saveActivityObservations(
   session: readonly SafeActivityAccount[],
   pages: SafeImportPage[],
   options: ActivityMutation,
   discovery?: NonNullable<ActivityRefreshPages["discovery"]>,
+  pendingWindow?: NonNullable<ActivityRefreshPages["pendingWindow"]>,
 ): Promise<SafeActivityWriteResult> {
   const page = pages[0];
   if (!page) throw new AppError("A source observation is required.");
@@ -858,6 +1001,38 @@ async function saveActivityObservations(
           retrieved <= Date.parse(previous.retrievedAt)
         )
           return { ...stored, persisted: false, skipped: "existing" as const };
+      }
+      if (pendingWindow) {
+        if (options.refreshFence === undefined || options.refreshKind === "history")
+          throw new AppError("Pending refresh requires its admitted source fence.");
+        const stop = pendingRefreshStop(pages, pendingWindow.limit, Date.now());
+        if (pendingWindow.outcome !== "failure" && stop !== pendingWindow.outcome)
+          throw new AppError("Pending refresh completion disagrees with its exact source pages.");
+        if (pendingWindow.outcome === "failure") {
+          const state = safeActivityScopeState(stored, page);
+          const scopes = [
+            ...(stored.scopes ?? []).filter((item) => activityScope(item) !== activityScope(page)),
+            {
+              ...state,
+              pendingRefresh: {
+                checkedAt: Date.now(),
+                outcome: pendingWindow.refusal ?? ("unavailable" as const),
+              },
+            },
+          ];
+          const saved = serialized(stored.accounts, stored.generation, scopes);
+          storageOrBrowser(options.storage).setItem(SAFE_ACTIVITY_KEY, saved.text);
+          return {
+            ...stored,
+            accounts: saved.accounts,
+            scopes: saved.scopes,
+            persisted: true,
+            transientPages: pages,
+            downloadOnly: true as const,
+            warning:
+              "Queue refresh stopped early. Saved observations are unchanged; received source pages are available to download.",
+          };
+        }
       }
       let discoveryState = safeActivityScopeState(stored, page).historyDiscovery;
       if (discovery) {
@@ -930,12 +1105,26 @@ async function saveActivityObservations(
       const role =
         options.refreshFence !== undefined && page.kind === "history"
           ? "latest-history-head"
-          : "ordinary";
+          : page.nonceFloor !== undefined &&
+              page.status === "ok" &&
+              page.rejected === 0 &&
+              page.duplicates === 0
+            ? "latest-pending-window"
+            : "ordinary";
       if (account) {
-        account.entries = replaceActivityEntry(account.entries, page, role);
-        for (const continuation of pages.slice(1))
-          account.entries = replaceActivityEntry(account.entries, continuation, "retained-history");
-        if (discovery) account.entries = retainHistoryReferences(account.entries, pages);
+        if (role === "latest-pending-window")
+          account.entries = replacePendingWindow(account.entries, pages);
+        else {
+          account.entries = replaceActivityEntry(account.entries, page, role);
+          for (const continuation of pages.slice(1))
+            account.entries = replaceActivityEntry(
+              account.entries,
+              continuation,
+              "retained-history",
+            );
+          if (discovery)
+            account.entries = retainActivityReferences(account.entries, pages, "history");
+        }
       } else next.push({ chainId: page.chainId, safe: page.safe, entries: [{ role, page }] });
       const scopes =
         page.offset === 0 && page.status === "ok"
@@ -1014,9 +1203,10 @@ async function saveActivityObservations(
     return {
       accounts: fallback(),
       transientPages: pages,
+      ...(pendingWindow?.outcome === "failure" ? { downloadOnly: true as const } : {}),
       persisted: false,
       warning:
-        discovery !== undefined || page.rows.length > 0
+        discovery !== undefined || pendingWindow !== undefined || page.rows.length > 0
           ? failure instanceof AppError && !(failure instanceof ActivityStorageError)
             ? `${failure.message} This page is kept only in this tab; download it before continuing.`
             : "This page is kept only in this tab. Storage could not be updated; download it before continuing."
@@ -1233,8 +1423,23 @@ export function safeActivityRows(
 export function isActivePending(
   item: { row: SafeImportRow; page: SafeImportPage },
   currentNonce: string | undefined,
-  head?: SafeImportPage,
+  window: readonly SafeImportPage[] = [],
 ) {
+  const head = window[0];
+  let complete = false;
+  if (head?.nonceFloor !== undefined) {
+    try {
+      complete = pendingRefreshStop(window, window.length, Date.now()) === "source_end";
+    } catch {
+      complete = false;
+    }
+  } else
+    complete =
+      window.length === 1 &&
+      head?.status === "ok" &&
+      head.rejected === 0 &&
+      head.duplicates === 0 &&
+      !head.hasMore;
   return (
     item.page.kind === "pending" &&
     !item.row.source.isExecuted &&
@@ -1243,14 +1448,15 @@ export function isActivePending(
     !(
       head?.kind === "pending" &&
       head.status === "ok" &&
-      head.rejected === 0 &&
-      !head.hasMore &&
+      complete &&
       head.chainId === item.page.chainId &&
       head.safe === item.page.safe &&
       Date.parse(head.retrievedAt) <= Date.now() &&
       Date.parse(item.page.retrievedAt) < Date.parse(head.retrievedAt) &&
       BigInt(item.row.proposal.transaction.nonce) >= BigInt(head.nonceFloor ?? "0") &&
-      !head.rows.some((row) => row.proposal.safeTxHash === item.row.proposal.safeTxHash)
+      !window.some((page) =>
+        page.rows.some((row) => row.proposal.safeTxHash === item.row.proposal.safeTxHash),
+      )
     )
   );
 }

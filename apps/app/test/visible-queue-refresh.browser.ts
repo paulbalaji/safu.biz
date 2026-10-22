@@ -14,7 +14,11 @@ import {
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
 import { zeroAddress } from "viem";
 import { observedHistoryExportSchema } from "../src/history-export.js";
-import { loadSafeActivity, type SafeActivityEntry } from "../src/safe-activity.js";
+import {
+  loadSafeActivity,
+  safeActivityEntrySchema,
+  type SafeActivityEntry,
+} from "../src/safe-activity.js";
 import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { startCiMemoryObservation } from "../../../scripts/ci-memory-observation.js";
@@ -171,24 +175,17 @@ async function settle(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
-async function readStoredEntries(page: Page, requireV6 = false): Promise<SafeActivityEntry[]> {
+async function readStoredEntries(page: Page, requireV7 = false): Promise<SafeActivityEntry[]> {
   const stored: unknown = JSON.parse(
     (await page.evaluate((key) => localStorage.getItem(key), activityKey)) ?? "null",
   );
   assert.ok(stored !== null && typeof stored === "object" && "schemaVersion" in stored);
-  if (stored.schemaVersion === "safu.safe-activity.v6") {
+  if (stored.schemaVersion === "safu.safe-activity.v7") {
     assert.ok("entries" in stored && Array.isArray(stored.entries));
     assert.ok(stored.entries.length <= SAFE_IMPORT_LIMITS.pages * 2);
-    return stored.entries.map((entry: unknown) => {
-      assert.ok(entry !== null && typeof entry === "object" && "role" in entry && "page" in entry);
-      const role = entry.role;
-      assert.ok(
-        role === "ordinary" || role === "latest-history-head" || role === "retained-history",
-      );
-      return { role, page: safeImportPageSchema.parse(entry.page) };
-    });
+    return stored.entries.map((entry: unknown) => safeActivityEntrySchema.parse(entry));
   }
-  assert.equal(requireV6, false, "A successful write must use the v6 envelope");
+  assert.equal(requireV7, false, "A successful write must use the v7 envelope");
   assert.equal(stored.schemaVersion, "safu.safe-activity.v3");
   assert.ok("pages" in stored && Array.isArray(stored.pages));
   assert.ok(stored.pages.length <= SAFE_IMPORT_LIMITS.pages * 2);
@@ -213,7 +210,7 @@ async function waitForStoredPage(page: Page, expectedPage: SafeImportPage) {
         stored !== null &&
         typeof stored === "object" &&
         "schemaVersion" in stored &&
-        stored.schemaVersion === "safu.safe-activity.v6" &&
+        stored.schemaVersion === "safu.safe-activity.v7" &&
         "entries" in stored &&
         Array.isArray(stored.entries) &&
         stored.entries.some(
@@ -247,7 +244,7 @@ function replacePeerPending({ key, replacement }: { key: string; replacement: Sa
     },
   };
   if (
-    stored.schemaVersion === "safu.safe-activity.v6" &&
+    stored.schemaVersion === "safu.safe-activity.v7" &&
     "entries" in stored &&
     Array.isArray(stored.entries)
   ) {
@@ -277,6 +274,15 @@ function replacePeerPending({ key, replacement }: { key: string; replacement: Sa
 }
 const discoveryCampaign = process.env.SAFU_VISIBLE_HISTORY_DISCOVERY;
 assert.ok(discoveryCampaign === undefined || discoveryCampaign === "1");
+const queueWindowCampaign = process.env.SAFU_VISIBLE_QUEUE_WINDOW_REFRESH;
+assert.ok(queueWindowCampaign === undefined || queueWindowCampaign === "1");
+assert.ok(discoveryCampaign !== "1" || queueWindowCampaign !== "1", "Select one finite campaign");
+const queueCatchUpCampaign = process.env.SAFU_VISIBLE_QUEUE_WINDOW_CATCH_UP;
+assert.ok(queueCatchUpCampaign === undefined || queueCatchUpCampaign === "1");
+assert.ok(
+  queueCatchUpCampaign !== "1" || (discoveryCampaign !== "1" && queueWindowCampaign !== "1"),
+  "Select one finite catch-up, loaded-window or History campaign",
+);
 async function runHistoryDiscovery(browser: Browser, engine: string) {
   await (["burst", "deadline", "quota"] as const).reduce<Promise<void>>(async (previous, mode) => {
     await previous;
@@ -953,6 +959,734 @@ async function runHistoryDiscovery(browser: Browser, engine: string) {
   }, Promise.resolve());
 }
 
+async function runLoadedQueueWindow(browser: Browser, engine: string, catchUp = false) {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    colorScheme: "dark",
+  });
+  await context.clock.install({ time: now });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10000);
+  const ledger: { method: string; path: string }[] = [];
+  const errors: string[] = [],
+    external: string[] = [];
+  let wallets = 0;
+  const refreshedAt = new Date(now + 60001).toISOString();
+  const requestCap = catchUp ? 30 : 12;
+  let refreshCycle = 1;
+  const pending = (nonces: number[], offset: number, retrieval: string, filtered = false) =>
+    safeImportPageSchema.parse({
+      ...pageZero(true),
+      offset,
+      retrievedAt: retrieval,
+      ...(filtered ? { nonceFloor: "9" } : {}),
+      hasMore: nonces.length === SAFE_IMPORT_LIMITS.pageSize,
+      nextOffset:
+        nonces.length === SAFE_IMPORT_LIMITS.pageSize && offset < SAFE_IMPORT_LIMITS.maxOffset
+          ? offset + SAFE_IMPORT_LIMITS.pageSize
+          : null,
+      examined: nonces.length,
+      rows: nonces.map((nonce) => ({
+        ...row,
+        proposal: createProposal({
+          ...scope,
+          transaction: { ...proposal.transaction, nonce: String(nonce) },
+        }),
+      })),
+    });
+  const initialHead = pending([9, 10], 0, new Date(now).toISOString());
+  const initialTail = safeImportPageSchema.parse({
+    ...pending([12, 13], 2, initialHead.retrievedAt),
+    hasMore: false,
+    nextOffset: null,
+  });
+  const initialHistory = safeImportPageSchema.parse({
+    ...history,
+    retrievedAt: initialHead.retrievedAt,
+  });
+  const head = pending([9, 10], 0, refreshedAt, true);
+  const candidate = { owner, signature: `0x${"01".repeat(64)}1b` };
+  const tail = safeImportPageSchema.parse({
+    ...pending([11, 12], 2, refreshedAt, true),
+    rows: pending([11, 12], 2, refreshedAt, true).rows.map((record) =>
+      record.proposal.transaction.nonce === "12"
+        ? { ...record, approvalCandidates: [candidate], examinedApprovals: 1 }
+        : record,
+    ),
+  });
+  const freshHistory = safeImportPageSchema.parse({ ...initialHistory, retrievedAt: refreshedAt });
+  const unknown = tail.rows.find((record) => record.proposal.transaction.nonce === "11");
+  const updated = tail.rows.find((record) => record.proposal.transaction.nonce === "12");
+  assert.ok(unknown && updated);
+  const seed = {
+    schemaVersion: "safu.safe-activity.v3",
+    generation: "legacy",
+    scopes: [],
+    pages: [initialHead, initialTail, initialHistory],
+  };
+  assert.ok(
+    seed.pages.every((snapshot) =>
+      snapshot.rows.every((record) => record.proposal.safeTxHash !== unknown.proposal.safeTxHash),
+    ),
+  );
+  const original = JSON.stringify(seed.pages);
+  const handles = [
+    {
+      jobId: "fa".repeat(32),
+      capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+    {
+      jobId: "fb".repeat(32),
+      capability: "b0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+  ];
+  const laterHandles = [
+    {
+      jobId: "fc".repeat(32),
+      capability: "c0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+    {
+      jobId: "fd".repeat(32),
+      capability: "d0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+    {
+      jobId: "fe".repeat(32),
+      capability: "e0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+    {
+      jobId: "ff".repeat(32),
+      capability: "f0dd0792-fd54-4215-bd1f-a3955725883c",
+      scope,
+      expiresAt: new Date(now + 600000).toISOString(),
+    },
+  ];
+  const allHandles = catchUp ? [...handles, ...laterHandles] : handles;
+  const requestedLimits: number[] = [];
+  const candidate13 = { owner, signature: `0x${"02".repeat(64)}1b` };
+  const pagesForCycle = (cycle: number): SafeImportPage[] => {
+    if (cycle === 1) return [head, tail];
+    const retrieval = new Date(now + 60001 * cycle).toISOString();
+    return [
+      safeImportPageSchema.parse({ ...head, retrievedAt: retrieval }),
+      safeImportPageSchema.parse({ ...tail, retrievedAt: retrieval }),
+      safeImportPageSchema.parse({
+        ...pending([13], 4, retrieval, true),
+        hasMore: false,
+        nextOffset: null,
+        rows: pending([13], 4, retrieval, true).rows.map((record) => ({
+          ...record,
+          approvalCandidates: [candidate13],
+          examinedApprovals: 1,
+        })),
+      }),
+    ];
+  };
+  const active = new Set<string>();
+  const state = {
+    ...scope,
+    version: "1.5.0",
+    blockNumber: "10",
+    nonce: "9",
+    owners: [owner],
+    threshold: 1,
+  };
+  const assertNoImportFailure = async () => {
+    assert.equal(await tab.getByTestId("continue-activity-import").count(), 0);
+    assert.equal(
+      await tab
+        .getByTestId("activity-import-progress")
+        .filter({ hasText: "Transaction pages could not be imported." })
+        .count(),
+      0,
+      "This refresh-only profile must not enter an unsuccessful ordinary import",
+    );
+  };
+  try {
+    tab.on("pageerror", (failure) => errors.push(failure.message));
+    tab.on("request", (request) => {
+      if (new URL(request.url()).origin !== origin) external.push(request.url());
+    });
+    await context.exposeFunction("queueWindowWallet", () => {
+      wallets++;
+      throw new Error("No wallet");
+    });
+    await context.addInitScript(
+      ({ key, initial, account, fixtureOrigin }) => {
+        if (location.origin !== fixtureOrigin) return;
+        if (!localStorage.getItem(key)) {
+          localStorage.setItem(key, JSON.stringify(initial));
+          localStorage.setItem(
+            "safu.saved-safes.v1",
+            JSON.stringify({
+              schemaVersion: "safu.saved-safes.v1",
+              safes: [{ ...account, name: "Treasury" }],
+            }),
+          );
+        }
+        Reflect.set(window, "ethereum", {
+          async request() {
+            const reject = Reflect.get(window, "queueWindowWallet");
+            if (typeof reject !== "function") throw new Error("Missing wallet refusal");
+            return reject();
+          },
+        });
+      },
+      { key: activityKey, initial: seed, account: scope, fixtureOrigin: origin },
+    );
+    await context.route("**/api/**", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      ledger.push({ method: request.method(), path: url.pathname + url.search });
+      assert.ok(
+        ledger.length <= requestCap,
+        `${engine}/${catchUp ? "queue-window-catch-up" : "loaded-queue-window"}: ${JSON.stringify(ledger)}`,
+      );
+      if (url.pathname === "/api/chains") {
+        assert.equal(request.method(), "GET");
+        assert.equal(url.search, "");
+        return route.fulfill({
+          headers: { "X-Safu-Background-Imports": "1" },
+          json: {
+            chains: [
+              {
+                chainId: 1,
+                name: "Fixture",
+                nativeCurrencySymbol: "ETH",
+                nativeCurrencyDecimals: 18,
+              },
+            ],
+          },
+        });
+      }
+      if (["/api/safe", "/api/balance", "/api/token-discovery"].includes(url.pathname)) {
+        assert.equal(request.method(), "GET");
+        assert.deepEqual(Object.fromEntries(url.searchParams), {
+          chainId: "1",
+          ...(url.pathname === "/api/token-discovery"
+            ? { safe: scope.safe }
+            : { address: scope.safe }),
+        });
+        if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+        if (url.pathname === "/api/balance")
+          return route.fulfill({ json: { ...scope, blockNumber: "10", balance: "100" } });
+        return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+      }
+      if (url.pathname === "/api/import-jobs") {
+        assert.equal(request.method(), "POST");
+        assert.equal(url.search, "");
+        const body: unknown = request.postDataJSON();
+        assert.ok(body && typeof body === "object" && "purpose" in body);
+        const pendingJob = body.purpose === "visible-pending-refresh";
+        const selected = allHandles[(refreshCycle - 1) * 2 + (pendingJob ? 0 : 1)];
+        const pageLimit = refreshCycle === 1 ? 2 : 3;
+        assert.ok(selected);
+        assert.deepEqual(body, {
+          ...scope,
+          purpose: pendingJob ? "visible-pending-refresh" : "visible-history-discovery",
+          ...(pendingJob
+            ? { nonceFloor: "9", pendingPageLimit: pageLimit }
+            : { historyAnchors: [] }),
+        });
+        if (pendingJob) requestedLimits.push(pageLimit);
+        assert.equal(active.has(selected.jobId), false);
+        active.add(selected.jobId);
+        return route.fulfill({ status: 201, json: selected });
+      }
+      const selected = allHandles.find((handle) =>
+        url.pathname.startsWith(`/api/import-jobs/${handle.jobId}`),
+      );
+      assert.ok(
+        selected && active.has(selected.jobId),
+        "Only the current same-job capability may be used",
+      );
+      assert.equal(request.headers().authorization, `Bearer ${selected.capability}`);
+      if (request.method() === "DELETE") {
+        assert.equal(url.pathname, `/api/import-jobs/${selected.jobId}`);
+        assert.equal(url.search, "");
+        active.delete(selected.jobId);
+        return route.fulfill({ status: 204 });
+      }
+      assert.equal(request.method(), "GET");
+      assert.equal(url.pathname, `/api/import-jobs/${selected.jobId}/pages`);
+      const kind = allHandles.indexOf(selected) % 2 === 0 ? "pending" : "history";
+      const offset = url.searchParams.get("offset");
+      assert.deepEqual(Object.fromEntries(url.searchParams), { kind, offset });
+      assert.ok(
+        offset === "0" ||
+          (kind === "pending" && (offset === "2" || (refreshCycle > 1 && offset === "4"))),
+      );
+      const windowPages = pagesForCycle(refreshCycle);
+      const captured =
+        kind === "history"
+          ? safeImportPageSchema.parse({
+              ...freshHistory,
+              retrievedAt: new Date(now + 60001 * refreshCycle).toISOString(),
+            })
+          : windowPages.find((snapshot) => snapshot.offset === Number(offset));
+      assert.ok(captured);
+      return route.fulfill({
+        json: {
+          schemaVersion: "safu.import-job.v1",
+          scope,
+          state: "complete",
+          expiresAt: selected.expiresAt,
+          ...(kind === "pending"
+            ? { pendingPageLimit: refreshCycle === 1 ? 2 : 3 }
+            : { discovery: "source_end" }),
+          page: captured,
+        },
+      });
+    });
+    await tab.goto(origin + base);
+    await tab.getByTestId("safe-context").waitFor();
+    await tab.getByTestId("token-discovery-error").waitFor();
+    await settle(tab);
+    assert.equal(ledger.length, 4, "Fresh Overview boots without starting source jobs");
+    const seedRaw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    assert.ok(seedRaw);
+    assert.deepEqual(JSON.parse(seedRaw), seed);
+    await tab.getByTestId("account-transactions-nav").click();
+    const section = tab.getByTestId("safe-activity-pending");
+    await section.getByTestId("safe-activity-row").first().waitFor();
+    assert.equal(await section.getByTestId("safe-activity-row").count(), 4);
+    assert.equal(
+      await section.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).count(),
+      0,
+    );
+    assert.equal(ledger.length, 4, "Navigating to a still-fresh loaded Queue adds no reads");
+    await assertNoImportFailure();
+    const firstDeletes = catchUp
+      ? handles.map((handle) =>
+          tab.waitForResponse(
+            (response) =>
+              response.request().method() === "DELETE" &&
+              new URL(response.url()).pathname === `/api/import-jobs/${handle.jobId}` &&
+              response.status() === 204,
+          ),
+        )
+      : [];
+    await context.clock.fastForward(60001);
+    await waitForStoredPage(tab, tail);
+    await waitForStoredPage(tab, freshHistory);
+    if (catchUp) await Promise.all(firstDeletes);
+    await tab.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="safe-activity-pending"]')
+          ?.querySelectorAll('[data-testid="safe-activity-row"]').length === 5,
+    );
+    await settle(tab);
+    const raw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    assert.ok(raw);
+    const stored = loadSafeActivity({
+      getItem: (key) => (key === activityKey ? raw : null),
+      setItem() {
+        throw new Error("Read only");
+      },
+    });
+    assert.equal(stored.warning, undefined);
+    assert.equal(JSON.parse(raw).schemaVersion, "safu.safe-activity.v7");
+    const entries = stored.accounts[0]?.entries;
+    assert.ok(entries);
+    assert.deepEqual(
+      entries
+        .filter(({ role }) => role === "latest-pending-window")
+        .map(({ page: snapshot }) => snapshot),
+      [head, tail],
+    );
+    for (const originalPage of seed.pages)
+      assert.ok(
+        entries.some(
+          ({ role, page: snapshot }) =>
+            role === "ordinary" && JSON.stringify(snapshot) === JSON.stringify(originalPage),
+        ),
+      );
+    const current = section.locator(`[data-proposal-hash="${updated.proposal.safeTxHash}"]`);
+    await current.waitFor();
+    assert.equal(
+      await current.locator(".safe-activity-candidates").getAttribute("aria-label"),
+      "1 approval candidate, imported and not verified until Review",
+    );
+    assert.equal(
+      await section.locator(`[data-proposal-hash="${unknown.proposal.safeTxHash}"]`).count(),
+      1,
+    );
+    const displaced = initialTail.rows.find((record) => record.proposal.transaction.nonce === "13");
+    assert.ok(displaced);
+    assert.equal(
+      await section.locator(`[data-proposal-hash="${displaced.proposal.safeTxHash}"]`).count(),
+      1,
+      "A bounded loaded_range cannot imply disappearance beyond its prefix",
+    );
+    const storedUpdate = entries
+      .flatMap(({ role, page: snapshot }) =>
+        role === "latest-pending-window" ? snapshot.rows : [],
+      )
+      .find((record) => record.proposal.safeTxHash === updated.proposal.safeTxHash);
+    assert.deepEqual(storedUpdate, updated);
+    assert.deepEqual(storedUpdate?.approvalCandidates, [candidate]);
+    assert.deepEqual(
+      head.rows,
+      initialHead.rows,
+      "An unchanged head does not stop same-job tail work",
+    );
+    assert.equal(tail.hasMore, true);
+    assert.equal(tail.nextOffset, 4);
+    assert.equal(active.size, 0);
+    assert.equal(ledger.length, 12);
+    await assertNoImportFailure();
+    await current.getByTestId("toggle-activity-summary").click();
+    await current.getByText("Source-reported · unverified", { exact: true }).waitFor();
+    await current.getByRole("button", { name: "Review" }).waitFor();
+    const imported = current.locator("details.transaction-candidate-details");
+    assert.ok((await imported.locator(":scope > summary").innerText()).includes("1 unverified"));
+    await imported.locator(":scope > summary").click();
+    await imported
+      .getByText("Imported signature candidates. Verification happens in Review.", { exact: true })
+      .waitFor();
+    const reportedOwner = imported.getByTestId("activity-approval");
+    assert.equal(await reportedOwner.count(), 1);
+    const reportedOwnerSummary = reportedOwner.locator(":scope > summary");
+    await reportedOwnerSummary.focus();
+    await reportedOwnerSummary.press("Enter");
+    assert.equal(await reportedOwner.getAttribute("open"), "");
+    const reportedOwnerCodes = reportedOwner.locator(":scope > code");
+    assert.equal(await reportedOwnerCodes.count(), 2);
+    assert.equal(await reportedOwnerCodes.nth(0).isVisible(), true);
+    assert.equal(await reportedOwnerCodes.nth(1).isVisible(), true);
+    assert.deepEqual(await reportedOwnerCodes.allTextContents(), [
+      candidate.owner,
+      candidate.signature,
+    ]);
+    await reportedOwnerSummary.press("Enter");
+    assert.equal(await reportedOwner.getAttribute("open"), null);
+    await imported.locator(":scope > summary").click();
+    await current.getByTestId("toggle-activity-summary").click();
+    await tab.getByTestId("toggle-activity-source").click();
+    await tab.locator(".safe-activity-import-records > summary").click();
+    const sourceRecords = tab.getByTestId("safe-activity-source");
+    assert.equal(await sourceRecords.count(), entries.length);
+    assert.equal(await sourceRecords.filter({ hasText: "latest Queue window" }).count(), 2);
+    assert.ok(
+      (await tab.getByTestId("activity-source-panel").innerText()).includes("filtered page only"),
+    );
+    await tab.getByTestId("toggle-activity-source").click();
+    const presentation: { width: number; requests: number }[] = [];
+    await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
+      await previous;
+      await tab.setViewportSize({ width, height: 900 });
+      await settle(tab);
+      assert.equal(
+        await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false,
+      );
+      if (screenshots && !catchUp)
+        await tab.screenshot({
+          path: resolve(screenshots, `loaded-queue-window-${engine}-${width}.png`),
+          fullPage: true,
+        });
+      assert.equal(ledger.length, 12);
+      assert.equal(wallets, 0);
+      assert.equal(await tab.getByTestId("transaction-review").count(), 0);
+      assert.equal(await tab.getByTestId("activity-recovery").count(), 0);
+      await assertNoImportFailure();
+      assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), raw);
+      presentation.push({ width, requests: ledger.length });
+    }, Promise.resolve());
+    const pendingHandle = handles[0],
+      historyHandle = handles[1];
+    assert.ok(pendingHandle && historyHandle);
+    const expected = [
+      "GET /api/chains",
+      `GET /api/safe?chainId=1&address=${scope.safe}`,
+      `GET /api/safe?chainId=1&address=${scope.safe}`,
+      `GET /api/balance?chainId=1&address=${scope.safe}`,
+      `GET /api/token-discovery?chainId=1&safe=${scope.safe}`,
+      ...handles.flatMap((handle) => [
+        "POST /api/import-jobs",
+        `DELETE /api/import-jobs/${handle.jobId}`,
+      ]),
+      `GET /api/import-jobs/${pendingHandle.jobId}/pages?kind=pending&offset=0`,
+      `GET /api/import-jobs/${pendingHandle.jobId}/pages?kind=pending&offset=2`,
+      `GET /api/import-jobs/${historyHandle.jobId}/pages?kind=history&offset=0`,
+    ];
+    assert.deepEqual(ledger.map(({ method, path }) => `${method} ${path}`).sort(), expected.sort());
+    assert.equal(JSON.stringify(seed.pages), original);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    if (catchUp) {
+      assert.deepEqual(requestedLimits, [2]);
+      assert.deepEqual(
+        displaced.approvalCandidates,
+        [],
+        "Cycle one retains the original unupdated nonce13 observation",
+      );
+      const cycleChecks: {
+        cycle: number;
+        pageLimit: number;
+        offsets: number[];
+        outcome: string;
+        requests: number;
+        ordinaryBytesPreserved: boolean;
+      }[] = [
+        {
+          cycle: 1,
+          pageLimit: 2,
+          offsets: [0, 2],
+          outcome: "loaded_range",
+          requests: 12,
+          ordinaryBytesPreserved: true,
+        },
+      ];
+      await [2, 3].reduce<Promise<void>>(async (previousCycle, cycle) => {
+        await previousCycle;
+        assert.equal(active.size, 0);
+        refreshCycle = cycle;
+        const expectedWindow = pagesForCycle(cycle);
+        const last = expectedWindow.at(-1);
+        assert.ok(last);
+        const nextHistory = safeImportPageSchema.parse({
+          ...freshHistory,
+          retrievedAt: last.retrievedAt,
+        });
+        const pendingCycleHandle = allHandles[(cycle - 1) * 2];
+        const historyCycleHandle = allHandles[(cycle - 1) * 2 + 1];
+        assert.ok(pendingCycleHandle && historyCycleHandle);
+        const pendingDeleted = tab.waitForResponse(
+          (response) =>
+            response.request().method() === "DELETE" &&
+            new URL(response.url()).pathname === `/api/import-jobs/${pendingCycleHandle.jobId}` &&
+            response.status() === 204,
+        );
+        const historyDeleted = tab.waitForResponse(
+          (response) =>
+            response.request().method() === "DELETE" &&
+            new URL(response.url()).pathname === `/api/import-jobs/${historyCycleHandle.jobId}` &&
+            response.status() === 204,
+        );
+        await context.clock.fastForward(60001);
+        await waitForStoredPage(tab, last);
+        await waitForStoredPage(tab, nextHistory);
+        await pendingDeleted;
+        await historyDeleted;
+        await tab.waitForFunction(
+          () =>
+            document
+              .querySelector('[data-testid="safe-activity-pending"]')
+              ?.querySelectorAll('[data-testid="safe-activity-row"]').length === 5,
+        );
+        await settle(tab);
+        const currentEntries = await readStoredEntries(tab, true);
+        assert.deepEqual(
+          currentEntries
+            .filter(({ role }) => role === "latest-pending-window")
+            .map(({ page: snapshot }) => snapshot),
+          expectedWindow,
+        );
+        assert.deepEqual(
+          currentEntries
+            .filter(({ role }) => role === "ordinary")
+            .map(({ page: snapshot }) => JSON.stringify(snapshot))
+            .sort(),
+          seed.pages.map((snapshot) => JSON.stringify(snapshot)).sort(),
+          "Catch-up preserves exact ordinary source pages without cursor promotion",
+        );
+        const updated13 = last.rows.find(
+          (record) => record.proposal.safeTxHash === displaced.proposal.safeTxHash,
+        );
+        assert.ok(updated13);
+        assert.deepEqual(updated13.approvalCandidates, [candidate13]);
+        assert.deepEqual(updated13.proposal, displaced.proposal);
+        const current13 = section.locator(
+          `[data-proposal-hash="${displaced.proposal.safeTxHash}"]`,
+        );
+        assert.equal(await current13.count(), 1);
+        assert.equal(
+          await current13.locator(".safe-activity-candidates").getAttribute("aria-label"),
+          "1 approval candidate, imported and not verified until Review",
+        );
+        const readCount = cycle === 2 ? 21 : 30;
+        assert.equal(ledger.length, readCount);
+        assert.equal(active.size, 0);
+        assert.deepEqual(requestedLimits, cycle === 2 ? [2, 3] : [2, 3, 3]);
+        assert.equal(last.hasMore, false);
+        assert.equal(last.nextOffset, null);
+        assert.equal(wallets, 0);
+        assert.equal(await tab.getByTestId("transaction-review").count(), 0);
+        assert.equal(await tab.getByTestId("activity-recovery").count(), 0);
+        await assertNoImportFailure();
+        cycleChecks.push({
+          cycle,
+          pageLimit: 3,
+          offsets: [0, 2, 4],
+          outcome: "source_end",
+          requests: readCount,
+          ordinaryBytesPreserved: true,
+        });
+      }, Promise.resolve());
+      const final13 = section.locator(`[data-proposal-hash="${displaced.proposal.safeTxHash}"]`);
+      await final13.getByTestId("toggle-activity-summary").click();
+      await final13.getByText("Source-reported · unverified", { exact: true }).waitFor();
+      const finalCandidates = final13.locator("details.transaction-candidate-details");
+      await finalCandidates.locator(":scope > summary").click();
+      const finalOwner = finalCandidates.getByTestId("activity-approval");
+      const finalOwnerSummary = finalOwner.locator(":scope > summary");
+      await finalOwnerSummary.focus();
+      await finalOwnerSummary.press("Enter");
+      assert.equal(await finalOwner.getAttribute("open"), "");
+      const finalCodes = finalOwner.locator(":scope > code");
+      assert.equal(await finalCodes.count(), 2);
+      assert.equal(await finalCodes.nth(0).isVisible(), true);
+      assert.equal(await finalCodes.nth(1).isVisible(), true);
+      assert.deepEqual(await finalCodes.allTextContents(), [
+        candidate13.owner,
+        candidate13.signature,
+      ]);
+      await finalOwnerSummary.press("Enter");
+      assert.equal(await finalOwner.getAttribute("open"), null);
+      await finalCandidates.locator(":scope > summary").click();
+      await final13.getByTestId("toggle-activity-summary").click();
+      const finalRaw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+      assert.ok(finalRaw);
+      const finalPresentation: {
+        width: number;
+        requests: number;
+        scrollY: number;
+        viewportHeight: number;
+        row: { top: number; bottom: number };
+        navigation: { top: number; bottom: number } | null;
+        fullPage: boolean;
+      }[] = [];
+      await [390, 1280].reduce<Promise<void>>(async (previousWidth, width) => {
+        await previousWidth;
+        await tab.setViewportSize({ width, height: 900 });
+        if (width === 390)
+          await final13.evaluate((node) =>
+            node.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }),
+          );
+        else await tab.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+        await settle(tab);
+        const viewport = await tab.evaluate(() => ({ scrollY, viewportHeight: innerHeight }));
+        const rowBox = await final13.boundingBox();
+        assert.ok(rowBox);
+        const navigationBox =
+          width === 390 ? await tab.locator(".sidebar .account-navigation").boundingBox() : null;
+        if (width === 390) {
+          assert.ok(navigationBox);
+          assert.ok(rowBox.y >= 0 && rowBox.y + rowBox.height < navigationBox.y);
+          assert.ok(navigationBox.y + navigationBox.height <= viewport.viewportHeight + 1);
+        }
+        assert.equal(
+          await tab.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+          false,
+        );
+        if (screenshots)
+          await tab.screenshot({
+            path: resolve(screenshots, `queue-window-catch-up-${engine}-${width}.png`),
+            fullPage: width !== 390,
+          });
+        assert.equal(ledger.length, 30);
+        assert.equal(wallets, 0);
+        assert.equal(await tab.getByTestId("transaction-review").count(), 0);
+        assert.equal(await tab.getByTestId("activity-recovery").count(), 0);
+        await assertNoImportFailure();
+        assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), finalRaw);
+        finalPresentation.push({
+          width,
+          requests: ledger.length,
+          ...viewport,
+          row: { top: rowBox.y, bottom: rowBox.y + rowBox.height },
+          navigation: navigationBox
+            ? { top: navigationBox.y, bottom: navigationBox.y + navigationBox.height }
+            : null,
+          fullPage: width !== 390,
+        });
+      }, Promise.resolve());
+      const expectedCatchUp = [
+        "GET /api/chains",
+        `GET /api/safe?chainId=1&address=${scope.safe}`,
+        `GET /api/balance?chainId=1&address=${scope.safe}`,
+        `GET /api/token-discovery?chainId=1&safe=${scope.safe}`,
+      ];
+      for (const cycle of [1, 2, 3]) {
+        expectedCatchUp.push(`GET /api/safe?chainId=1&address=${scope.safe}`);
+        const pendingJob = allHandles[(cycle - 1) * 2];
+        const historyJob = allHandles[(cycle - 1) * 2 + 1];
+        assert.ok(pendingJob && historyJob);
+        for (const job of [pendingJob, historyJob])
+          expectedCatchUp.push("POST /api/import-jobs", `DELETE /api/import-jobs/${job.jobId}`);
+        for (const offset of cycle === 1 ? [0, 2] : [0, 2, 4])
+          expectedCatchUp.push(
+            `GET /api/import-jobs/${pendingJob.jobId}/pages?kind=pending&offset=${offset}`,
+          );
+        expectedCatchUp.push(
+          `GET /api/import-jobs/${historyJob.jobId}/pages?kind=history&offset=0`,
+        );
+      }
+      assert.equal(expectedCatchUp.length, 30);
+      assert.deepEqual(
+        ledger.map(({ method, path }) => `${method} ${path}`).sort(),
+        expectedCatchUp.sort(),
+      );
+      assert.equal(JSON.stringify(seed.pages), original);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(external, []);
+      reports.push({
+        engine,
+        mode: "queue-window-catch-up",
+        ledger,
+        requestedLimits,
+        cycleChecks,
+        unknownHash: unknown.proposal.safeTxHash,
+        updatedHash: displaced.proposal.safeTxHash,
+        candidate: candidate13,
+        ordinaryBytesPreserved: true,
+        presentation: finalPresentation,
+        wallets,
+      });
+      return;
+    }
+    reports.push({
+      engine,
+      mode: "loaded-queue-window",
+      ledger,
+      pendingPageLimit: 2,
+      pendingOutcome: "loaded_range",
+      unknownHash: unknown.proposal.safeTxHash,
+      updatedHash: updated.proposal.safeTxHash,
+      candidate,
+      oldMissingHashPreserved: displaced.proposal.safeTxHash,
+      presentation,
+      wallets,
+    });
+  } catch (failure) {
+    console.error(
+      JSON.stringify({
+        phase: catchUp ? "queue-window-catch-up-failure" : "loaded-queue-window-failure",
+        engine,
+        ledger,
+        active: [...active],
+        wallets,
+        errors,
+        external,
+      }),
+    );
+    throw failure;
+  } finally {
+    await context.close();
+  }
+}
+
 const memoryObservation = startCiMemoryObservation();
 try {
   await memoryObservation.mark("fixture:start");
@@ -967,7 +1701,12 @@ try {
     const browser = await launcher.launch();
     try {
       if (discoveryCampaign === "1") await runHistoryDiscovery(browser, engine);
-      const selectedModes = discoveryCampaign === "1" ? [] : modes;
+      if (queueWindowCampaign === "1") await runLoadedQueueWindow(browser, engine);
+      if (queueCatchUpCampaign === "1") await runLoadedQueueWindow(browser, engine, true);
+      const selectedModes =
+        discoveryCampaign === "1" || queueWindowCampaign === "1" || queueCatchUpCampaign === "1"
+          ? []
+          : modes;
       await selectedModes.reduce<Promise<void>>(async (previousMode, mode) => {
         await previousMode;
         await memoryObservation.mark(`${engine}/${mode}:start`);
@@ -1827,7 +2566,7 @@ try {
                       stored === null ||
                       typeof stored !== "object" ||
                       !("schemaVersion" in stored) ||
-                      stored.schemaVersion !== "safu.safe-activity.v6" ||
+                      stored.schemaVersion !== "safu.safe-activity.v7" ||
                       !("entries" in stored) ||
                       !Array.isArray(stored.entries)
                     )
@@ -2072,7 +2811,14 @@ try {
       await memoryObservation.mark(`${engine}:browser-closed`);
     }
   }, Promise.resolve());
-  assert.equal(reports.length, discoveryCampaign === "1" ? 6 : modes.length * 2);
+  assert.equal(
+    reports.length,
+    queueWindowCampaign === "1" || queueCatchUpCampaign === "1"
+      ? 2
+      : discoveryCampaign === "1"
+        ? 6
+        : modes.length * 2,
+  );
   const text = JSON.stringify(reports);
   assert.ok(
     Buffer.byteLength(text) <= 60 * 1024,

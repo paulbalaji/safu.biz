@@ -1,6 +1,11 @@
 import type { SafeImportPage, SafeImportQuery } from "@safu/core/safe-import";
 import type { SafeStateSnapshot } from "@safu/core";
-import { historyDiscoveryStop, type ActivityRefreshPages } from "@safu/core/import-job";
+import {
+  historyDiscoveryStop,
+  pendingRefreshStop,
+  type ActivityRefreshPages,
+} from "@safu/core/import-job";
+import { loadedPendingPageLimit } from "./activity-automation.js";
 import { loadSavedSafes } from "./saved-safes.js";
 import {
   activityScope,
@@ -14,6 +19,7 @@ import {
   safeActivityScopeState,
   saveSafeActivityPage,
   saveHistoryDiscoveryPages,
+  savePendingWindowPages,
   type ActivityAccess,
   type ActivityGeneration,
   type ActivityScopeState,
@@ -68,11 +74,13 @@ export class VisibleQueueRefresh {
         nonceFloor?: string,
         historyAnchors?: readonly string[],
         caller?: AbortSignal,
+        pendingPageLimit?: number,
       ) => Promise<ActivityRefreshPages>;
       now?: () => number;
       monotonic?: () => number;
       kind?: SafeImportQuery["kind"];
       recurrent?: boolean;
+      loadedPending?: boolean;
       onAdmitted?: (signal: AbortSignal) => Promise<string | void>;
     },
   ): Promise<VisibleQueueRefreshResult | undefined> {
@@ -163,6 +171,10 @@ export class VisibleQueueRefresh {
           }
           const nonceFloor =
             kind === "pending" && typeof observedNonce === "string" ? observedNonce : undefined;
+          const pendingPageLimit =
+            kind === "pending" && options.loadedPending && nonceFloor !== undefined
+              ? loadedPendingPageLimit(account, nonceFloor)
+              : 1;
           signal.throwIfAborted();
           await checkPendingRefreshFence(scope, mutation);
           const recordFailure = async (outcome: RecordedQueueRefreshFailure["outcome"]) => {
@@ -183,7 +195,10 @@ export class VisibleQueueRefresh {
           };
           let known: SafeImportPage | undefined;
           try {
-            known = kind === "pending" ? await options.known(scope, signal) : undefined;
+            known =
+              kind === "pending" && pendingPageLimit === 1
+                ? await options.known(scope, signal)
+                : undefined;
           } catch {
             signal.throwIfAborted();
             return recordFailure("unavailable");
@@ -205,9 +220,18 @@ export class VisibleQueueRefresh {
               window =
                 kind === "history"
                   ? await options.acquire(scope, signal, undefined, historyAnchors, options.signal)
-                  : nonceFloor === undefined
-                    ? await options.acquire(scope, signal)
-                    : await options.acquire(scope, signal, nonceFloor);
+                  : pendingPageLimit > 1
+                    ? await options.acquire(
+                        scope,
+                        signal,
+                        nonceFloor,
+                        undefined,
+                        options.signal,
+                        pendingPageLimit,
+                      )
+                    : nonceFloor === undefined
+                      ? await options.acquire(scope, signal)
+                      : await options.acquire(scope, signal, nonceFloor);
             } catch {
               signal.throwIfAborted();
               return recordFailure("unavailable");
@@ -216,7 +240,7 @@ export class VisibleQueueRefresh {
           if (signal.aborted) {
             options.signal.throwIfAborted();
             if (
-              kind !== "history" ||
+              (kind !== "history" && pendingPageLimit === 1) ||
               !deadline.aborted ||
               !(signal.reason instanceof DOMException) ||
               signal.reason.name !== "TimeoutError" ||
@@ -235,11 +259,20 @@ export class VisibleQueueRefresh {
               currentScope.epoch !== fence.scopeEpoch ||
               !currentScope.automatic ||
               !saved.safes.some((item) => activityScope(item) === activityScope(scope)) ||
-              activityRefreshFence(current, scope, "history") !== fence.refreshFence
+              activityRefreshFence(current, scope, kind) !== fence.refreshFence
             )
               return undefined;
             try {
-              historyDiscoveryStop(window.pages, historyAnchors ?? [], now());
+              if (kind === "history")
+                historyDiscoveryStop(window.pages, historyAnchors ?? [], now());
+              else {
+                if (
+                  window.pendingWindow?.limit !== pendingPageLimit ||
+                  window.pages[0]?.nonceFloor !== nonceFloor
+                )
+                  return undefined;
+                pendingRefreshStop(window.pages, pendingPageLimit, now());
+              }
               if (
                 window.pages.some(
                   (snapshot) => snapshot.chainId !== scope.chainId || snapshot.safe !== scope.safe,
@@ -262,15 +295,27 @@ export class VisibleQueueRefresh {
                   scopeEpoch: fence.scopeEpoch,
                   refreshFence: fence.refreshFence,
                 },
-                warning:
-                  "History refresh timed out. The received source pages are available to download; retained snapshots are unchanged.",
+                warning: `${kind === "history" ? "History" : "Queue"} refresh timed out. The received source pages are available to download; retained snapshots are unchanged.`,
               },
             };
           }
           const next = window.pages[0];
           if (!next) return recordFailure("unavailable");
-          if (kind === "pending" && (window.pages.length !== 1 || window.discovery !== undefined))
-            return recordFailure("partial");
+          if (kind === "pending") {
+            if (
+              window.discovery ||
+              (pendingPageLimit === 1 && (window.pages.length !== 1 || window.pendingWindow))
+            )
+              return recordFailure("partial");
+            if (pendingPageLimit > 1) {
+              if (window.pendingWindow?.limit !== pendingPageLimit) return recordFailure("partial");
+              try {
+                pendingRefreshStop(window.pages, pendingPageLimit, now());
+              } catch {
+                return recordFailure("partial");
+              }
+            }
+          }
           if (
             next.chainId !== scope.chainId ||
             next.safe !== scope.safe ||
@@ -284,7 +329,7 @@ export class VisibleQueueRefresh {
           )
             return recordFailure(next.status === "ok" ? "partial" : next.status);
           if (kind === "history") {
-            if (!window.discovery) return recordFailure("partial");
+            if (!window.discovery || window.pendingWindow) return recordFailure("partial");
             try {
               historyDiscoveryStop(window.pages, historyAnchors ?? [], now());
             } catch {
@@ -296,7 +341,9 @@ export class VisibleQueueRefresh {
             result:
               kind === "history"
                 ? await saveHistoryDiscoveryPages(stored.accounts, window, mutation)
-                : await saveSafeActivityPage(stored.accounts, next, mutation),
+                : window.pendingWindow
+                  ? await savePendingWindowPages(stored.accounts, window, mutation)
+                  : await saveSafeActivityPage(stored.accounts, next, mutation),
           };
         },
       )

@@ -73,7 +73,12 @@ function fixture(
       now = value;
     },
     alarm: () => alarmAt,
-    start: (purpose?: string, nonceFloor?: string, historyAnchors: readonly string[] = []) =>
+    start: (
+      purpose?: string,
+      nonceFloor?: string,
+      historyAnchors: readonly string[] = [],
+      pendingPageLimit?: number,
+    ) =>
       controller.fetch(
         new Request("https://job/start", {
           method: "POST",
@@ -83,6 +88,7 @@ function fixture(
             prefix: "eth",
             ...(purpose ? { purpose } : {}),
             ...(nonceFloor !== undefined ? { nonceFloor } : {}),
+            ...(pendingPageLimit !== undefined ? { pendingPageLimit } : {}),
             ...(purpose === "visible-history-discovery" ? { historyAnchors } : {}),
           }),
         }),
@@ -824,3 +830,52 @@ it("finishes a persisted legacy one-page History job without expanding its sourc
   expect(f.record()?.expires).toBe(expires);
   expect(f.record()?.pages).toHaveLength(1);
 });
+
+it.each([2, 10])(
+  "captures exactly the loaded %i-page Pending range under one fixed floor/expiry",
+  async (limit) => {
+    const offsets: number[] = [];
+    const fetcher = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input));
+      expect(url.searchParams.get("nonce__gte")).toBe("3");
+      expect(url.searchParams.get("executed")).toBe("false");
+      const offset = Number(url.searchParams.get("offset"));
+      offsets.push(offset);
+      url.searchParams.set("offset", String(offset + 2));
+      return Response.json({
+        count: 100,
+        next: url.toString(),
+        results: [sourceRow(String(3 + offset)), sourceRow(String(4 + offset))],
+      });
+    });
+    const f = fixture(fetcher);
+    expect((await f.start("visible-pending-refresh", "3", [], limit)).status).toBe(200);
+    const expires = f.record()?.expires;
+    await Array.from({ length: limit }, (_, index) => index).reduce<Promise<void>>(
+      async (previous, index) => {
+        await previous;
+        await f.controller.alarm();
+        // Completion schedules expiry cleanup, not another source page.
+        if (index + 1 < limit) f.next();
+      },
+      Promise.resolve(),
+    );
+    await f.controller.alarm();
+    expect(offsets).toEqual(Array.from({ length: limit }, (_, index) => index * 2));
+    expect(f.record()).toMatchObject({
+      state: "complete",
+      pendingPageLimit: limit,
+      expires,
+      queue: [],
+    });
+    expect(
+      f.record()?.pages.every((page) => page.nonceFloor === "3" && page.kind === "pending"),
+    ).toBe(true);
+    expect(f.record()?.pages.at(-1)?.hasMore).toBe(true);
+    expect(f.record()?.retention).toBeUndefined();
+    expect((await f.start("visible-pending-refresh", "3", [], limit === 2 ? 3 : 2)).status).toBe(
+      409,
+    );
+    expect(f.record()?.expires).toBe(expires);
+  },
+);

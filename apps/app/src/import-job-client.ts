@@ -9,6 +9,8 @@ import {
   importJobExplanationQuerySchema,
   historyDiscoveryStop,
   historyDiscoveryAnchorsSchema,
+  pendingRefreshPageLimitSchema,
+  pendingRefreshStop,
   type ImportJobScope,
   type ImportJobHandle,
   type ImportJobPurpose,
@@ -359,6 +361,7 @@ export function createImportJobClient(
     read: (handle: ImportJobHandle, signal: AbortSignal) => Promise<T>,
     nonceFloor?: string,
     historyAnchors?: readonly string[],
+    pendingPageLimit?: number,
   ) {
     const scope = importJobScopeSchema.parse(scopeInput);
     const signal = AbortSignal.any([parent, AbortSignal.timeout(30000)]);
@@ -374,6 +377,7 @@ export function createImportJobClient(
           purpose,
           ...(nonceFloor !== undefined ? { nonceFloor } : {}),
           ...(historyAnchors !== undefined ? { historyAnchors } : {}),
+          ...(pendingPageLimit !== undefined ? { pendingPageLimit } : {}),
         }),
       ),
     }).then((value) => {
@@ -402,8 +406,13 @@ export function createImportJobClient(
     nonceFloor?: string,
     historyAnchors: readonly string[] = [],
     caller: AbortSignal = parent,
+    pendingPageLimit = 1,
   ): Promise<ActivityRefreshPages> {
     const anchors = historyDiscoveryAnchorsSchema.parse(historyAnchors);
+    const limit = pendingRefreshPageLimitSchema.parse(pendingPageLimit);
+    if (limit > 1 && (kind !== "pending" || nonceFloor === undefined))
+      throw new ImportJobClientError();
+    const pendingWindow = kind === "pending" && limit > 1;
     return withEphemeralJob(
       scopeInput,
       kind === "pending" ? "visible-pending-refresh" : "visible-history-discovery",
@@ -412,10 +421,18 @@ export function createImportJobClient(
         const pages: SafeImportPage[] = [];
         let terminal: HistoryDiscoveryOutcome | undefined;
         let refusal: Exclude<SafeImportPage["status"], "ok"> | undefined;
+        let pendingState: "complete" | "stopped" | "cancelled" | undefined;
         async function poll(attempt: number, offset = 0): Promise<ActivityRefreshPages> {
           if (attempt >= 30) throw new ImportJobClientError();
           const result = await pageFromHandle(handle, signal, kind, nonceFloor, offset);
           signal.throwIfAborted();
+          if (result.pendingPageLimit !== (pendingWindow ? limit : undefined))
+            throw new ImportJobClientError();
+          if (pendingWindow) {
+            if (pendingState !== undefined && result.state !== pendingState)
+              throw new ImportJobClientError();
+            if (result.state !== "running") pendingState = result.state;
+          }
           if (kind === "history") {
             if (result.state === "running") {
               if (terminal !== undefined) throw new ImportJobClientError();
@@ -432,7 +449,20 @@ export function createImportJobClient(
           if (result.page) {
             if (kind === "pending") {
               if (result.discovery !== undefined) throw new ImportJobClientError();
-              return { pages: [result.page] };
+              if (!pendingWindow) return { pages: [result.page] };
+              if (result.page.status !== "ok") {
+                refusal = result.page.status;
+                throw new ImportJobClientError();
+              }
+              const stop = pendingRefreshStop([...pages, result.page], limit, Date.now());
+              pages.push(result.page);
+              if (stop !== undefined) {
+                if (result.state !== "complete") throw new ImportJobClientError();
+                return { pages, pendingWindow: { limit, outcome: stop } };
+              }
+              // Whole-job completion may precede the first poll. Read only its captured prefix.
+              if (result.page.nextOffset === null) throw new ImportJobClientError();
+              return poll(attempt + 1, result.page.nextOffset);
             }
             if (result.page.status !== "ok") {
               refusal = result.page.status;
@@ -461,18 +491,32 @@ export function createImportJobClient(
           return await poll(0);
         } catch (failure) {
           if (
-            kind === "history" &&
+            (kind === "history" || pendingWindow) &&
             pages.length > 0 &&
             signal.aborted &&
             !caller.aborted &&
             signal.reason instanceof DOMException &&
             signal.reason.name === "TimeoutError"
           )
+            return pendingWindow
+              ? {
+                  pages,
+                  pendingWindow: { limit, outcome: "failure", ...(refusal ? { refusal } : {}) },
+                }
+              : {
+                  pages,
+                  discovery: {
+                    outcome: "failure",
+                    transport: "job",
+                    ...(refusal ? { refusal } : {}),
+                  },
+                };
+          signal.throwIfAborted();
+          if (pendingWindow)
             return {
               pages,
-              discovery: { outcome: "failure", transport: "job", ...(refusal ? { refusal } : {}) },
+              pendingWindow: { limit, outcome: "failure", ...(refusal ? { refusal } : {}) },
             };
-          signal.throwIfAborted();
           if (kind === "pending") throw failure;
           return {
             pages,
@@ -482,6 +526,7 @@ export function createImportJobClient(
       },
       nonceFloor,
       kind === "history" ? anchors : undefined,
+      pendingWindow ? limit : undefined,
     );
   }
   /** Explicit Review only: one hash-bound read, independent of retained job handles. */

@@ -180,7 +180,6 @@ export const safeImportPageSchema = z
       page.nextOffset !== expectedNext ||
       (nonceFloor !== undefined &&
         (page.kind !== "pending" ||
-          page.offset !== 0 ||
           page.rows.some((row) => BigInt(row.proposal.transaction.nonce) < BigInt(nonceFloor)))) ||
       page.rows.length + page.rejected + page.duplicates !== page.examined ||
       (page.hasMore && page.examined !== SAFE_IMPORT_LIMITS.pageSize) ||

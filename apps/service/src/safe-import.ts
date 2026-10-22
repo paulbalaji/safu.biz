@@ -46,8 +46,8 @@ export async function readSafeImportPage(input: {
   const query = safeImportQuerySchema.parse(input.query);
   const retrievedAt = input.retrievedAt;
   const nonceFloor = safeImportPageSchema.shape.nonceFloor.parse(input.nonceFloor);
-  if (nonceFloor !== undefined && (query.kind !== "pending" || query.offset !== 0))
-    throw new Error("A nonce floor requires a pending head observation");
+  if (nonceFloor !== undefined && query.kind !== "pending")
+    throw new Error("A nonce floor requires a pending observation");
   const basis = nonceFloor === undefined ? {} : { nonceFloor };
   const empty = (status: Exclude<SafeImportPage["status"], "ok"> = "unavailable") =>
     safeImportPageSchema.parse({ ...emptySafeImportPage(query, status, retrievedAt), ...basis });
