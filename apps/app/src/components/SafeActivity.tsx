@@ -188,6 +188,7 @@ function ScopedSafeActivity({
   const contacts = contactBook.forChain(scope.chainId);
   const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
   const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
+  const [sourceOpen, setSourceOpen] = useState(false);
   const [historyFilterError, setHistoryFilterError] = useState<string>();
   const [historyExportError, setHistoryExportError] = useState<string>();
   useEffect(() => {
@@ -556,9 +557,15 @@ function ScopedSafeActivity({
     layout === "transactions" && !selectedHash && (incomingTransfers || selectedIncoming) ? (
       <IncomingTransfersView state={incomingState} scope={scope} currency={currency} hideRows />
     ) : null;
-  const sourceDisclosure = (
-    <details className="disclosure safe-activity-retention">
-      <summary>Source</summary>
+  const sourcePanel = (
+    <div
+      id={`${tabsId}-source`}
+      className="safe-activity-retention"
+      data-testid="activity-source-panel"
+      role="region"
+      aria-labelledby={`${tabsId}-source-toggle`}
+      hidden={!sourceOpen}
+    >
       <div className="safe-activity-source-content">
         {refreshNote && <p>{refreshNote}</p>}
         {(["pending", "history"] as const).map((kind) => {
@@ -658,7 +665,7 @@ function ScopedSafeActivity({
           )}
         </div>
       </div>
-    </details>
+    </div>
   );
   return (
     <section
@@ -803,8 +810,19 @@ function ScopedSafeActivity({
             </button>
           </>
         )}
-        {sourceDisclosure}
+        <button
+          type="button"
+          id={`${tabsId}-source-toggle`}
+          className="text-button safe-activity-source-toggle"
+          data-testid="toggle-activity-source"
+          aria-expanded={sourceOpen}
+          aria-controls={`${tabsId}-source`}
+          onClick={() => setSourceOpen((open) => !open)}
+        >
+          <Icon name="chevronDown" size={14} /> Source
+        </button>
       </div>
+      {sourcePanel}
       {hasTabs && selectedKind === "history" && historyExportError && (
         <p className="inline-error" role="alert" data-testid="history-export-error">
           {historyExportError}

@@ -833,17 +833,15 @@ try {
             await page.getByTestId("safe-activity-history").innerText(),
             /Execution date unavailable/,
           );
-          const incomingCoverageDisclosure = page.locator(".safe-activity-retention");
+          const incomingCoverageDisclosure = page.getByTestId("toggle-activity-source");
           const incomingCoverageWasOpen =
-            (await incomingCoverageDisclosure.getAttribute("open")) !== null;
-          if (!incomingCoverageWasOpen)
-            await incomingCoverageDisclosure.locator(":scope > summary").click();
+            (await incomingCoverageDisclosure.getAttribute("aria-expanded")) === "true";
+          if (!incomingCoverageWasOpen) await incomingCoverageDisclosure.click();
           assert.match(
             await page.locator(".incoming-transfers-status").innerText(),
             /Partial source page/,
           );
-          if (!incomingCoverageWasOpen)
-            await incomingCoverageDisclosure.locator(":scope > summary").click();
+          if (!incomingCoverageWasOpen) await incomingCoverageDisclosure.click();
           const before = ledger.length;
           assert.equal(before, 6);
           assert.equal(await page.getByTestId("history-filter").count(), 0);
@@ -957,15 +955,13 @@ try {
           );
           assert.match(await filter.innerText(), /Showing 1 of 6 observed records/);
           const filteredCoverageWasOpen =
-            (await incomingCoverageDisclosure.getAttribute("open")) !== null;
-          if (!filteredCoverageWasOpen)
-            await incomingCoverageDisclosure.locator(":scope > summary").click();
+            (await incomingCoverageDisclosure.getAttribute("aria-expanded")) === "true";
+          if (!filteredCoverageWasOpen) await incomingCoverageDisclosure.click();
           assert.match(
             await page.locator(".incoming-transfers-status").innerText(),
             /Partial source page/,
           );
-          if (!filteredCoverageWasOpen)
-            await incomingCoverageDisclosure.locator(":scope > summary").click();
+          if (!filteredCoverageWasOpen) await incomingCoverageDisclosure.click();
           assert.equal(ledger.length, before, "History filters make no API request");
           await page.goBack();
           await page.waitForURL(origin + `${base}/transactions/history`);
@@ -1169,11 +1165,11 @@ try {
           await assertNoIncomingWalletCalls(popup);
           await assertNoIncomingWalletCalls(page);
           await popup.close();
-          const mergedSource = page.locator(".safe-activity-retention");
-          const mergedSourceWasOpen = (await mergedSource.getAttribute("open")) !== null;
-          if (!mergedSourceWasOpen) await mergedSource.locator(":scope > summary").click();
+          const mergedSource = page.getByTestId("toggle-activity-source");
+          const mergedSourceWasOpen = (await mergedSource.getAttribute("aria-expanded")) === "true";
+          if (!mergedSourceWasOpen) await mergedSource.click();
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/merged`);
-          if (!mergedSourceWasOpen) await mergedSource.locator(":scope > summary").click();
+          if (!mergedSourceWasOpen) await mergedSource.click();
           await page.screenshot({
             path: resolve(
               screenshotDirectory,
@@ -1367,9 +1363,9 @@ try {
             "Unknown units",
           );
           const beforeExpand = ledger.length;
-          const retentionDisclosure = page.locator(".safe-activity-retention");
-          if ((await retentionDisclosure.getAttribute("open")) === null)
-            await retentionDisclosure.locator(":scope > summary").click();
+          const retentionDisclosure = page.getByTestId("toggle-activity-source");
+          if ((await retentionDisclosure.getAttribute("aria-expanded")) === "false")
+            await retentionDisclosure.click();
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/collapsed`);
           await page.getByTestId("incoming-source-details").locator("summary").click();
           await settle(page);
@@ -1414,9 +1410,9 @@ try {
           assert.equal(creates, 1, "fresh remount uses the tab cache");
         }
         if (unified) {
-          const retentionDisclosure = page.locator(".safe-activity-retention");
-          if ((await retentionDisclosure.getAttribute("open")) === null)
-            await retentionDisclosure.locator(":scope > summary").click();
+          const retentionDisclosure = page.getByTestId("toggle-activity-source");
+          if ((await retentionDisclosure.getAttribute("aria-expanded")) === "false")
+            await retentionDisclosure.click();
         }
         const sourceSummary = unified
           ? await page
