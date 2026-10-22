@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -73,47 +74,125 @@ async function freePort() {
   );
   return address.port;
 }
-function start(command: string, args: string[], env = process.env) {
+export function startNativeBatchProcess(
+  command: string,
+  args: string[],
+  env = process.env,
+  ipc = false,
+) {
   const child = spawn(command, args, {
     env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
   let output = "";
   let failure: Error | undefined;
+  let closed = false;
+  child.once("close", () => {
+    closed = true;
+  });
   child.on("error", (error) => {
     failure = error;
   });
   const collect = (chunk: Buffer) => {
     output = `${output}${chunk.toString()}`.slice(-12_000);
   };
-  child.stdout.on("data", collect);
-  child.stderr.on("data", collect);
+  child.stdout?.on("data", collect);
+  child.stderr?.on("data", collect);
   return {
     child,
+    closed: () => closed,
+    logs: () => output,
     healthy() {
       if (failure) throw failure;
-      if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
+      if (child.exitCode !== null || child.signalCode !== null)
+        throw new Error(`${command} exited: ${output}`);
     },
   };
 }
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
+function groupExists(child: ChildProcess) {
+  if (child.pid === undefined) return false;
+  if (process.platform === "win32") return child.exitCode === null && child.signalCode === null;
+  try {
+    process.kill(-child.pid, 0);
+    return true;
+  } catch (error) {
+    if (record(error) && error.code === "ESRCH") return false;
+    throw error;
+  }
+}
+export async function stopNativeBatchProcess(running: ReturnType<typeof startNativeBatchProcess>) {
+  const { child } = running;
   const pid = child.pid;
   function signal(kind: NodeJS.Signals) {
     try {
       if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
+      else if (pid !== undefined) process.kill(-pid, kind);
     } catch (error) {
       if (!record(error) || error.code !== "ESRCH") throw error;
     }
   }
-  const exited = once(child, "exit");
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await exited;
+  async function settled(deadline: number): Promise<boolean> {
+    if (!groupExists(child) && running.closed()) return true;
+    if (Date.now() >= deadline) return false;
+    await delay(50);
+    return settled(deadline);
   }
+  signal("SIGTERM");
+  if (!(await settled(Date.now() + 3000))) {
+    signal("SIGKILL");
+    assert.ok(
+      await settled(Date.now() + 3000),
+      "Owned native batch process group or output pipes remain open",
+    );
+  }
+}
+const workerReadySchema = z.strictObject({
+  event: z.literal("DEV_SERVER_READY"),
+  ip: z.literal("127.0.0.1"),
+  port: z.number().int().min(1).max(65535),
+});
+export function nativeBatchWorkerOrigin(
+  running: ReturnType<typeof startNativeBatchProcess>,
+  deadline: number,
+): Promise<string> {
+  return new Promise((accept, reject) => {
+    const { child } = running;
+    const timer = setTimeout(
+      () => finish(new Error(`Local native batch Worker readiness timed out: ${running.logs()}`)),
+      Math.max(0, deadline - Date.now()),
+    );
+    function finish(error?: unknown, origin?: string) {
+      clearTimeout(timer);
+      child.off("message", message);
+      child.off("error", finish);
+      child.off("exit", exited);
+      if (error !== undefined) reject(error);
+      else if (origin !== undefined) accept(origin);
+    }
+    function exited() {
+      finish(new Error(`Local native batch Worker exited before readiness: ${running.logs()}`));
+    }
+    function message(value: unknown) {
+      try {
+        assert.ok(Date.now() < deadline, "Worker readiness arrived after its deadline");
+        // Pinned Wrangler 4.151.3 emits these three fields as a JSON string (at most 58 bytes).
+        assert.ok(typeof value === "string" && Buffer.byteLength(value) <= 512);
+        const ready = workerReadySchema.parse(JSON.parse(value));
+        finish(undefined, `http://${ready.ip}:${ready.port}`);
+      } catch (error) {
+        finish(error);
+      }
+    }
+    child.on("message", message);
+    child.once("error", finish);
+    child.once("exit", exited);
+    try {
+      running.healthy();
+    } catch (error) {
+      finish(error);
+    }
+  });
 }
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
   try {
@@ -134,7 +213,6 @@ async function main() {
     throw new Error("SAFU_NATIVE_BATCH_REPORT must be absolute and outside the repository");
   const directory = await mkdtemp(join(tmpdir(), "safu-native-batch-"));
   const rpcUrl = `http://127.0.0.1:${await freePort()}`;
-  const origin = `http://127.0.0.1:${await freePort()}`;
   const ledger: z.infer<typeof rpcPacket>[] = [];
   const proxy = createServer(async (request, response) => {
     try {
@@ -178,11 +256,11 @@ async function main() {
       response.end("Local witness RPC failed");
     }
   });
-  let anvil: ReturnType<typeof start> | undefined;
-  let worker: ReturnType<typeof start> | undefined;
+  let anvil: ReturnType<typeof startNativeBatchProcess> | undefined;
+  let worker: ReturnType<typeof startNativeBatchProcess> | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
-    anvil = start("anvil", [
+    anvil = startNativeBatchProcess("anvil", [
       "--host",
       "127.0.0.1",
       "--port",
@@ -359,13 +437,11 @@ async function main() {
     delete environment.ALCHEMY_API_KEY;
     delete environment.SAFE_API_KEY;
     delete environment.SAFU_PRIVATE_KEY;
-    worker = start(
-      "pnpm",
+    const readyDeadline = Date.now() + 30_000;
+    worker = startNativeBatchProcess(
+      process.execPath,
       [
-        "--filter",
-        "@safu/service",
-        "exec",
-        "wrangler",
+        createRequire(new URL("../apps/service/package.json", import.meta.url)).resolve("wrangler"),
         "dev",
         "--config",
         join(directory, "wrangler.json"),
@@ -375,17 +451,26 @@ async function main() {
         "--ip",
         "127.0.0.1",
         "--port",
-        new URL(origin).port,
+        "0",
         "--persist-to",
         join(directory, "worker-state"),
       ],
       environment,
+      true,
     );
     const runningWorker = worker;
+    const origin = await nativeBatchWorkerOrigin(runningWorker, readyDeadline);
+    assert.notEqual(new URL(origin).port, new URL(rpcUrl).port);
+    assert.notEqual(new URL(origin).port, String(proxyAddress.port));
     await eventually(async () => {
       runningWorker.healthy();
-      assert.equal((await fetch(`${origin}/api/health`)).status, 200);
-    }, Date.now() + 30_000);
+      const response = await fetch(`${origin}/api/health`, {
+        signal: AbortSignal.timeout(Math.max(1, readyDeadline - Date.now())),
+        redirect: "error",
+      });
+      assert.equal(response.status, 200);
+      await response.body?.cancel();
+    }, readyDeadline);
     const stateResponse = await fetch(`${origin}/api/safe?chainId=31337&address=${safe}`);
     assert.equal(stateResponse.status, 200);
     const state = safeStateSchema.parse(await stateResponse.json());
@@ -908,10 +993,10 @@ async function main() {
       await browser?.close();
     } finally {
       try {
-        if (worker) await stop(worker.child);
+        if (worker) await stopNativeBatchProcess(worker);
       } finally {
         try {
-          if (anvil) await stop(anvil.child);
+          if (anvil) await stopNativeBatchProcess(anvil);
         } finally {
           if (proxy.listening) {
             proxy.closeAllConnections();
@@ -925,4 +1010,4 @@ async function main() {
     }
   }
 }
-await main();
+if (import.meta.main) await main();
