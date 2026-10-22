@@ -11,7 +11,7 @@ for supported commands.
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Main      | [PR #190](https://github.com/paulbalaji/safu.biz/pull/190), `1571990de38bb9623cfbb454f14f98362af9a612`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #188](https://github.com/paulbalaji/safu.biz/pull/188), source `0995901922de672d5db36dfac1ee9c2aa9aa841d`, Worker `fafea199-1067-42f1-a06c-6a0c0f08ed10` at 100% traffic. |
+| App       | [PR #190](https://github.com/paulbalaji/safu.biz/pull/190), source `1571990de38bb9623cfbb454f14f98362af9a612`, Worker `bc9754a7-77d6-4f83-99e5-acef5a64bb60` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -83,8 +83,10 @@ request. Repeated imports preserve the same Batch draft and focus the retained
 file input. The complete Chromium/WebKit campaign passed six desktop and narrow
 cases with thirty captures; independent review checked all artifact hashes and
 selected images. All sixteen PR and sixteen distinct main checks passed. Its
-immutable release output matched the qualified build. App deployment remains a
-separate gate; the App row above records the last verified deployment.
+immutable release output matched the qualified build. App deployment passed all
+140 exact-byte asset reads across four origins and before-and-after protected,
+retained and disabled-route checks. Original retained bytes and expiry were
+preserved; marketing assets were unchanged.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only

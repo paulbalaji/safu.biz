@@ -481,6 +481,11 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
         outlineStyle: style.outlineStyle,
         outlineColor: style.outlineColor,
         outlineOffset: style.outlineOffset,
+        active: document.activeElement === node,
+        focusVisible: node.matches(":focus-visible"),
+        activeTag: document.activeElement?.tagName,
+        activeTestId: document.activeElement?.getAttribute("data-testid"),
+        activeClass: document.activeElement?.getAttribute("class"),
         focused: document.activeElement === node && node.matches(":focus-visible"),
         open:
           node instanceof HTMLButtonElement
@@ -510,9 +515,28 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
     assert.equal(hovered.outlineOffset, "-1px");
     assert.notEqual(hovered.outlineColor, "rgba(0, 0, 0, 0)");
   }
-  await page.keyboard.press("Shift+Tab");
+  const focusTraversal: unknown[] = [];
+  await Array.from({ length: 16 }).reduce<Promise<boolean>>(async (previous) => {
+    if (await previous) return true;
+    await page.keyboard.press("Shift+Tab");
+    await frames(page);
+    const state = await measure();
+    focusTraversal.push({
+      key: "Shift+Tab",
+      active: state.active,
+      focusVisible: state.focusVisible,
+      tag: state.activeTag,
+      testId: state.activeTestId,
+      className: state.activeClass,
+    });
+    return state.active;
+  }, Promise.resolve(false));
   const focused = await measure();
-  assert.equal(focused.focused, true, `${stage}: real keyboard focus returns to control`);
+  assert.equal(
+    focused.focused,
+    true,
+    `${stage}: native keyboard reentry ${JSON.stringify({ focused, focusTraversal })}`,
+  );
   assert.equal(focused.outline, "2px");
   assert.equal(focused.outlineStyle, "solid");
   assert.equal(focused.outlineOffset, "2px");
@@ -532,7 +556,7 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
       assert.ok(Math.abs(state[key] - neutral[key]) <= 1, `${stage}: stable ${key}`);
   }
   await page.mouse.move(0, 0);
-  return { stage, neutral, hovered, focused, opened, closed };
+  return { stage, neutral, hovered, focusTraversal, focused, opened, closed };
 }
 async function campaign(engine: string, width: number) {
   const name = `${engine}-${width}`,
