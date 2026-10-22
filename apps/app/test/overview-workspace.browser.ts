@@ -1035,7 +1035,7 @@ try {
             assert.equal(await warning.isVisible(), true);
             assert.equal(await warning.getAttribute("role"), "status");
             assert.equal(
-              await warning.evaluate((element) => element.matches(".overview-import-complete")),
+              await warning.evaluate((element) => element.matches(".activity-import-complete")),
               false,
             );
             const download = warning.getByRole("button", { name: /download/i });

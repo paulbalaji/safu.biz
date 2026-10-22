@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #190](https://github.com/paulbalaji/safu.biz/pull/190), `1571990de38bb9623cfbb454f14f98362af9a612`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #190](https://github.com/paulbalaji/safu.biz/pull/190), source `1571990de38bb9623cfbb454f14f98362af9a612`, Worker `bc9754a7-77d6-4f83-99e5-acef5a64bb60` at 100% traffic. |
+| Main      | [PR #191](https://github.com/paulbalaji/safu.biz/pull/191), `7bdc721edb34edb9ad1eb33ca44fb56108fab345`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #191](https://github.com/paulbalaji/safu.biz/pull/191), source `7bdc721edb34edb9ad1eb33ca44fb56108fab345`, Worker `c4d7e8c0-1b99-434a-88e3-25584692aceb` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -87,6 +87,17 @@ immutable release output matched the qualified build. App deployment passed all
 140 exact-byte asset reads across four origins and before-and-after protected,
 retained and disabled-route checks. Original retained bytes and expiry were
 preserved; marketing assets were unchanged.
+
+PR #191 gives Batch disclosure controls border-only hover feedback, preserving
+keyboard focus outlines and the neutral raw-editor surface. The complete
+Chromium/WebKit campaign passed six desktop and narrow cases with thirty captures;
+independent review checked all artifact hashes and selected images. Actual macOS
+WebKit keyboard probes established its Option-Tab navigation behavior before the
+fixture used that native key combination. Two earlier fixture failures remain
+preserved. All sixteen PR and sixteen distinct main checks passed. Its immutable
+release passed 140 exact-byte asset reads across four origins and the same
+before-and-after protected, retained and disabled-route checks. Original retained
+bytes and expiry were preserved; marketing assets were unchanged.
 
 PR #167 aligned narrow activity controls, kept exact native Review quantities
 legible, preserved Source disclosure state and removed the misleading multisig-only
@@ -311,6 +322,16 @@ can establish absence within the admitted nonce-floor window; a loaded range or
 partial capture cannot. Local browser and real Worker cases prove a second-page
 approval update and preserved ordinary jobs. Combined UI tests, CI and deployment
 remain separate gates; this is not a current RTU or complete account-parity claim.
+
+A bounded public RTU observation on the deployed PR #190 App verified one stable
+sixty-second refresh cycle: the selected Pending window reached the source end,
+History reached checkpoint overlap, and incoming observations completed. Desktop
+and narrow Queue/History captures were independently reviewed. The six observed
+source jobs included one closed unread job, which received no coverage credit;
+five ephemeral deletions returned 204. Original retained evidence bytes and expiry
+were unchanged before and after. This establishes that observed cycle, not complete
+history, a reaction to a new transaction or signature, or current signing authority.
+An earlier failed measurement and its unconfirmed remote cleanup remain separate.
 
 ## Coordination and compatibility boundaries
 

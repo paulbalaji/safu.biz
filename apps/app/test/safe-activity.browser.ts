@@ -563,6 +563,44 @@ async function frames(page: Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function importFeedbackPresentation(control: Locator, quiet: boolean) {
+  const state = await control.evaluate((node) => {
+    const style = getComputedStyle(node),
+      box = node.getBoundingClientRect();
+    return {
+      text: node.textContent?.trim(),
+      role: node.getAttribute("role"),
+      hidden: node.closest('[hidden],[aria-hidden="true"]') !== null,
+      position: style.position,
+      width: box.width,
+      height: box.height,
+      overflow: style.overflow,
+      clipPath: style.clipPath,
+      display: style.display,
+      visibility: style.visibility,
+    };
+  });
+  assert.ok(state.role === "status" || state.role === "alert");
+  assert.equal(state.hidden, false);
+  assert.notEqual(state.display, "none");
+  assert.equal(state.visibility, "visible");
+  if (quiet) {
+    assert.equal(state.role, "status");
+    assert.equal(
+      state.text,
+      "Transaction import checks finished. Each category shows what was available.",
+    );
+    assert.equal(state.position, "absolute");
+    assert.equal(state.width, 1);
+    assert.equal(state.height, 1);
+    assert.equal(state.overflow, "hidden");
+    assert.equal(state.clipPath, "inset(50%)");
+  } else {
+    assert.ok(state.width > 1 && state.height > 1, "Actionable import feedback stays visible");
+    assert.notEqual(state.clipPath, "inset(50%)");
+  }
+  return state;
+}
 async function waitForQuiet(page: Page) {
   await page.waitForFunction(() => {
     const panel = document.querySelector("[data-testid=safe-activity]");
@@ -4406,7 +4444,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         scrollWidth: document.documentElement.scrollWidth,
       }));
       assert.ok(layout.scrollWidth <= width, "Activity list has no horizontal overflow");
-      measurements.push(layout);
+      const importCompletion = await importFeedbackPresentation(
+        page.getByTestId("activity-import-progress"),
+        true,
+      );
+      measurements.push({ ...layout, importCompletion });
       await page.screenshot({ path: resolve(output, `activity-${width}.png`), fullPage: true });
     }, Promise.resolve());
     const pendingMore = page.getByTestId("continue-safe-activity-pending");
@@ -4720,6 +4762,8 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         await page.getByTestId("safe-activity").waitFor();
         if (scenario.hold) {
           await assertEventually(() => scenario.entered === true);
+          await importFeedbackPresentation(page.getByTestId("activity-import-progress"), false);
+          assert.equal(await page.getByTestId("cancel-activity-import").isVisible(), true);
           if (stop === "cancel") await page.getByTestId("cancel-activity-import").click();
           else if (stop === "home") {
             await page.getByTestId("account-home").click();
@@ -4777,8 +4821,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
             1,
             "Explicit cancellation, removal or failed source never retries/history-crawls",
           );
+        if (stop === "cancel" || stop === "rate")
+          await importFeedbackPresentation(page.getByTestId("activity-import-progress"), false);
         if (stop === "quota") {
           await page.getByTestId("safe-activity-warning").waitFor();
+          await importFeedbackPresentation(page.getByTestId("safe-activity-warning"), false);
           assert.equal(
             await page.evaluate((key) => localStorage.getItem(key), activityKey),
             before,
@@ -4828,6 +4875,8 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
     );
     assert.equal(await page.getByTestId("download-activity-recovery").count(), 0);
     assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+    await importFeedbackPresentation(page.getByTestId("activity-import-progress"), false);
+    await importFeedbackPresentation(page.getByTestId("safe-activity-warning"), false);
     assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), false);
     await page.evaluate(() => Reflect.set(window, "activityQuota", false));
     scenario.status = "ok";
@@ -4859,6 +4908,23 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         ["history", "0"],
       ],
       "Failure never retries automatically; explicit successful retry resumes only the missing initial history page",
+    );
+    const historyReads = ledger.filter((entry) => entry.scenario === scenario.name).length;
+    const historyBytes = await page.evaluate((key) => localStorage.getItem(key), activityKey);
+    await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
+      await previous;
+      await page.setViewportSize({ width, height: 900 });
+      await frames(page);
+      assert.equal(
+        await page.getByTestId("activity-tab-history").getAttribute("aria-selected"),
+        "true",
+      );
+      await importFeedbackPresentation(page.getByTestId("activity-import-progress"), true);
+    }, Promise.resolve());
+    assert.equal(ledger.filter((entry) => entry.scenario === scenario.name).length, historyReads);
+    assert.equal(
+      await page.evaluate((key) => localStorage.getItem(key), activityKey),
+      historyBytes,
     );
   } finally {
     await emptyFailureContext.close();
@@ -4916,6 +4982,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         await frames(page);
         const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         assert.ok(scrollWidth <= width, "The full recovery Safe identity wraps on mobile");
+        await importFeedbackPresentation(recovery, false);
         measurements.push({ recoveryLocation: location, width, scrollWidth });
         await page.screenshot({
           path: resolve(output, `recovery-${location}-${width}.png`),
