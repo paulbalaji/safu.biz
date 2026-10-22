@@ -424,7 +424,7 @@ async function settleAutomaticAccountReads(page: Page, address: Address) {
           if (!value || typeof value !== "object") return false;
           const pages =
             "schemaVersion" in value &&
-            value.schemaVersion === "safu.safe-activity.v6" &&
+            value.schemaVersion === "safu.safe-activity.v7" &&
             "entries" in value &&
             Array.isArray(value.entries)
               ? value.entries.flatMap((entry: unknown) =>
@@ -476,7 +476,7 @@ async function settleAutomaticAccountReads(page: Page, address: Address) {
       if (!stored || typeof stored !== "object") return false;
       const pages =
         "schemaVersion" in stored &&
-        stored.schemaVersion === "safu.safe-activity.v6" &&
+        stored.schemaVersion === "safu.safe-activity.v7" &&
         "entries" in stored &&
         Array.isArray(stored.entries)
           ? stored.entries.flatMap((entry: unknown) =>

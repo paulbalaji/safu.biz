@@ -820,3 +820,201 @@ it("shares the original thirty-poll budget across the whole window and deletes t
   expect(calls.at(-1)).toBe(`DELETE /api/import-jobs/${f.handle.jobId}`);
   expect(f.saved()).toBeNull();
 });
+
+it.each(["live", "precompleted", "foreign-floor", "shifted", "future", "rate_limited"] as const)(
+  "reads only the admitted loaded Pending prefix with %s settlement",
+  async (mode) => {
+    const f = fixture();
+    const at = Date.now();
+    const source = (offset: number, nonces: number[]) =>
+      safeImportPageSchema.parse({
+        ...f.page,
+        offset,
+        nonceFloor: "9",
+        retrievedAt: new Date(at).toISOString(),
+        examined: nonces.length,
+        hasMore: true,
+        nextOffset: offset + 2,
+        rows: nonces.map((nonce) => ({
+          proposal: createProposal({
+            ...scope,
+            transaction: {
+              to: scope.safe,
+              value: "0",
+              data: "0x",
+              operation: 0,
+              safeTxGas: "0",
+              baseGas: "0",
+              gasPrice: "0",
+              gasToken: "0x0000000000000000000000000000000000000000",
+              refundReceiver: "0x0000000000000000000000000000000000000000",
+              nonce: String(nonce),
+            },
+          }),
+          approvalCandidates: [],
+          examinedApprovals: 0,
+          invalidApprovals: 0,
+          unsupportedApprovals: 0,
+          source: {
+            isExecuted: false,
+            isSuccessful: null,
+            transactionHash: null,
+            blockNumber: null,
+            submissionDate: null,
+            executionDate: null,
+          },
+        })),
+      });
+    const head = source(0, [9, 10]);
+    let tail = source(2, [11, 12]);
+    if (mode === "foreign-floor") tail = { ...tail, nonceFloor: "10" };
+    if (mode === "shifted") tail = { ...tail, rows: head.rows };
+    if (mode === "future") tail = { ...tail, retrievedAt: new Date(at + 60000).toISOString() };
+    if (mode === "rate_limited")
+      tail = safeImportPageSchema.parse({
+        ...f.page,
+        offset: 2,
+        nonceFloor: "9",
+        status: "rate_limited",
+      });
+    const calls: { method: string; path: string }[] = [];
+    const fetcher: typeof fetch = async (input, init) => {
+      const method = init?.method ?? "GET";
+      const path = String(input);
+      calls.push({ method, path });
+      if (method === "POST") {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          ...scope,
+          purpose: "visible-pending-refresh",
+          nonceFloor: "9",
+          pendingPageLimit: 2,
+        });
+        return Response.json(f.handle);
+      }
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${capability}`);
+      const offset = Number(new URL(path, "https://fixture.invalid").searchParams.get("offset"));
+      expect([0, 2]).toContain(offset);
+      return Response.json({
+        ...f.status,
+        pendingPageLimit: 2,
+        state:
+          mode === "precompleted" || offset === 2
+            ? mode === "rate_limited"
+              ? "stopped"
+              : "complete"
+            : "running",
+        page: offset === 0 ? head : tail,
+      });
+    };
+    const client = createImportJobClient(fetcher, { storage: f.storage });
+    const result = await client.refreshActivityPages(
+      scope,
+      new AbortController().signal,
+      "pending",
+      "9",
+      [],
+      undefined,
+      2,
+    );
+    expect(calls.map(({ method }) => method)).toEqual(["POST", "GET", "GET", "DELETE"]);
+    expect(f.saved()).toBeNull();
+    if (mode === "live" || mode === "precompleted")
+      expect(result).toEqual({
+        pages: [head, tail],
+        pendingWindow: { limit: 2, outcome: "loaded_range" },
+      });
+    else {
+      expect(result.pages).toEqual([head]);
+      expect(result.pendingWindow).toEqual({
+        limit: 2,
+        outcome: "failure",
+        ...(mode === "rate_limited" ? { refusal: "rate_limited" } : {}),
+      });
+    }
+  },
+);
+
+it.each(["complete", "running", "stopped"] as const)(
+  "validates a precompleted three-page Pending job whose second response is %s",
+  async (state) => {
+    const f = fixture();
+    const offsets: number[] = [];
+    const proposal = createProposal({
+      ...scope,
+      transaction: {
+        to: scope.safe,
+        value: "0",
+        data: "0x",
+        operation: 0,
+        safeTxGas: "0",
+        baseGas: "0",
+        gasPrice: "0",
+        gasToken: "0x0000000000000000000000000000000000000000",
+        refundReceiver: "0x0000000000000000000000000000000000000000",
+        nonce: "9",
+      },
+    });
+    const record = {
+      proposal,
+      approvalCandidates: [],
+      examinedApprovals: 0,
+      invalidApprovals: 0,
+      unsupportedApprovals: 0,
+      source: {
+        isExecuted: false,
+        isSuccessful: null,
+        transactionHash: null,
+        blockNumber: null,
+        submissionDate: null,
+        executionDate: null,
+      },
+    };
+    const pages = [0, 2, 4].map((offset) =>
+      safeImportPageSchema.parse({
+        ...f.page,
+        offset,
+        nonceFloor: "9",
+        hasMore: offset !== 4,
+        nextOffset: offset === 4 ? null : offset + 2,
+        examined: 2,
+        rows: [9 + offset, 10 + offset].map((nonce) => ({
+          ...record,
+          proposal: createProposal({
+            ...scope,
+            transaction: { ...proposal.transaction, nonce: String(nonce) },
+          }),
+        })),
+      }),
+    );
+    const fetcher: typeof fetch = async (input, init) => {
+      if (init?.method === "POST") return Response.json(f.handle);
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      const offset = Number(
+        new URL(String(input), "https://fixture.invalid").searchParams.get("offset"),
+      );
+      offsets.push(offset);
+      return Response.json({
+        ...f.status,
+        state: offset === 2 ? state : "complete",
+        pendingPageLimit: 3,
+        page: pages.find((page) => page.offset === offset),
+      });
+    };
+    const result = await createImportJobClient(fetcher, { storage: null }).refreshActivityPages(
+      scope,
+      new AbortController().signal,
+      "pending",
+      "9",
+      [],
+      undefined,
+      3,
+    );
+    expect(offsets).toEqual(state === "complete" ? [0, 2, 4] : [0, 2]);
+    expect(result.pages).toEqual(state === "complete" ? pages : pages.slice(0, 1));
+    expect(result.pendingWindow).toEqual({
+      limit: 3,
+      outcome: state === "complete" ? "source_end" : "failure",
+    });
+  },
+);

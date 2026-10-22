@@ -933,7 +933,7 @@ async function browserConsumer() {
     const storeText = await tab.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
     assert.ok(storeText);
     const store = parseActivityFixtureStore(storeText);
-    assert.equal(store.schemaVersion, "safu.safe-activity.v6");
+    assert.equal(store.schemaVersion, "safu.safe-activity.v7");
     assert.equal(store.entries.length, 0);
     assert.equal(
       store.scopes.find((entry) => entry.chainId === 31337 && entry.safe === selected)?.automatic,

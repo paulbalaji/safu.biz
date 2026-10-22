@@ -53,7 +53,7 @@ async function fields(page: Page, proposal: SafeProposal) {
   );
 }
 const storeSchema = z.strictObject({
-  schemaVersion: z.literal("safu.safe-activity.v6"),
+  schemaVersion: z.literal("safu.safe-activity.v7"),
   generation: z.union([z.literal("legacy"), z.uuid()]),
   entries: z
     .array(z.strictObject({ role: z.literal("ordinary"), page: safeImportPageSchema }))

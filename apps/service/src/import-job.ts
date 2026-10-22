@@ -11,6 +11,8 @@ import {
   importJobExplanationQuerySchema,
   historyDiscoveryAnchorsSchema,
   historyDiscoveryStop,
+  pendingRefreshPageLimitSchema,
+  pendingRefreshStop,
   type ImportJobScope,
   type ImportJobPurpose,
   type ImportJobPageResponse,
@@ -50,6 +52,7 @@ export interface ImportJobRecord {
   purpose?: ImportJobPurpose | "visible-history-refresh" | undefined;
   nonceFloor?: string | undefined;
   historyAnchors?: string[] | undefined;
+  pendingPageLimit?: number | undefined;
   discovery?: HistoryDiscoveryOutcome | undefined;
   capability: string;
   prefix: string;
@@ -87,12 +90,19 @@ const startSchema = z
     purpose: importJobPurposeSchema.optional(),
     nonceFloor: safeImportPageSchema.shape.nonceFloor,
     historyAnchors: historyDiscoveryAnchorsSchema.optional(),
+    pendingPageLimit: pendingRefreshPageLimitSchema.optional(),
     capability: importJobCapabilitySchema,
     prefix: z
       .string()
       .max(40)
       .regex(/^[a-z0-9-]{1,40}$/),
   })
+  .refine(
+    (value) =>
+      value.pendingPageLimit === undefined ||
+      (value.purpose === "visible-pending-refresh" && value.nonceFloor !== undefined),
+    "A pending window requires its filtered pending purpose",
+  )
   .refine(
     (value) => value.nonceFloor === undefined || value.purpose === "visible-pending-refresh",
     "A nonce floor requires a visible pending refresh",
@@ -116,6 +126,7 @@ const status = (job: ImportJobRecord): Omit<ImportJobPageResponse, "page"> => ({
   scope: job.scope,
   state: job.state,
   expiresAt: new Date(job.expires).toISOString(),
+  ...(job.pendingPageLimit !== undefined ? { pendingPageLimit: job.pendingPageLimit } : {}),
   ...(job.reason ? { reason: job.reason } : {}),
   ...(job.purpose === "visible-history-discovery" && job.state !== "running"
     ? { discovery: job.discovery ?? ("failure" as const) }
@@ -235,6 +246,7 @@ export class ImportJobController {
               previous.prefix !== start.prefix ||
               previous.purpose !== start.purpose ||
               previous.nonceFloor !== start.nonceFloor ||
+              previous.pendingPageLimit !== start.pendingPageLimit ||
               JSON.stringify(previous.historyAnchors) !== JSON.stringify(start.historyAnchors)
             )
               return undefined;
@@ -543,9 +555,18 @@ export class ImportJobController {
           page.status === "ok"
             ? historyDiscoveryStop([...latest.pages, page], latest.historyAnchors ?? [], this.now())
             : undefined;
+        const pendingContinues =
+          latest.purpose === "visible-pending-refresh" &&
+          latest.pendingPageLimit !== undefined &&
+          latest.pendingPageLimit > 1 &&
+          page.schemaVersion === "safu.safe-import.v1" &&
+          page.status === "ok" &&
+          pendingRefreshStop([...latest.pages, page], latest.pendingPageLimit, this.now()) ===
+            undefined;
         if (
           page.schemaVersion === "safu.safe-import.v1" &&
           (latest.purpose === undefined ||
+            pendingContinues ||
             (latest.purpose === "visible-history-discovery" && discovery === undefined)) &&
           page.status === "ok" &&
           page.nextOffset !== null &&

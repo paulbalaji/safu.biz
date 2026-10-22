@@ -5,7 +5,11 @@ import {
   safeImportPageSchema,
   type SafeImportPage,
 } from "@safu/core/safe-import";
-import { ActivityAutomation, automaticContinuationQuery } from "../src/activity-automation.js";
+import {
+  ActivityAutomation,
+  automaticContinuationQuery,
+  loadedPendingPageLimit,
+} from "../src/activity-automation.js";
 import type { SafeActivityResult } from "../src/safe-activity.js";
 
 const scopes = Array.from({ length: 32 }, (_, index) => ({
@@ -306,4 +310,30 @@ describe("nonce-filtered head cursor isolation", () => {
       ),
     ).toEqual({ ...scope, kind: "pending", offset: 2 });
   });
+});
+
+it("bounds Queue refresh by the loaded contiguous prefix, never detached offsets", () => {
+  const prefix = [0, 2, 4].map((offset) =>
+    sourcePage({
+      kind: "pending",
+      offset,
+      hasMore: true,
+      nextOffset: offset + 2,
+      examined: 2,
+      rejected: 0,
+      duplicates: 2,
+    }),
+  );
+  const account = {
+    ...scope,
+    entries: prefix.map((page) => ({ role: "ordinary" as const, page })),
+  };
+  expect(loadedPendingPageLimit(account)).toBe(3);
+  expect(
+    loadedPendingPageLimit({
+      ...account,
+      entries: [account.entries[0], account.entries[2]].filter((entry) => entry !== undefined),
+    }),
+  ).toBe(1);
+  expect(loadedPendingPageLimit(undefined)).toBe(1);
 });

@@ -146,6 +146,7 @@ import {
   resetUnreadableSafeActivity,
   activityScope,
   activityPages,
+  pendingActivityWindow,
   matchesRetainedActivityPages,
   activityRefreshFence,
   loadSafeActivity,
@@ -4018,9 +4019,10 @@ export function App() {
             deadline,
             kind,
             recurrent: true,
+            loadedPending: accountSection === "transactions" && transactionKind !== "history",
             onAdmitted: observe,
             known: kind === "pending" ? api.knownPendingPage : async () => undefined,
-            acquire: (scope, operationSignal, floor, anchors, originalCaller) =>
+            acquire: (scope, operationSignal, floor, anchors, originalCaller, pendingPageLimit) =>
               api.refreshActivityPages(
                 scope,
                 operationSignal,
@@ -4028,9 +4030,14 @@ export function App() {
                 floor,
                 anchors,
                 originalCaller,
+                pendingPageLimit,
               ),
           });
-          if (outcome?.kind === "page" && outcome.result.downloadOnly) {
+          if (
+            outcome?.kind === "page" &&
+            outcome.result.downloadOnly &&
+            outcome.result.recoveryFence
+          ) {
             const recovery = outcome.result.recoveryFence;
             const current = loadSafeActivity();
             const saved = loadSavedSafes();
@@ -4049,7 +4056,7 @@ export function App() {
               state.epoch !== recovery.scopeEpoch ||
               !state.automatic ||
               !saved.safes.some((item) => activityScope(item) === activityScope(safe)) ||
-              activityRefreshFence(current, safe, "history") !== recovery.refreshFence
+              activityRefreshFence(current, safe, kind) !== recovery.refreshFence
             )
               return false;
             // Download-only evidence never replaces newer accounts or enters Review.
@@ -4094,8 +4101,13 @@ export function App() {
             result.transientPages,
             result.warning !== undefined &&
               result.transientPages?.some(
-                (page) => page.status === "ok" && (page.rows.length > 0 || page.kind === "history"),
+                (page) =>
+                  page.status === "ok" &&
+                  (page.rows.length > 0 ||
+                    page.kind === "history" ||
+                    page.nonceFloor !== undefined),
               ) === true,
+            result.downloadOnly === true,
           );
           if (result.warning) setActivityWarning(result.warning);
           if (result.warning || result.transientPages) return false;
@@ -4232,10 +4244,10 @@ export function App() {
       incomingReference,
     ],
   );
-  const currentPendingHead = safe ? activityPage(currentActivityStore, safe, "pending") : undefined;
+  const currentPendingWindow = safe ? pendingActivityWindow(currentActivityStore, safe) : [];
   const importedPendingCount = currentActivityAccount
     ? safeActivityRows(currentActivityAccount).filter((item) =>
-        isActivePending(item, safe?.nonce, currentPendingHead),
+        isActivePending(item, safe?.nonce, currentPendingWindow),
       ).length
     : 0;
   const currentActivityState = safe

@@ -293,10 +293,21 @@ export const api = {
     nonceFloor?: string,
     historyAnchors: readonly string[] = [],
     caller: AbortSignal = signal,
+    pendingPageLimit = 1,
   ): Promise<ActivityRefreshPages> => {
     if (!importModeKnown) throw new AppError("Wait for the import source configuration.");
     if (backgroundImports)
-      return refreshActivityPages(scope, signal, kind, nonceFloor, historyAnchors, caller);
+      return refreshActivityPages(
+        scope,
+        signal,
+        kind,
+        nonceFloor,
+        historyAnchors,
+        caller,
+        pendingPageLimit,
+      );
+    if (pendingPageLimit !== 1)
+      throw new AppError("Pending-window refresh requires background imports.");
     if (nonceFloor !== undefined)
       throw new AppError("Nonce-filtered refresh requires background imports.");
     const query = safeImportQuerySchema.parse({ ...scope, kind, offset: 0 });

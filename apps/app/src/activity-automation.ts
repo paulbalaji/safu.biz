@@ -8,6 +8,7 @@ import {
   activityScope,
   activityPage,
   ordinaryActivityPages,
+  latestPendingWindow,
   safeActivityScopeState,
   type ActivityFence,
   type SafeActivityResult,
@@ -15,6 +16,23 @@ import {
 } from "./safe-activity.js";
 
 type Scope = Pick<SafeImportQuery, "chainId" | "safe">;
+/** The Queue may refresh only the prefix the user has already loaded, never a new crawl. */
+export function loadedPendingPageLimit(account: SafeActivityAccount | undefined) {
+  const pages = ordinaryActivityPages(account).filter((page) => page.kind === "pending");
+  let count = 0;
+  while (count < SAFE_IMPORT_LIMITS.pages) {
+    const page = pages.find(
+      (candidate) => candidate.offset === count * SAFE_IMPORT_LIMITS.pageSize,
+    );
+    if (!page || page.status !== "ok") break;
+    count++;
+    if (!page.hasMore || page.nextOffset !== count * SAFE_IMPORT_LIMITS.pageSize) break;
+  }
+  return Math.min(
+    SAFE_IMPORT_LIMITS.pages,
+    Math.max(1, count, latestPendingWindow(account).length),
+  );
+}
 export interface ActivityAutomationTask {
   query: SafeImportQuery;
   fence: ActivityFence;

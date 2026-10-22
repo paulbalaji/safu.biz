@@ -237,7 +237,7 @@ try {
           const raw = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
           assert.ok(raw);
           const retained = parseActivityFixtureStore(raw);
-          if (action === "clear") assert.equal(retained.schemaVersion, "safu.safe-activity.v6");
+          if (action === "clear") assert.equal(retained.schemaVersion, "safu.safe-activity.v7");
           else
             assert.equal(
               raw,

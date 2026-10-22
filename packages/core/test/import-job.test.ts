@@ -10,6 +10,7 @@ import {
   importJobTransferResponseSchema,
   importJobPageQuerySchema,
   historyDiscoveryStop,
+  pendingRefreshStop,
 } from "../src/import-job.js";
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" };
 const status = {
@@ -143,7 +144,7 @@ it("binds an incoming transfer page to the exact job scope", () => {
   ).toBe(false);
 });
 
-it("keeps nonce-floor precision and confines filtered evidence to pending page zero", () => {
+it("keeps nonce-floor precision and confines filtered evidence to bounded pending offsets", () => {
   const floors = ["0", "9007199254740993", ((1n << 256n) - 1n).toString()];
   for (const nonceFloor of floors) {
     const input = { ...scope, purpose: "visible-pending-refresh", nonceFloor };
@@ -177,7 +178,7 @@ it("keeps nonce-floor precision and confines filtered evidence to pending page z
           hasMore: false,
         };
         expect(importJobPageResponseSchema.safeParse({ ...status, page }).success).toBe(
-          kind === "pending" && offset === 0,
+          kind === "pending",
         );
       }
   }
@@ -283,4 +284,98 @@ it("refuses unbound, duplicated or oversized History stop hints and running comp
   expect(
     importJobPageResponseSchema.safeParse({ ...status, discovery: "source_end" }).success,
   ).toBe(false);
+});
+
+it("validates the loaded Pending prefix without stopping at unchanged head hashes", () => {
+  const at = Date.parse("2026-10-17T12:00:00Z");
+  const source = (offset: number, nonces: number[], hasMore = true) =>
+    safeImportPageSchema.parse({
+      schemaVersion: "safu.safe-import.v1",
+      ...scope,
+      kind: "pending",
+      offset,
+      nonceFloor: "9",
+      source: "safe-transaction-service",
+      retrievedAt: new Date(at).toISOString(),
+      status: "ok",
+      coverage: "source-page",
+      examined: nonces.length,
+      rejected: 0,
+      duplicates: 0,
+      hasMore,
+      nextOffset: hasMore ? offset + 2 : null,
+      rows: nonces.map((nonce) => ({
+        proposal: createProposal({
+          ...scope,
+          transaction: {
+            to: scope.safe,
+            value: "0",
+            data: "0x",
+            operation: 0,
+            safeTxGas: "0",
+            baseGas: "0",
+            gasPrice: "0",
+            gasToken: zeroAddress,
+            refundReceiver: zeroAddress,
+            nonce: String(nonce),
+          },
+        }),
+        approvalCandidates: [],
+        examinedApprovals: 0,
+        invalidApprovals: 0,
+        unsupportedApprovals: 0,
+        source: {
+          isExecuted: false,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          submissionDate: null,
+          executionDate: null,
+        },
+      })),
+    });
+  const head = source(0, [9, 10]);
+  const tail = source(2, [11, 12]);
+  const before = JSON.stringify([head, tail]);
+  expect(pendingRefreshStop([head], 2, at)).toBeUndefined();
+  expect(pendingRefreshStop([head, tail], 2, at)).toBe("loaded_range");
+  expect(pendingRefreshStop([head, source(2, [], false)], 2, at)).toBe("source_end");
+  for (const wrong of [
+    { ...tail, offset: 4 },
+    { ...tail, nonceFloor: "8" },
+    { ...tail, chainId: 10 },
+    { ...tail, rows: head.rows },
+    { ...tail, rejected: 1 },
+    { ...tail, retrievedAt: new Date(at + 1).toISOString() },
+  ])
+    expect(() => pendingRefreshStop([head, wrong], 2, at)).toThrow();
+  expect(() => pendingRefreshStop([head, tail], 1, at)).toThrow();
+  expect(JSON.stringify([head, tail])).toBe(before);
+});
+
+it("binds a finite Pending page limit only to its explicit filtered job", () => {
+  for (const pendingPageLimit of [1, 2, 10]) {
+    const input = {
+      ...scope,
+      purpose: "visible-pending-refresh",
+      nonceFloor: "9",
+      pendingPageLimit,
+    };
+    expect(importJobCreateSchema.parse(JSON.parse(JSON.stringify(input)))).toEqual(input);
+  }
+  for (const pendingPageLimit of [0, 11, 1.5, "2", null])
+    expect(
+      importJobCreateSchema.safeParse({
+        ...scope,
+        purpose: "visible-pending-refresh",
+        nonceFloor: "9",
+        pendingPageLimit,
+      }).success,
+    ).toBe(false);
+  for (const input of [
+    { ...scope, pendingPageLimit: 2 },
+    { ...scope, purpose: "visible-pending-refresh", pendingPageLimit: 2 },
+    { ...scope, purpose: "visible-history-discovery", historyAnchors: [], pendingPageLimit: 2 },
+  ])
+    expect(importJobCreateSchema.safeParse(input).success).toBe(false);
 });

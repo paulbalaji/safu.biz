@@ -381,7 +381,7 @@ describe("selected visible queue freshness", () => {
       loadSafeActivity(f.storage).accounts[0]?.entries.map(({ page: snapshot }) => snapshot),
     ).toEqual([f.history, f.continuation, page("pending", now)]);
     expect(JSON.parse(f.data.get(SAFE_ACTIVITY_KEY) ?? "null").schemaVersion).toBe(
-      "safu.safe-activity.v6",
+      "safu.safe-activity.v7",
     );
     await f.run();
     expect(f.acquire).toHaveBeenCalledTimes(1);
@@ -1165,3 +1165,208 @@ it.each(["rate_limited", "auth_required", "unavailable"] as const)(
     );
   },
 );
+
+describe("loaded visible Queue window consumer", () => {
+  function pending(nonces: number[], at: number, offset = 0) {
+    const source = executedPage(nonces, at, offset);
+    return safeImportPageSchema.parse({
+      ...source,
+      kind: "pending",
+      rows: source.rows.map((row) => ({
+        ...row,
+        source: { ...row.source, isExecuted: false, executionDate: null },
+      })),
+    });
+  }
+  function setup() {
+    const f = fixture();
+    const prior = [
+      pending([9, 10], now - VISIBLE_QUEUE_FRESH_MS),
+      pending([12, 13], now - VISIBLE_QUEUE_FRESH_MS, 2),
+      f.history,
+    ];
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v6",
+        generation: "legacy",
+        scopes: [],
+        entries: prior.map((snapshot) => ({ role: "ordinary", page: snapshot })),
+      }),
+    );
+    const head = { ...pending([9, 10], now), nonceFloor: "9" };
+    const tail = { ...pending([11, 12], now, 2), nonceFloor: "9" };
+    const calls: { method: string; offset?: string | null }[] = [];
+    const handle = {
+      scope,
+      jobId: "cd".repeat(32),
+      capability: "350fd1a5-532a-4bb3-940e-bce9d605570b",
+      expiresAt: new Date(now + 600000).toISOString(),
+    };
+    return { ...f, prior, head, tail, calls, handle };
+  }
+  it.each([false, true])(
+    "refreshes loaded tails only for active Queue, not Overview (loaded: %s)",
+    async (loadedPending) => {
+      const f = setup();
+      const original = JSON.stringify(f.prior);
+      const fetcher: typeof fetch = async (input, init) => {
+        const method = init?.method ?? "GET";
+        const offset = new URL(String(input), "https://fixture.invalid").searchParams.get("offset");
+        f.calls.push({ method, offset });
+        if (method === "POST") {
+          expect(JSON.parse(String(init?.body))).toEqual({
+            ...scope,
+            purpose: "visible-pending-refresh",
+            nonceFloor: "9",
+            ...(loadedPending ? { pendingPageLimit: 2 } : {}),
+          });
+          return Response.json(f.handle);
+        }
+        if (method === "DELETE") return new Response(null, { status: 204 });
+        return Response.json({
+          schemaVersion: "safu.import-job.v1",
+          scope,
+          state: "complete",
+          expiresAt: f.handle.expiresAt,
+          ...(loadedPending ? { pendingPageLimit: 2 } : {}),
+          page: offset === "2" ? f.tail : f.head,
+        });
+      };
+      const client = createImportJobClient(fetcher, { storage: null });
+      const result = await new VisibleQueueRefresh().run(scope, {
+        ...f.options,
+        recurrent: true,
+        loadedPending,
+        onAdmitted: async () => "9",
+        acquire: (input, signal, floor, anchors, caller, limit) =>
+          client.refreshActivityPages(input, signal, "pending", floor, anchors, caller, limit),
+      });
+      expect(result).toMatchObject({ kind: "page", result: { persisted: true } });
+      expect(f.calls.filter(({ method }) => method === "GET").map(({ offset }) => offset)).toEqual(
+        loadedPending ? ["0", "2"] : ["0"],
+      );
+      expect(f.calls.map(({ method }) => method)).toEqual(
+        loadedPending ? ["POST", "GET", "GET", "DELETE"] : ["POST", "GET", "DELETE"],
+      );
+      const rows = safeActivityRows(loadSafeActivity(f.storage).accounts[0]);
+      expect(rows.some(({ row }) => row.proposal.transaction.nonce === "11")).toBe(loadedPending);
+      if (loadedPending)
+        expect(rows.find(({ row }) => row.proposal.transaction.nonce === "11")?.page).toEqual(
+          f.tail,
+        );
+      expect(JSON.stringify(f.prior)).toBe(original);
+    },
+  );
+  it("preserves the whole old window and failure cooldown after a later source refusal", async () => {
+    const f = setup();
+    const before = JSON.stringify(loadSafeActivity(f.storage).accounts);
+    const acquire = vi.fn(async () => ({
+      pages: [f.head],
+      pendingWindow: { limit: 2, outcome: "failure" as const, refusal: "rate_limited" as const },
+    }));
+    const onAdmitted = vi.fn(async () => "9");
+    const controller = new VisibleQueueRefresh();
+    const options = {
+      ...f.options,
+      acquire,
+      onAdmitted,
+      recurrent: true,
+      loadedPending: true,
+      now: Date.now,
+      monotonic: Date.now,
+    };
+    const result = await controller.run(scope, options);
+    expect(result).toMatchObject({
+      kind: "page",
+      result: { downloadOnly: true, transientPages: [f.head] },
+    });
+    expect(JSON.stringify(loadSafeActivity(f.storage).accounts)).toBe(before);
+    vi.setSystemTime(now + 60000);
+    expect(await controller.run(scope, options)).toBeUndefined();
+    expect(acquire).toHaveBeenCalledOnce();
+    expect(onAdmitted).toHaveBeenCalledOnce();
+    vi.setSystemTime(now + VISIBLE_QUEUE_FRESH_MS);
+    await controller.run(scope, options);
+    expect(acquire).toHaveBeenCalledTimes(2);
+    expect(onAdmitted).toHaveBeenCalledTimes(2);
+  });
+  it.each(["operation", "caller", "cleared"] as const)(
+    "distinguishes the actual owner deadline from %s cancellation after a valid head",
+    async (mode) => {
+      const f = setup();
+      const deadline = new AbortController();
+      const caller = new AbortController();
+      let reached = () => {};
+      const tailStarted = new Promise<void>((resolve) => {
+        reached = resolve;
+      });
+      const fetcher: typeof fetch = async (input, init) => {
+        const method = init?.method ?? "GET";
+        const offset = new URL(String(input), "https://fixture.invalid").searchParams.get("offset");
+        f.calls.push({ method, offset });
+        if (method === "POST") return Response.json(f.handle);
+        if (method === "DELETE") return new Response(null, { status: 204 });
+        if (offset === "0")
+          return Response.json({
+            schemaVersion: "safu.import-job.v1",
+            scope,
+            state: "running",
+            pendingPageLimit: 2,
+            expiresAt: f.handle.expiresAt,
+            page: f.head,
+          });
+        reached();
+        return new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) throw new Error("Missing operation signal");
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        });
+      };
+      const client = createImportJobClient(fetcher, { storage: null });
+      const result = new VisibleQueueRefresh().run(scope, {
+        ...f.options,
+        signal: caller.signal,
+        deadline: deadline.signal,
+        recurrent: true,
+        loadedPending: true,
+        onAdmitted: async () => "9",
+        acquire: (input, signal, floor, anchors, original, limit) =>
+          client.refreshActivityPages(input, signal, "pending", floor, anchors, original, limit),
+      });
+      const observed = result.then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await tailStarted;
+      if (mode === "cleared")
+        f.data.set(
+          SAFE_ACTIVITY_KEY,
+          JSON.stringify({
+            schemaVersion: "safu.safe-activity.v7",
+            generation: crypto.randomUUID(),
+            entries: [],
+            scopes: [],
+          }),
+        );
+      const before = f.data.get(SAFE_ACTIVITY_KEY);
+      f.storage.setItem.mockClear();
+      if (mode === "caller")
+        caller.abort(new DOMException("Navigation timeout-shaped reason", "TimeoutError"));
+      else deadline.abort(new DOMException("Whole-cycle deadline", "TimeoutError"));
+      const outcome = await observed;
+      if (mode === "operation") {
+        expect(outcome).toMatchObject({
+          value: {
+            kind: "page",
+            result: { persisted: false, downloadOnly: true, transientPages: [f.head] },
+          },
+        });
+      } else if (mode === "caller") expect("error" in outcome).toBe(true);
+      else expect(outcome).toEqual({ value: undefined });
+      expect(f.data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+      expect(f.storage.setItem).not.toHaveBeenCalled();
+      expect(f.calls.map(({ method }) => method)).toEqual(["POST", "GET", "GET", "DELETE"]);
+    },
+  );
+});

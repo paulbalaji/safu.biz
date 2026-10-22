@@ -598,9 +598,8 @@ export function createApp(options: AppOptions = {}) {
           throw new ApiError(400, "invalid_request", "Request origin is invalid.");
         if (Object.keys(context.req.queries()).length)
           throw new ApiError(400, "invalid_request", "Request data is invalid.");
-        const { purpose, nonceFloor, historyAnchors, ...scope } = importJobCreateSchema.parse(
-          await readJson(context.req.raw),
-        );
+        const { purpose, nonceFloor, historyAnchors, pendingPageLimit, ...scope } =
+          importJobCreateSchema.parse(await readJson(context.req.raw));
         selectedChain(context, scope.chainId);
         const prefix = prefixes[scope.chainId];
         if (prefix === undefined)
@@ -623,6 +622,7 @@ export function createApp(options: AppOptions = {}) {
               ...(purpose ? { purpose } : {}),
               ...(nonceFloor !== undefined ? { nonceFloor } : {}),
               ...(historyAnchors !== undefined ? { historyAnchors } : {}),
+              ...(pendingPageLimit !== undefined ? { pendingPageLimit } : {}),
             }),
             signal,
           }),

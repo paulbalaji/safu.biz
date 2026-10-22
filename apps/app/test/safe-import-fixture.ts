@@ -23,6 +23,7 @@ export function parseActivityFixtureStore(raw: string) {
         "safu.safe-activity.v4",
         "safu.safe-activity.v5",
         "safu.safe-activity.v6",
+        "safu.safe-activity.v7",
       ]),
     })
     .parse(JSON.parse(raw));
@@ -115,7 +116,7 @@ export async function settleAutomaticAccountReads(page: import("playwright").Pag
           return true;
     const pages =
       "schemaVersion" in stored &&
-      stored.schemaVersion === "safu.safe-activity.v6" &&
+      stored.schemaVersion === "safu.safe-activity.v7" &&
       "entries" in stored &&
       Array.isArray(stored.entries)
         ? stored.entries.flatMap((entry: unknown) =>
