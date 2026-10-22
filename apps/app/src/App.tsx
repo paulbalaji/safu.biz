@@ -4425,7 +4425,7 @@ export function App() {
         <div className="owner-approval-buttons">
           {!wallet && (
             <button
-              className="button button-light full-width"
+              className="button button-dark full-width"
               type="button"
               onClick={(event) => {
                 event.currentTarget.focus();
@@ -4438,7 +4438,7 @@ export function App() {
           )}
           {!signature && (
             <button
-              className="button button-dark full-width"
+              className={`button ${wallet ? "button-dark" : "button-light"} full-width`}
               data-testid="sign-proposal"
               type="button"
               disabled={signBlocked || walletApprovalCollected}
