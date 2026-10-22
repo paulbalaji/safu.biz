@@ -245,25 +245,43 @@ pnpm --filter @safu/core exec vitest run test/native-coordination.test.ts
 pnpm --filter @safu/service exec vitest run test/native-coordination-store.test.ts test/native-coordination-limits.test.ts test/native-coordination-http.test.ts
 ```
 
-For the standalone real-SDK fixture, create an isolated directory outside the
-repository containing a private package with the exact dependency
-`"@safe-global/api-kit": "4.2.0"`, then install there with the pinned pnpm. Keep its
-lockfile outside this repository. Set its absolute directory and a fresh absolute
-report path outside the repository:
+The real-SDK fixture uses the workspace test dependency pinned to
+`@safe-global/api-kit` 4.2.0 in `apps/service/package.json`. Install the repository
+with `pnpm install --frozen-lockfile`; build core as above. Supply fresh absolute
+report paths outside the repository:
 
 ```sh
-SAFU_NATIVE_COORDINATION_API_KIT_DIR=/absolute/sdk-directory \
-SAFU_NATIVE_COORDINATION_API_KIT_REPORT=/absolute/fresh-report.json \
+SAFU_NATIVE_COORDINATION_API_KIT_REPORT=/absolute/fresh-default-report.json \
+pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+
+SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE=1 \
+SAFU_NATIVE_COORDINATION_API_KIT_REPORT=/absolute/fresh-safe-scope-report.json \
 pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 ```
 
-The fixture records SDK entry/lock hashes, eight injected requests, exact-field,
-signature and restart assertions. It permits at most 12 requests and has a
-20-second cooperative deadline. The ordinary quota tests optionally write a
-fresh exclusive report with `SAFU_NATIVE_COORDINATION_LIMITS_REPORT`; measured
-process CPU, wall time, JSON/physical bytes and SQL statements/returned rows do
-not represent Worker CPU or Cloudflare billed reads/writes. Failed attempts must
-remain distinct from the passing qualification.
+The fixture resolves the actual installed package export, requires the exact
+4.2.0 ESM entry, and records its entry/types hashes and the repository's frozen
+lockfile digest as `workspaceLock`. There is no standalone SDK-directory input
+or alternate SDK lookup.
+
+The original profile requires 31 authenticated requests plus one missing-key
+request, seven inspections and no backend work for the unauthorized request.
+The configured-Safe profile makes exactly four transport requests: SDK proposal
+creation under Safe A, a native Safe A read, SDK hash-only confirmation under
+configured Safe B refused with structured 404 before inspection, then another
+native Safe A read to verify the original record and confirmations.
+Four bounded direct SQLite postcondition reads are reported separately from
+transport requests and controller SQL counters. Both profiles retain the
+32-request outer cap and 20-second cooperative deadline, use only injected
+in-process transport and real SQLite, and make no public network calls.
+
+These commands qualify the SDK serializer and controller compatibility seam;
+they do not activate native coordination or establish public Worker readiness.
+The ordinary quota tests optionally write a fresh exclusive report with
+`SAFU_NATIVE_COORDINATION_LIMITS_REPORT`; measured process CPU, wall time,
+JSON/physical bytes and SQL statements/returned rows do not represent Worker
+CPU or Cloudflare billed reads/writes. Preserve failures separately from passing
+qualification.
 
 The actual local runtime fixture is a separate, serialized qualification. Its
 original default mode keeps the external held-upload response oracle:
