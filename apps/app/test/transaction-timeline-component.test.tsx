@@ -113,6 +113,23 @@ describe("compact transaction timeline", () => {
     expect(opened).not.toContain("Creation reported");
   });
 
+  it("keeps one missing time inline for single-event imported and local proposals", () => {
+    const evidence = source();
+    evidence.source.proposer = undefined;
+    evidence.source.isExecuted = false;
+    for (const input of [
+      { proposal, now: 0 },
+      { proposal, source: evidence, now: 0 },
+    ]) {
+      const markup = renderToStaticMarkup(<TransactionTimeline input={input} />);
+      const inline = /<small id="([^"]+)">Time unavailable<\/small>/.exec(markup);
+      expect(inline).not.toBeNull();
+      expect(markup).toContain(`aria-describedby="${inline?.[1]}"`);
+      expect(markup).not.toContain("Some event times are unavailable.");
+      expect(markup).not.toContain('class="transaction-timeline-note"');
+    }
+  });
+
   it("keeps missing-time descriptions unique across logs and available to collapsed extra events", () => {
     const owners = Array.from({ length: 5 }, (_, index) =>
       ownerSignatureSchema.parse({
