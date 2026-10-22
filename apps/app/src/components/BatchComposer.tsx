@@ -25,6 +25,7 @@ import "./BatchComposer.css";
 
 export function BatchComposer({
   draft,
+  importInitiallyOpen,
   safe,
   currency,
   networkName,
@@ -37,6 +38,7 @@ export function BatchComposer({
   onSingleImport,
 }: {
   draft: BatchDraft;
+  importInitiallyOpen: boolean;
   safe: SafeStateSnapshot;
   currency: NativeCurrency;
   networkName?: string | undefined;
@@ -97,6 +99,7 @@ export function BatchComposer({
         </div>
       </div>
       <SafeBuilderImporter
+        initiallyOpen={importInitiallyOpen}
         safe={safe}
         revision={draft.revision}
         disabled={disabled}
@@ -119,7 +122,6 @@ export function BatchComposer({
           return true;
         }}
       />
-      <p className="field-note">A file with one call opens directly in Review.</p>
       <p className="field-note">
         Native payments, ERC-20 transfers and contract calls. Recipient contracts may run code;
         decoded labels and metadata do not establish effects or authority.

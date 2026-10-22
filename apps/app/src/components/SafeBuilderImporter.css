@@ -30,6 +30,14 @@
   justify-self: start;
   min-height: var(--target);
 }
+.safe-builder-import :is(.safe-builder-import-tools, .safe-builder-paste) > summary {
+  min-height: var(--target);
+  border-radius: var(--radius-control);
+}
+.safe-builder-import :is(.safe-builder-import-tools, .safe-builder-paste) > summary:hover {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
 
 .safe-builder-source {
   margin-top: var(--space-4);
