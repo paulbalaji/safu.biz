@@ -1,8 +1,9 @@
 # Selected-account synchronization
 
 The original event-driven pending refresh shipped in [PR #84](https://github.com/paulbalaji/safu.biz/pull/84).
-The current source adds regular selected-account synchronization. Its new browser,
-CI and rollout gates remain pending until recorded in [STATE](STATE.md).
+Regular selected-account synchronization is deployed. The History-discovery
+follow-up below has separate browser, CI and rollout gates recorded in
+[STATE](STATE.md).
 
 ## Visible account behavior
 

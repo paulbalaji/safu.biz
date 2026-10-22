@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #175](https://github.com/paulbalaji/safu.biz/pull/175), `8ea8f823c4751555827a2a1d2440e038c16205d2`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #174](https://github.com/paulbalaji/safu.biz/pull/174), source `1aa8f41ce1dbb47101e64bda10be895fb423e912`, Worker `888e7ed0-1b05-457d-af05-4da20f210ad7` at 100% traffic. |
+| Main      | [PR #176](https://github.com/paulbalaji/safu.biz/pull/176), `58f205de6e031c9c1c57fbe6a9155ed2d05d5547`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #176](https://github.com/paulbalaji/safu.biz/pull/176), source `58f205de6e031c9c1c57fbe6a9155ed2d05d5547`, Worker `3e1e3a7d-c1fb-4895-9796-e12f0e7062b5` at 100% traffic. |
 | Marketing | [PR #163](https://github.com/paulbalaji/safu.biz/pull/163), Worker `9cdc6102-c2ac-439d-af70-d5d00e9647ae` at 100%; unchanged by the App release.                              |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
@@ -95,7 +95,17 @@ the local qualification fixture. All original 31 authenticated requests run firs
 the final unauthenticated read receives a structured 401 without binding, inspection,
 SQL, alarm work or a retry. The unchanged 32-request budget, 49 HTTP/store tests and
 all sixteen PR and exact-main checks passed. Only the fixture and qualification
-document changed; the deployed App remains PR #174.
+document changed; at that merge the deployed App remained PR #174.
+
+PR #176 consolidates repeated missing audit timestamps into one qualified note,
+while a lone missing timestamp stays beside its event. Twenty-nine focused tests,
+required checks and the full build passed. The complete 44-case Chromium/WebKit
+Queue campaign produced 62 captures; separate before/after Chromium activity
+campaigns each produced 44 captures and 51 records. Independent visual review
+covered the targeted paired states, not every image. Its immutable App release
+passed 140 exact-byte public static reads and the protected, retained and
+disabled-route checks above. Marketing remained unchanged. Earlier rejected
+visual iterations and the failed stale-fixture preflight remain preserved.
 
 ## Supported user flows
 
@@ -171,10 +181,24 @@ source pages remain available. The existing twenty-page, forty-source-row per
 Safe and 2 MiB snapshot limits include these retained observations; the read and
 refresh budgets are unchanged. See [observed History](safe-activity.md#observed-history-and-pagination).
 
-Discovery remains incomplete: refresh observes only a bounded recent head, so an
-execution burst can leave previously unknown rows undiscovered. Retaining known
-observations does not discover missed rows or establish complete RTU or account
-parity.
+The deployed PR #176 refresher observes only a bounded recent head, so an execution
+burst can leave previously unknown rows undiscovered. This branch implements a
+History-discovery follow-up: one ephemeral job can capture up to ten two-row
+History pages, stopping at a pre-cycle successful History checkpoint or the actual
+source end. The observer shares one thirty-poll, thirty-second budget. Pending
+remains one page; the maximum normal multisig capture per cycle increases from
+two to eleven pages. Job polling and bounded interrupted-attempt recovery are
+separate from those capture counts.
+
+The follow-up keeps exact continuation pages in the existing retention owner,
+advances its checkpoint only after verified overlap/end, and preserves an explicit
+gap after partial work. The v6 envelope hydrates older versions without writes;
+ordinary pagination, source qualifications and current Safe authority stay
+separate. Received pages may be recovered for download after an owned timeout;
+navigation and stale fences still discard late work. Final combined-source
+browser, Worker, CI and rollout qualification remains pending. Bursts beyond
+twenty rows, source omissions and changing offsets can still leave unknown rows
+undiscovered; this does not establish complete RTU or account parity.
 
 ## Coordination and compatibility boundaries
 
