@@ -380,13 +380,16 @@ async function importApprovalPayload(
   payload: unknown,
   expectedEntries: readonly { owner: string }[],
 ) {
-  const count = expectedEntries.length;
   await openApprovalCollection(page);
   await page.getByTestId("approval-files").setInputFiles({
     name: "approvals.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(payload)),
   });
+  await assertImportedApprovals(page, expectedEntries);
+}
+async function assertImportedApprovals(page: Page, expectedEntries: readonly { owner: string }[]) {
+  const count = expectedEntries.length;
   await page.waitForFunction(
     (n) =>
       document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === `${n} / 2`,
@@ -469,6 +472,14 @@ async function details(page: Page) {
   );
 }
 async function geometry(page: Page, complete: boolean) {
+  const manage = page.getByTestId("collection-manage");
+  const openedForGeometry = !(await page.getByTestId("export-handoff").isVisible());
+  const beforeDisclosure = { api: ledger.length, wallet: walletCalls.length };
+  if (openedForGeometry) {
+    assert.equal(await manage.getAttribute("open"), null);
+    await manage.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+  }
   const result = await page.evaluate(() => {
     const execution = document.querySelector("[data-testid=execution-actions]");
     const collection = document.querySelector(".approval-collection");
@@ -540,7 +551,11 @@ async function geometry(page: Page, complete: boolean) {
   assert.equal(result.overflow, false);
   assert.equal(result.fieldsFirst, true);
   assert.equal(result.hashFirst, true);
-  assert.equal(result.ownerFirst, true);
+  assert.equal(
+    result.ownerFirst,
+    !complete,
+    "Required owner action leads; an extra owner action is optional at quorum",
+  );
   assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
   assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
   assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
@@ -548,6 +563,16 @@ async function geometry(page: Page, complete: boolean) {
     result.executionFirst,
     complete,
     "A complete matching quorum puts execution before the collection",
+  );
+  if (openedForGeometry) {
+    await manage.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await manage.getAttribute("open"), null);
+  }
+  assert.deepEqual(
+    { api: ledger.length, wallet: walletCalls.length },
+    beforeDisclosure,
+    "Inspecting mounted export geometry starts no API or wallet work",
   );
 }
 
@@ -597,7 +622,9 @@ async function observeImport(page: Page, owner: string, expectRemoval: boolean) 
             collection?.querySelector("[data-testid=approval-message]")?.textContent ?? "";
           return {
             count:
-              collection?.querySelector("[data-testid=approval-count]")?.textContent?.trim() ?? "",
+              document
+                .querySelector(".review-approvals [data-testid=approval-count]")
+                ?.textContent?.trim() ?? "",
             disabled: input?.disabled ?? true,
             status: collection?.querySelector("[data-testid=approval-error]")
               ? "error"
@@ -1042,7 +1069,131 @@ async function runChecks() {
     await page.keyboard.press("Enter");
     assert.equal(await ownerChecklist.getAttribute("open"), "");
     await ownerList.focus();
-    await imports(page, 2);
+    const manage = page.getByTestId("collection-manage");
+    const manageSummary = manage.locator(":scope > summary");
+    const inputNode = await page.getByTestId("approval-files").elementHandle();
+    const rosterNode = await ownerChecklist.elementHandle();
+    assert.ok(inputNode && rosterNode);
+    const beforeHeldFile = {
+      api: ledger.length,
+      wallet: walletCalls.slice(),
+      hash: await page.getByTestId("proposal-hash").textContent(),
+      approvals: await page.getByTestId("signature-output").inputValue(),
+      count: await page.getByTestId("approval-count").textContent(),
+      storage: await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())),
+    };
+    const releaseHeldFile = () =>
+      page.evaluate(() => {
+        const control: unknown = Reflect.get(window, "safuHeldApprovalFile");
+        if (!control || typeof control !== "object") return;
+        const release: unknown = Reflect.get(control, "release");
+        if (typeof release !== "function") throw new Error("Held file release is missing");
+        release();
+      });
+    try {
+      // Genuine File/native reader; only settlement is held. This deliberately
+      // synthetic input is not evidence of trusted-user file event timing.
+      await page.evaluate(
+        (payload) => {
+          const input = document.querySelector<HTMLInputElement>("[data-testid=approval-files]");
+          if (!input || input.disabled || input.getClientRects().length === 0)
+            throw new Error("Held import requires the visible enabled App input");
+          let settle: (() => void) | undefined;
+          const held = new Promise<void>((done) => {
+            settle = done;
+          });
+          const control = {
+            reads: 0,
+            settled: 0,
+            release() {
+              settle?.();
+              settle = undefined;
+            },
+          };
+          const file = new File([payload], "held-approvals.json", { type: "application/json" });
+          const nativeText = file.text.bind(file);
+          Object.defineProperty(file, "text", {
+            value: async () => {
+              control.reads += 1;
+              await held;
+              return nativeText().finally(() => {
+                control.settled += 1;
+              });
+            },
+          });
+          Reflect.set(window, "safuHeldApprovalFile", control);
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          input.files = transfer.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        },
+        JSON.stringify(signatures.slice(0, 2)),
+      );
+      await page.waitForFunction(() => {
+        const control: unknown = Reflect.get(window, "safuHeldApprovalFile");
+        return (
+          control !== null &&
+          typeof control === "object" &&
+          Reflect.get(control, "reads") === 1 &&
+          Reflect.get(control, "settled") === 0
+        );
+      });
+      assert.equal(await page.getByTestId("approval-files").isDisabled(), true);
+      const busyStatus = page.getByRole("status").filter({ hasText: "Processing approval files…" });
+      await busyStatus.waitFor();
+      await [false, true].reduce<Promise<void>>(async (previous, opened) => {
+        await previous;
+        await manageSummary.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await manage.getAttribute("open"), opened ? "" : null);
+        assert.equal(await manageSummary.evaluate((node) => node === document.activeElement), true);
+        assert.equal(await inputNode.evaluate((node) => node.isConnected), true);
+        assert.equal(await rosterNode.evaluate((node) => node.isConnected), true);
+        assert.equal(await ownerChecklist.getAttribute("open"), "");
+        assert.equal(await busyStatus.isVisible(), true);
+        assert.equal(await busyStatus.locator("xpath=ancestor::details").count(), 0);
+        await details(page);
+        assert.deepEqual(
+          {
+            api: ledger.length,
+            wallet: walletCalls.slice(),
+            hash: await page.getByTestId("proposal-hash").textContent(),
+            approvals: await page.getByTestId("signature-output").inputValue(),
+            count: await page.getByTestId("approval-count").textContent(),
+            storage: await page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())),
+          },
+          beforeHeldFile,
+          "Folding a pending local read preserves the exact Review and starts no transport",
+        );
+      }, Promise.resolve());
+      await ownerList.focus();
+      await releaseHeldFile();
+      await assertImportedApprovals(page, signatures.slice(0, 2));
+      assert.deepEqual(
+        JSON.parse(await page.getByTestId("signature-output").inputValue()),
+        [...signatures.slice(0, 2)].sort((left, right) =>
+          BigInt(left.owner) < BigInt(right.owner) ? -1 : 1,
+        ),
+        "Held import retains the exact signature bytes from the genuine file",
+      );
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const control: unknown = Reflect.get(window, "safuHeldApprovalFile");
+          if (!control || typeof control !== "object")
+            throw new Error("Held file observation is missing");
+          return { reads: Reflect.get(control, "reads"), settled: Reflect.get(control, "settled") };
+        }),
+        { reads: 1, settled: 1 },
+        "The exact native file read settles once without restart",
+      );
+      assert.deepEqual(
+        { api: ledger.length, wallet: walletCalls.slice() },
+        { api: beforeHeldFile.api, wallet: beforeHeldFile.wallet },
+      );
+    } finally {
+      await releaseHeldFile();
+      await page.evaluate(() => Reflect.deleteProperty(window, "safuHeldApprovalFile"));
+    }
     assert.equal(
       await ownerChecklist.getAttribute("open"),
       "",
@@ -1098,7 +1249,18 @@ async function runChecks() {
         buffer: Buffer.from(JSON.stringify(signatures)),
       })),
     );
-    await page.getByTestId("approval-error").filter({ hasText: "1 and 16" }).waitFor();
+    const fileError = page.getByTestId("approval-error").filter({ hasText: "1 and 16" });
+    await fileError.waitFor();
+    const retainedAfterRefusal = await page.getByTestId("signature-output").inputValue();
+    await manageSummary.focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await manage.getAttribute("open"), null);
+    assert.equal(await fileError.isVisible(), true);
+    assert.equal(await fileError.locator("xpath=ancestor::details").count(), 0);
+    assert.equal(await page.getByTestId("signature-output").inputValue(), retainedAfterRefusal);
+    assert.equal(await manageSummary.evaluate((node) => node === document.activeElement), true);
+    await page.keyboard.press("Enter");
+    assert.equal(await manage.getAttribute("open"), "");
     assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "2 / 2");
     assert.deepEqual(
       { api: ledger.length, wallet: walletCalls.length },
@@ -1142,11 +1304,20 @@ async function runChecks() {
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
       "export-proposal",
+      "execution-details-summary",
+      "execution-connect-wallet",
+      "Add approval files or view owners",
+      "approval-files",
+      "Current owners (2)",
+      "Current owners and approvals collected here",
+      "remove-approval",
+      "remove-approval",
+      "export-handoff",
+      "export-signature",
+      "View collected signature data",
       ...[alice.address, bob.address]
         .sort()
         .map((auditOwner) => `Show full address for ${auditOwner}`),
-      "execution-details-summary",
-      "execution-connect-wallet",
     ];
     await expectedKeyboard.reduce<Promise<void>>(async (previous) => {
       await previous;
@@ -1164,7 +1335,7 @@ async function runChecks() {
     assert.deepEqual(
       keyboard,
       expectedKeyboard,
-      "Keyboard order reaches fee connection after signed fields, export, both audit actors and execution summary",
+      "Keyboard order reaches the approval decision, fee connection, file tools and both audit actors after signed fields",
     );
     mode = "unknown";
     await refresh(page);

@@ -93,3 +93,15 @@
     justify-content: space-between;
   }
 }
+
+.execution-actions-deferred {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.execution-actions-deferred > .execution-details {
+  margin-top: 0;
+}
+.execution-actions-deferred > .execution-details > summary {
+  min-height: var(--target);
+}

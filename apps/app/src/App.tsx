@@ -4605,7 +4605,14 @@ export function App() {
       }
       canExecute={executionPlan !== undefined && executionBlocked === undefined}
       busy={busy || walletBusy}
-      deferred={!quorumCollected}
+      deferred={
+        !quorumCollected &&
+        executionNonceReason === undefined &&
+        !governancePolicyChanged &&
+        !submission &&
+        !browserExecutionPolicyReason(proposal) &&
+        !walletWrongChain
+      }
       onSimulate={() => void simulateExecution()}
       onExecute={() => void executeTransaction()}
     />
@@ -6587,15 +6594,6 @@ export function App() {
                   </summary>
                   <code data-testid="review-safe-address-exact">{proposal.safe}</code>
                 </details>
-                <div
-                  className="approval-rule"
-                  aria-label={`${accountSafe?.threshold ?? "?"} of ${accountSafe?.owners.length ?? "?"} owner approvals required`}
-                >
-                  <span>
-                    {accountSafe?.threshold ?? "?"} of {accountSafe?.owners.length ?? "?"}
-                  </span>
-                  <p>owner approvals required</p>
-                </div>
               </section>
               <div className="review-grid">
                 <div className="review-main">
@@ -6857,6 +6855,30 @@ export function App() {
                   data-testid="review-actions"
                 >
                   {quorumCollected ? recoveryPanel : null}
+                  <section className="review-approvals" aria-labelledby="review-approvals-heading">
+                    <div className="review-approvals-heading">
+                      <h2 id="review-approvals-heading">Approvals</h2>
+                      <span
+                        className="badge badge-numeric"
+                        role="group"
+                        data-testid="approval-count"
+                        aria-label={
+                          matchingInspection
+                            ? `Collected current-owner approvals: ${executionSignatures.length}; required: ${matchingInspection.threshold}`
+                            : "Current owner approvals and threshold unknown"
+                        }
+                      >
+                        {matchingInspection
+                          ? `${executionSignatures.length} / ${matchingInspection.threshold}`
+                          : "Unknown"}
+                      </span>
+                    </div>
+                    <p className="review-approval-status" data-testid="review-approval-status">
+                      {reviewReadiness}
+                    </p>
+                    {quorumCollected ? executionPanel : ownerPanel}
+                  </section>
+                  {collectionPanel}
                   <TransactionTimeline
                     compact
                     input={{
@@ -6868,20 +6890,7 @@ export function App() {
                       submission,
                       now: Date.now(),
                     }}
-                    progress={
-                      matchingInspection
-                        ? {
-                            collected: executionSignatures.length,
-                            threshold: matchingInspection.threshold,
-                          }
-                        : undefined
-                    }
-                  >
-                    <p className="review-approval-status" data-testid="review-approval-status">
-                      {reviewReadiness}
-                    </p>
-                    {quorumCollected ? executionPanel : ownerPanel}
-                  </TransactionTimeline>
+                  />
                   {!quorumCollected ? recoveryPanel : null}
                   {quorumCollected ? ownerPanel : null}
                 </aside>
@@ -6890,7 +6899,6 @@ export function App() {
                   aria-label="Approval files and sharing"
                   data-testid="review-secondary"
                 >
-                  {collectionPanel}
                   {!quorumCollected ? executionPanel : null}
                   {publications.controls}
                 </section>
