@@ -1193,10 +1193,12 @@ try {
     assert.deepEqual(discovery.scope, { chainId: 31337, safe: selected });
     const expiry = Date.parse(discovery.expiresAt) - Date.now();
     assert.ok(expiry > 0 && expiry <= IMPORT_JOB_LIMITS.ttlMs + 5000);
+    const refusedCapability = "00000000-0000-4000-8000-000000000000";
+    assert.notEqual(refusedCapability, discovery.capability);
     const refused = await fetch(
       `${origin}/api/import-jobs/${discovery.jobId}/pages?kind=history&offset=0`,
       {
-        headers: { Authorization: `Bearer ${"0".repeat(36)}` },
+        headers: { Authorization: `Bearer ${refusedCapability}` },
       },
     );
     assert.equal(refused.status, 404);
