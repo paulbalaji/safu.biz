@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { extname, resolve, relative } from "node:path";
+import { dirname, extname, resolve, relative } from "node:path";
 import { chromium, webkit, type Page, type Route } from "playwright";
 import { createProposal, parseProposal } from "@safu/core";
 import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
@@ -13,6 +13,8 @@ import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
 import { startCiMemoryObservation } from "../../../scripts/ci-memory-observation.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
+const report = process.env.SAFU_VISIBLE_REFRESH_REPORT;
+const screenshots = report ? dirname(resolve(report)) : undefined;
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" as const };
 const owner = "0x2222222222222222222222222222222222222222";
 const now = Date.parse("2026-10-17T12:00:00Z");
@@ -72,6 +74,7 @@ const server = createServer(async (request, response) => {
     const file = resolve(
       dist,
       path.startsWith("/assets/") ||
+        path === "/favicon.svg" ||
         [
           "/fonts/manrope-latin.woff2",
           "/fonts/manrope-latin-ext.woff2",
@@ -91,7 +94,9 @@ const server = createServer(async (request, response) => {
           ? "text/css"
           : extname(file) === ".woff2"
             ? "font/woff2"
-            : "text/html",
+            : extname(file) === ".svg"
+              ? "image/svg+xml"
+              : "text/html",
     );
     response.end(await readFile(file));
   } catch {
@@ -206,6 +211,8 @@ try {
         // Page clocks belong to their context. Install once before either tab exists.
         await context.clock.install({ time: now });
         const ledger: { path: string; method: string }[] = [];
+        const overviewQueueChecks: { state: string; count: string; sourcePreserved: boolean }[] =
+          [];
         const reviewRefreshReads: string[] = [];
         const errors: string[] = [],
           external: string[] = [],
@@ -1016,6 +1023,20 @@ try {
                 );
               }),
             );
+            const zeroCount = await refreshPeer
+              .locator("#overview-pending-heading .badge")
+              .innerText();
+            assert.equal(zeroCount, "0", "An observed empty Queue retains its known-zero count");
+            overviewQueueChecks.push({
+              state: "known-zero",
+              count: zeroCount,
+              sourcePreserved: true,
+            });
+            if (screenshots)
+              await refreshPeer.screenshot({
+                path: resolve(screenshots, `overview-queue-${engine}-known-zero.png`),
+                fullPage: true,
+              });
             await memoryObservation.mark(`${engine}/${mode}:storage-updated`);
             assert.equal(
               aborted,
@@ -1059,6 +1080,26 @@ try {
               ? initial
               : next,
           );
+          if (mode === "rate-limited" || mode === "jobs-failure") {
+            const retainedCount = await tab.locator("#overview-pending-heading .badge").innerText();
+            assert.equal(retainedCount, "1", "A failed refresh preserves the observed Queue count");
+            const coverage = tab.getByTestId("overview-pending-coverage");
+            await coverage
+              .filter({
+                hasText: mode === "rate-limited" ? "Refresh rate limited" : "Refresh unavailable",
+              })
+              .waitFor();
+            assert.equal(
+              await coverage.locator("time").getAttribute("datetime"),
+              initial.retrievedAt,
+            );
+            overviewQueueChecks.push({ state: mode, count: retainedCount, sourcePreserved: true });
+            if (screenshots)
+              await tab.screenshot({
+                path: resolve(screenshots, `overview-queue-${engine}-${mode}.png`),
+                fullPage: true,
+              });
+          }
           const before = refreshReads;
           await tab.getByTestId("account-transactions-nav").click();
           await settle(tab);
@@ -1166,6 +1207,7 @@ try {
           requestedFloors,
           aborted,
           ...(regularChecks.length ? { regularChecks } : {}),
+          ...(overviewQueueChecks.length ? { overviewQueueChecks } : {}),
         });
         await memoryObservation.mark(`${engine}/${mode}:end`);
         await context.close();
@@ -1182,7 +1224,6 @@ try {
     Buffer.byteLength(text) <= 60 * 1024,
     "Result leaves room in the existing 64KiB stdout bound",
   );
-  const report = process.env.SAFU_VISIBLE_REFRESH_REPORT;
   const formatted = JSON.stringify(reports, null, 2) + "\n";
   assert.ok(Buffer.byteLength(formatted) <= 512 * 1024, "Bounded native report");
   if (report) await writeFile(report, formatted);
