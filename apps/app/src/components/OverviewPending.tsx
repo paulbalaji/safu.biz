@@ -1,3 +1,4 @@
+import { Fragment, useId } from "react";
 import type { SafeStateSnapshot, SafeTokenSnapshot, SafeProposal } from "@safu/core";
 import { buildRoute, safeRoute } from "../account-routes.js";
 import {
@@ -47,6 +48,7 @@ export function OverviewPending({
   onTransaction(hash: SafeProposal["safeTxHash"]): void;
 }) {
   const contacts = useContacts();
+  const descriptionPrefix = useId();
   const scopedAccount =
     account?.chainId === safe.chainId && account.safe === safe.safe ? account : undefined;
   const pendingWindow = pendingActivityWindow(
@@ -182,6 +184,11 @@ export function OverviewPending({
                 functionEvidence: evidence.get(activityEvidenceKey(proposal)),
               });
               const nonce = BigInt(proposal.transaction.nonce);
+              const showCandidates =
+                row.approvalCandidates.length > 0 ||
+                row.invalidApprovals > 0 ||
+                row.unsupportedApprovals > 0;
+              const approvalsDescriptionId = `${descriptionPrefix}-${proposal.safeTxHash}-approvals`;
               const amount = summary.amount?.includes("base units") ? undefined : summary.amount;
               const amountLogo =
                 summary.assetIdentity?.kind === "native" ? (
@@ -201,74 +208,91 @@ export function OverviewPending({
                 ? `${contextLabel}: ${context.address}${contact ? ` · Saved contact: ${contact.name}` : ""}${summary.qualifiers.length ? ` · ${summary.qualifiers.join(" · ")}` : ""}`
                 : undefined;
               return (
-                <a
-                  className="overview-pending-row"
-                  key={proposal.safeTxHash}
-                  href={buildRoute(safeRoute(safe, "transactions", "pending", proposal.safeTxHash))}
-                  onClick={(event) => {
-                    if (
-                      event.button ||
-                      event.metaKey ||
-                      event.ctrlKey ||
-                      event.shiftKey ||
-                      event.altKey
-                    )
-                      return;
-                    event.preventDefault();
-                    onTransaction(proposal.safeTxHash);
-                  }}
-                >
-                  <span className="tx-row">
-                    <span className="tx-row-nonce">
-                      <span>#{proposal.transaction.nonce}</span>
-                      <small className="overview-pending-state">
-                        {nonce === BigInt(safe.nonce)
-                          ? "Next"
-                          : nonce > BigInt(safe.nonce)
-                            ? "Queued"
-                            : "Earlier nonce"}
-                      </small>
-                    </span>
-                    <span className="overview-pending-headline tx-row-title">{summary.title}</span>
-                    {amount && (
-                      <span className="overview-pending-amount">
-                        {amountLogo}
-                        <span>{amount}</span>
-                      </span>
+                <Fragment key={proposal.safeTxHash}>
+                  <a
+                    className="overview-pending-row"
+                    aria-describedby={approvalsDescriptionId}
+                    href={buildRoute(
+                      safeRoute(safe, "transactions", "pending", proposal.safeTxHash),
                     )}
-                    {context && (
-                      <span
-                        className="overview-pending-context"
-                        data-testid="overview-counterparty"
-                      >
-                        <span className="overview-counterparty-role">{contextLabel}</span>
-                        <span className="overview-counterparty-identity">
-                          {contact?.name ??
-                            `${context.address.slice(0, 6)}…${context.address.slice(-4)}`}
+                    onClick={(event) => {
+                      if (
+                        event.button ||
+                        event.metaKey ||
+                        event.ctrlKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      )
+                        return;
+                      event.preventDefault();
+                      onTransaction(proposal.safeTxHash);
+                    }}
+                  >
+                    <span className="tx-row">
+                      <span className="tx-row-nonce">
+                        <span>#{proposal.transaction.nonce}</span>
+                        <small className="overview-pending-state">
+                          {nonce === BigInt(safe.nonce)
+                            ? "Next"
+                            : nonce > BigInt(safe.nonce)
+                              ? "Queued"
+                              : "Earlier nonce"}
+                        </small>
+                      </span>
+                      <span className="overview-pending-headline tx-row-title">
+                        {summary.title}
+                      </span>
+                      {amount && (
+                        <span className="overview-pending-amount">
+                          {amountLogo}
+                          <span>{amount}</span>
                         </span>
-                        {contact && <small className="contact-provenance">Saved</small>}
-                        <span className="sr-only">{contextDescription}</span>
-                      </span>
-                    )}
-                    <small className="tx-row-meta">
-                      {row.approvalCandidates.length} approval{" "}
-                      {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
-                      {date.kind !== "unknown" && (
-                        <>
-                          {" · "}
-                          <time
-                            dateTime={date.iso}
-                            aria-label={`Source-reported submission: ${date.iso}`}
-                            title={`Source-reported submission: ${sourceDateDetails(date.iso, dateNow)} · ${date.iso}`}
-                          >
-                            {submissionAge(date.iso, dateNow, "compact")}
-                          </time>
-                        </>
                       )}
-                    </small>
-                    <Icon name="arrowRight" size={16} />
+                      {context && (
+                        <span
+                          className="overview-pending-context"
+                          data-testid="overview-counterparty"
+                        >
+                          <span className="overview-counterparty-role">{contextLabel}</span>
+                          <span className="overview-counterparty-identity">
+                            {contact?.name ??
+                              `${context.address.slice(0, 6)}…${context.address.slice(-4)}`}
+                          </span>
+                          {contact && <small className="contact-provenance">Saved</small>}
+                          <span className="sr-only">{contextDescription}</span>
+                        </span>
+                      )}
+                      {(showCandidates || date.kind !== "unknown") && (
+                        <small className="tx-row-meta">
+                          {showCandidates && (
+                            <>
+                              {row.approvalCandidates.length} approval{" "}
+                              {row.approvalCandidates.length === 1 ? "candidate" : "candidates"}
+                            </>
+                          )}
+                          {date.kind !== "unknown" && (
+                            <>
+                              {showCandidates && " · "}
+                              <time
+                                dateTime={date.iso}
+                                aria-label={`Source-reported submission: ${date.iso}`}
+                                title={`Source-reported submission: ${sourceDateDetails(date.iso, dateNow)} · ${date.iso}`}
+                              >
+                                {submissionAge(date.iso, dateNow, "compact")}
+                              </time>
+                            </>
+                          )}
+                        </small>
+                      )}
+                      <Icon name="arrowRight" size={16} />
+                    </span>
+                  </a>
+                  <span className="sr-only" id={approvalsDescriptionId}>
+                    {row.approvalCandidates.length} imported approval candidates; not verified until
+                    Review. {row.invalidApprovals} invalid and {row.unsupportedApprovals}{" "}
+                    unsupported source records omitted.
                   </span>
-                </a>
+                </Fragment>
               );
             })}
           </div>

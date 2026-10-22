@@ -134,11 +134,87 @@ describe("overview pending actions", () => {
       expect(markup).toContain(age);
       expect(markup).toContain(`dateTime="${date}"`);
       expect(markup).toContain("Source-reported submission:");
-      expect(markup).toContain("0 approval candidates");
+      expect(markup).toContain("0 imported approval candidates; not verified until Review.");
       expect(markup).toContain("Imported &lt;1m ago");
       expect(markup).toContain("Source snapshot");
       expect(markup).not.toContain("Pending when imported");
       expect(markup).not.toContain("Ready to execute");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+  it.each([
+    { candidates: 0, invalid: 0, unsupported: 0, visible: false },
+    { candidates: 1, invalid: 0, unsupported: 0, visible: true },
+    { candidates: 2, invalid: 0, unsupported: 0, visible: true },
+    { candidates: 0, invalid: 1, unsupported: 0, visible: true },
+    { candidates: 0, invalid: 0, unsupported: 1, visible: true },
+  ])("quiets only clean-zero source candidates: $candidates/$invalid/$unsupported", (mode) => {
+    const initial = page([7]);
+    const source = safeImportPageSchema.parse({
+      ...initial,
+      rows: initial.rows.map((row) => ({
+        ...row,
+        approvalCandidates: Array.from({ length: mode.candidates }, (_, index) => ({
+          owner: getAddress(numberToHex(index + 2, { size: 20 })),
+          signature: `0x${"01".repeat(64)}1b`,
+        })),
+        examinedApprovals: mode.candidates + mode.invalid + mode.unsupported,
+        invalidApprovals: mode.invalid,
+        unsupportedApprovals: mode.unsupported,
+      })),
+    });
+    const before = JSON.stringify(source);
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    try {
+      const markup = render([source]);
+      const visibleMeta = markup.match(/<small class="tx-row-meta">([\s\S]*?)<\/small>/)?.[1];
+      if (mode.visible) {
+        expect(visibleMeta).toBe(
+          `${mode.candidates} approval ${mode.candidates === 1 ? "candidate" : "candidates"}`,
+        );
+      } else expect(visibleMeta).toBeUndefined();
+      const descriptionId = markup.match(
+        /class="overview-pending-row"[^>]*aria-describedby="([^"]+)"/,
+      )?.[1];
+      expect(descriptionId).toBeDefined();
+      expect(markup).toContain(
+        `</a><span class="sr-only" id="${descriptionId}">${mode.candidates} imported approval candidates; not verified until Review. ${mode.invalid} invalid and ${mode.unsupported} unsupported source records omitted.</span>`,
+      );
+      const link = markup.match(/<a class="overview-pending-row"[\s\S]*?<\/a>/)?.[0];
+      expect(link).toBeDefined();
+      expect(link).not.toContain(`id="${descriptionId}"`);
+      expect(link).not.toContain("not verified until Review");
+      expect(link).not.toMatch(/<(?:button|input|select|textarea|summary)\b/);
+      expect(markup).not.toContain("Ready to execute");
+      expect(markup).not.toContain("current-owner approvals");
+      expect(JSON.stringify(source)).toBe(before);
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+  it("keeps clean-zero dates visible without a separator and descriptions unique", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-10-17T12:00:00Z"));
+    try {
+      const known = page([7], "ok", "2026-10-17T11:58:00Z");
+      const future = page([8], "ok", "2026-10-18T12:00:00Z");
+      const markup = render([known, future, page([9])]);
+      const metadata = [...markup.matchAll(/<small class="tx-row-meta">([\s\S]*?)<\/small>/g)].map(
+        (match) => match[1],
+      );
+      expect(metadata).toHaveLength(2);
+      for (const text of metadata) expect(text).toMatch(/^<time /);
+      expect(markup).toMatch(/datetime="2026-10-17T11:58:00Z"/i);
+      expect(markup).toMatch(/datetime="2026-10-18T12:00:00Z"/i);
+      expect(markup).toContain("Future source date");
+      expect(markup).toContain("2m ago");
+      const ids = [
+        ...markup.matchAll(/class="overview-pending-row"[^>]*aria-describedby="([^"]+)"/g),
+      ].map((match) => match[1]);
+      expect(ids).toHaveLength(3);
+      expect(new Set(ids).size).toBe(3);
+      for (const id of ids) expect(markup.match(new RegExp(`id="${id}"`, "g"))).toHaveLength(1);
     } finally {
       clock.mockRestore();
     }
@@ -204,7 +280,7 @@ describe("overview pending actions", () => {
       expect(markup).not.toContain(`title="To: ${target}`);
       expect(markup).toContain("0x2222…2222");
       expect(markup).not.toMatch(/class="overview-pending-row"[^>]*title=/);
-      expect(markup).toContain("0 approval candidates");
+      expect(markup).toContain("0 imported approval candidates; not verified until Review.");
       expect(markup).not.toContain("Ready to execute");
       expect(markup).not.toContain("overview-attention");
       expect(fetcher).not.toHaveBeenCalled();
