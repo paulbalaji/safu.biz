@@ -527,10 +527,18 @@ async function runTransferVectors() {
                   exact: true,
                 });
                 await reviewHeading.click();
+                await page.evaluate(() => window.getSelection()?.removeAllRanges());
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                    ),
+                );
                 assert.equal(
                   await reviewHeading.evaluate((element) => document.activeElement === element),
                   true,
                 );
+                assert.equal(await page.evaluate(() => window.getSelection()?.rangeCount ?? 0), 0);
                 assert.equal(
                   await page.evaluate(() => window.getSelection()?.toString() ?? ""),
                   "",
