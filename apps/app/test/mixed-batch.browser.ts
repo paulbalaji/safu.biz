@@ -551,6 +551,11 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
   const opened = await measure();
   assert.equal(opened.open, true, `${stage}: native Enter opens`);
   assert.equal(opened.focused, true);
+  if (raw) {
+    assert.equal(await page.getByTestId("batch-raw-target").inputValue(), target);
+    assert.equal(await page.getByTestId("batch-raw-value").inputValue(), "0");
+    assert.equal(await page.getByTestId("batch-raw-data").inputValue(), tokenData);
+  }
   await page.keyboard.press("Enter");
   await frames(page);
   const closed = await measure();
@@ -787,6 +792,66 @@ async function campaign(engine: string, width: number) {
     await page.keyboard.press("Enter");
     assert.equal(await tools.getAttribute("open"), null);
     assert.equal(await importer.getByTestId("safe-builder-import-error").isVisible(), true);
+    const rawSummaries = page.locator(".batch-row-summary.batch-raw-summary");
+    const rawSummaryPresentation = await rawSummaries.evaluateAll((elements) =>
+      elements.map((element) => {
+        const code = element.querySelector("code"),
+          value = element.querySelector(".batch-raw-value"),
+          box = element.getBoundingClientRect(),
+          codeBox = code?.getBoundingClientRect(),
+          valueBox = value?.getBoundingClientRect();
+        return {
+          compactTarget: code?.textContent,
+          visualTargetHiddenFromName: code?.getAttribute("aria-hidden"),
+          fullTarget: element.querySelector(".batch-raw-target-full")?.textContent,
+          value: value?.textContent,
+          valueQuiet: value?.classList.contains("sr-only"),
+          valueWidth: valueBox?.width,
+          valueHeight: valueBox?.height,
+          bytes: element.querySelector("small")?.innerText.trim(),
+          targetAtomic: code?.getClientRects().length === 1,
+          targetFits: codeBox !== undefined && codeBox.x >= box.x && codeBox.right <= box.right,
+          height: box.height,
+          radius: getComputedStyle(element).borderRadius,
+          secondaryFont: getComputedStyle(element.querySelector("small") ?? element).fontFamily,
+          sans: getComputedStyle(element).fontFamily,
+        };
+      }),
+    );
+    const rawActions = actions.filter((action) => action.data !== "0x");
+    assert.equal(rawSummaryPresentation.length, rawActions.length);
+    await rawActions.reduce<Promise<void>>(async (previous, action, index) => {
+      await previous;
+      const state = rawSummaryPresentation[index];
+      assert.ok(state);
+      assert.equal(state.compactTarget, `${action.to.slice(0, 6)}…${action.to.slice(-4)}`);
+      assert.equal(state.visualTargetHiddenFromName, "true");
+      assert.equal(state.fullTarget, `Target ${action.to}`);
+      assert.equal(state.value?.trim(), "0 native base units ·");
+      assert.equal(state.valueQuiet, true);
+      assert.equal(state.valueWidth, 1);
+      assert.equal(state.valueHeight, 1);
+      assert.equal(state.bytes, `${(action.data.length - 2) / 2} calldata bytes`);
+      assert.equal(state.targetAtomic && state.targetFits, true);
+      assert.ok(state.height >= 44);
+      assert.equal(state.radius, "4px");
+      assert.equal(state.secondaryFont, state.sans);
+      assert.equal(
+        await rawSummaries
+          .nth(index)
+          .and(
+            page.getByRole("button", {
+              name: new RegExp(`Target ${action.to}.*0 native base units`),
+            }),
+          )
+          .count(),
+        1,
+        "The real button name retains the full target and exact zero value",
+      );
+    }, Promise.resolve());
+    assert.deepEqual(await readRows(page), before, "Raw summary presentation does not edit rows");
+    assert.equal(await page.getByTestId("safe-builder-original").inputValue(), originalFile);
+    assert.equal(api().length, initial, "Raw summary inspection adds no reads");
     await noOverflow(page, `${name}-eight-actions`);
     await page.getByTestId("review-native-batch").click();
     await page.getByTestId("transaction-review").waitFor();
@@ -1199,6 +1264,7 @@ async function campaign(engine: string, width: number) {
       width,
       importPresentation,
       borderFeedbackStates,
+      rawSummaryPresentation,
       initialRequests: initial,
       fileRefusals: refused.length,
       importedActions: 8,

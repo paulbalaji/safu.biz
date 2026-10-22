@@ -95,6 +95,13 @@
   font-size: var(--text-sm);
   font-weight: 500;
 }
+.batch-raw-summary > span > code {
+  white-space: nowrap;
+}
+.batch-raw-summary > small,
+.batch-raw-summary .batch-raw-value {
+  font-family: var(--sans);
+}
 .batch-row-tools {
   display: flex;
   justify-content: flex-end;

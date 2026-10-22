@@ -166,6 +166,53 @@ describe("native batch form boundaries", () => {
     expect(html).toContain("Complete the amounts");
     expect(html).not.toContain("maxLength");
   });
+  it.each([
+    { target: recipient, value: "0", compact: true, quiet: true },
+    { target: recipient, value: "1", compact: true, quiet: false },
+    { target: recipient, value: (2n ** 256n - 1n).toString(), compact: true, quiet: false },
+    { target: "0x123", value: "00", compact: false, quiet: false },
+    { target: `0x${"z".repeat(40)}`, value: "-1", compact: false, quiet: false },
+    { target: "", value: "", compact: false, quiet: false },
+  ])(
+    "keeps exact raw fields accessible while quieting only clean zero: $target/$value",
+    ({ target, value, compact, quiet }) => {
+      const unexpected = () => {
+        throw new Error("Unexpected action");
+      };
+      vi.stubGlobal("fetch", unexpected);
+      const draft = initialBatchDraft();
+      draft.rows[0] = { id: 1, revision: 0, kind: "raw", target, value, data: "0xdeadbeef" };
+      const before = structuredClone(draft);
+      const html = renderToStaticMarkup(
+        <BatchComposer
+          draft={draft}
+          importInitiallyOpen={false}
+          safe={{ ...inspection, safe: batch.proposal.safe, owners: [batch.proposal.safe] }}
+          cache={{ results: {} }}
+          tokenRevision="0:0"
+          currency={currency}
+          disabled={false}
+          onChange={unexpected}
+          onReview={unexpected}
+          onSingleImport={unexpected}
+        />,
+      );
+      const summary = /<button[^>]*data-testid="edit-batch-action"[^>]*>([\s\S]*?)<\/button>/.exec(
+        html,
+      )?.[1];
+      expect(summary).toBeDefined();
+      expect(summary).toContain(target || "Enter target");
+      expect(summary).toContain(`${value} native base units`);
+      expect(summary).toContain("4 calldata bytes");
+      expect(summary).toContain("Edit action");
+      expect(summary?.includes('class="sr-only batch-raw-target-full"')).toBe(compact);
+      expect(summary?.includes('aria-hidden="true"')).toBe(compact);
+      if (compact) expect(summary).toContain(`${target.slice(0, 6)}…${target.slice(-4)}`);
+      expect(summary?.includes('class="batch-raw-value sr-only"')).toBe(quiet);
+      expect(summary).not.toMatch(/<(?:button|input|a)\b/);
+      expect(draft).toEqual(before);
+    },
+  );
   it("shows full ordered identities, requested totals and snapshot-qualified code evidence", () => {
     const html = renderToStaticMarkup(
       <>
