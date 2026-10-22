@@ -94,25 +94,34 @@ continuation, mutation-race and resource policies before consumer migration.
 
 ## Reproducible local evidence
 
-The checked-in fixture imports an existing isolated API Kit 4.2.0 installation,
-checks its unmodified ESM entry SHA-256
+The checked-in fixture resolves the workspace test dependency pinned to API Kit
+4.2.0 in `apps/service/package.json`, checks its unmodified ESM entry SHA-256
 `9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25`, and records
-its lockfile and transaction-type digests. It uses the SDK's browser transport
-branch with injected same-origin fetch, the actual Safu app/controller, real
-SQLite, local development owners and synthetic inspection. It opens no listener
-and makes no network requests. No SDK dependency or manifest was added to Safu.
+the workspace lockfile and transaction-type digests. It uses the SDK's browser
+transport branch with injected same-origin fetch, the actual Safu app/controller,
+real SQLite, local development owners and synthetic inspection. It opens no
+listener and makes no network requests. The dependency is test-only.
 
-After building core, with an isolated pinned installation at `API_KIT_ROOT` and
-a new absolute report path outside the repository, run this opt-in local
-qualification; the SDK fixture is not part of default CI execution:
+After `pnpm install --frozen-lockfile` and building core, supply fresh absolute
+report paths outside the repository. The existing CI checks job runs these two
+profiles separately:
 
 ```sh
 pnpm --filter @safu/core build
-SAFU_NATIVE_COORDINATION_API_KIT_DIR="$API_KIT_ROOT" \
-  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$REPORT_PATH" \
+SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$DEFAULT_REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE=1 \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$SAFE_SCOPE_REPORT_PATH" \
   pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 pnpm --filter @safu/service exec vitest run test/native-coordination-http.test.ts
 ```
+
+The configured-Safe profile requires exactly four HTTP requests: SDK proposal
+creation under Safe A, a native Safe A read, an SDK hash-only confirmation under
+configured Safe B refused with structured 404, then another native Safe A read. The original record, signatures,
+expiry and alarm must remain unchanged. Four direct SQLite postcondition reads
+are recorded separately from transport and controller counters. It retains the
+20-second cooperative deadline and does not activate native coordination.
 
 The current expanded SDK fixture passed 32 injected requests within the unchanged
 32-request, 20-second budget, with seven synthetic inspections and zero network

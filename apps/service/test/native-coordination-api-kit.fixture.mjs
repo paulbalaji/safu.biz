@@ -5,7 +5,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { performance } from "node:perf_hooks";
 import { validateOwnerSignatures } from "@safu/core";
@@ -29,26 +29,32 @@ import {
   coordinationSubmission,
 } from "./native-coordination-sqlite.ts";
 
-const sdkRoot = process.env.SAFU_NATIVE_COORDINATION_API_KIT_DIR;
 const reportPath = process.env.SAFU_NATIVE_COORDINATION_API_KIT_REPORT;
-assert.ok(sdkRoot && isAbsolute(sdkRoot), "Supply the isolated pinned SDK installation directory");
+const safeScopeProfile = process.env.SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE === "1";
+assert.ok(
+  process.env.SAFU_NATIVE_COORDINATION_API_KIT_SAFE_SCOPE === undefined || safeScopeProfile,
+  "Only the named configured-Safe scope profile is supported",
+);
 assert.ok(
   reportPath && isAbsolute(reportPath) && !resolve(reportPath).startsWith(`${process.cwd()}/`),
   "Supply a fresh absolute report outside the repository",
 );
-const sdkEntry = join(sdkRoot, "node_modules/@safe-global/api-kit/dist/esm/index.mjs");
-const manifest = JSON.parse(
-  await readFile(join(sdkRoot, "node_modules/@safe-global/api-kit/package.json"), "utf8"),
-);
+const sdkEntry = await realpath(fileURLToPath(import.meta.resolve("@safe-global/api-kit")));
+const sdkPackageRoot = resolve(dirname(sdkEntry), "../..");
+assert.equal(sdkEntry, join(sdkPackageRoot, "dist/esm/index.mjs"));
+const manifest = JSON.parse(await readFile(join(sdkPackageRoot, "package.json"), "utf8"));
+assert.equal(manifest.name, "@safe-global/api-kit");
 assert.equal(manifest.version, "4.2.0");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
-const sdkRequire = createRequire(pathToFileURL(await realpath(sdkEntry)));
+const sdkRequire = createRequire(pathToFileURL(sdkEntry));
 const typesRoot = resolve(dirname(sdkRequire.resolve("@safe-global/types-kit")), "../..");
 const pins = {
   sdkTransactionTypes: digest(await readFile(join(typesRoot, "dist/src/types.d.ts"))),
   version: manifest.version,
   sdkEntry: digest(await readFile(sdkEntry)),
-  scratchLock: digest(await readFile(join(sdkRoot, "pnpm-lock.yaml"))),
+  workspaceLock: digest(
+    await readFile(fileURLToPath(new URL("../../../pnpm-lock.yaml", import.meta.url))),
+  ),
 };
 assert.equal(
   pins.sdkEntry,
@@ -61,6 +67,7 @@ const directory = await mkdtemp(join(tmpdir(), "safu-native-sdk-"));
 let database = new CoordinationSqlite(join(directory, "native.sqlite"));
 const key = Buffer.alloc(32, 7).toString("base64url");
 const scope = { chainId: 31337, safe: coordinationSafe };
+const otherScope = { chainId: 31337, safe: "0x3333333333333333333333333333333333333333" };
 let alarm = null,
   inspectionCount = 0,
   bindingCount = 0;
@@ -74,7 +81,9 @@ const bindings = {
   SAFU_NATIVE_COORDINATION_ENABLED: "1",
   SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
   NATIVE_COORDINATION_API_KEY: key,
-  SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify([scope]),
+  SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify(
+    safeScopeProfile ? [scope, otherScope] : [scope],
+  ),
   NATIVE_COORDINATION: { getByName },
 };
 const createController = () =>
@@ -105,12 +114,21 @@ const started = performance.now();
 const signal = AbortSignal.timeout(20_000);
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 let missingCredentialRead = false;
+let scopeRequestPlan = [];
 async function transport(input, init) {
   signal.throwIfAborted();
   assert.ok(captures.length < 32, "Fixture request budget exceeded");
+  if (safeScopeProfile) assert.ok(captures.length < 4, "Configured-Safe profile has four requests");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
+  if (safeScopeProfile) {
+    const expectedRequest = scopeRequestPlan[captures.length];
+    assert.ok(expectedRequest, "No request outside the configured-Safe sequence");
+    assert.equal(request.method, expectedRequest.method);
+    assert.equal(url.pathname, expectedRequest.path);
+    assert.equal(url.search, "");
+  }
   if (missingCredentialRead) {
     assert.equal(request.headers.get("authorization"), null);
     assert.equal(request.method, "GET");
@@ -164,10 +182,196 @@ const nativeCall = (url, init = {}) =>
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
   });
 
-try {
-  // API Kit's own documented browser transport branch; no socket/server/fetch fallback.
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { fetch: transport } });
-  const sdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: ownerBase, apiKey: key });
+async function runConfiguredSafeScope(sdk) {
+  const proposal = coordinationProposal();
+  const first = await coordinationSubmission(proposal, 0);
+  const second = await coordinationSubmission(proposal, 1);
+  const otherOwnerBase = `${origin}/api/native/compat/v1/chains/${otherScope.chainId}/safes/${otherScope.safe}/api`;
+  const otherSdk = new SafeApiKit({
+    chainId: 31337n,
+    txServiceUrl: otherOwnerBase,
+    apiKey: key,
+  });
+  const detailPath = `${new URL(nativeBase).pathname}/${proposal.safeTxHash}`;
+  const wrongConfirmationPath = `${new URL(otherOwnerBase).pathname}/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`;
+  scopeRequestPlan = [
+    {
+      method: "POST",
+      path: `${new URL(ownerBase).pathname}/v2/safes/${scope.safe}/multisig-transactions/`,
+    },
+    { method: "GET", path: detailPath },
+    { method: "POST", path: wrongConfirmationPath },
+    { method: "GET", path: detailPath },
+  ];
+  await sdk.proposeTransaction({
+    safeAddress: proposal.safe,
+    safeTransactionData: { ...proposal.transaction, nonce: Number(proposal.transaction.nonce) },
+    safeTxHash: proposal.safeTxHash,
+    senderAddress: first.confirmation.owner,
+    senderSignature: first.confirmation.signature,
+  });
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].status, 201);
+  assert.deepEqual(
+    captures[0].fields,
+    [...Object.keys(proposal.transaction), "contractTransactionHash", "sender", "signature"].sort(),
+  );
+  const beforeResponse = await nativeCall(`${nativeBase}/${proposal.safeTxHash}`);
+  assert.equal(beforeResponse.status, 200);
+  const beforeText = await beforeResponse.text();
+  assert.ok(Buffer.byteLength(beforeText) <= NATIVE_COORDINATION_LIMITS.recordBytes);
+  const before = nativeCoordinationRecordSchema.parse(JSON.parse(beforeText));
+  assert.deepEqual(before.proposal, proposal);
+  assert.deepEqual(
+    before.confirmations.map(({ owner, signature }) => ({ owner, signature })),
+    [first.confirmation],
+  );
+  assert.equal(inspectionCount, 1);
+  const rateBefore = database.connection
+    .prepare("SELECT count FROM native_http_rate WHERE id=1")
+    .get();
+  assert.equal(rateBefore?.count, 2);
+  const beforeRefusal = {
+    captures: captures.length,
+    inspections: inspectionCount,
+    bindings: bindingCount,
+    statements: database.statements,
+    returnedRows: database.returnedRows,
+    commits: database.commits,
+    rollbacks: database.rollbacks,
+    alarm,
+  };
+  time.now += 1000;
+  await assert.rejects(
+    () => otherSdk.confirmTransaction(proposal.safeTxHash, second.confirmation.signature),
+    (error) => {
+      assert.equal(error.name, "HttpError");
+      assert.equal(error.statusCode, 404);
+      assert.deepEqual(error.data, {
+        code: "native_proposal_missing",
+        detail: "Native owner API request failed.",
+      });
+      assert.equal(error.message, error.data.detail);
+      return true;
+    },
+  );
+  assert.equal(captures.length, beforeRefusal.captures + 1, "No retry or hosted fallback after404");
+  assert.equal(
+    inspectionCount,
+    beforeRefusal.inspections,
+    "Missing scoped record is refused before inspection",
+  );
+  assert.equal(bindingCount, beforeRefusal.bindings + 1);
+  assert.equal(
+    alarm,
+    beforeRefusal.alarm,
+    "Wrong-Safe confirmation cannot renew the retained expiry alarm",
+  );
+  const afterRefusal = {
+    inspections: inspectionCount,
+    bindings: bindingCount,
+    statements: database.statements,
+    returnedRows: database.returnedRows,
+    commits: database.commits,
+    rollbacks: database.rollbacks,
+    alarm,
+  };
+  const refused = captures[2];
+  assert.ok(refused);
+  assert.deepEqual(refused, {
+    method: "POST",
+    path: wrongConfirmationPath,
+    queryKeys: [],
+    query: {},
+    bytes: Buffer.byteLength(JSON.stringify({ signature: second.confirmation.signature })),
+    bodySha256: digest(JSON.stringify({ signature: second.confirmation.signature })),
+    fields: ["signature"],
+    authorizationPresent: true,
+    status: 404,
+  });
+  const rateAfterRefusal = database.connection
+    .prepare("SELECT count FROM native_http_rate WHERE id=1")
+    .get();
+  assert.equal(
+    rateAfterRefusal?.count,
+    3,
+    "Authorized missing-record request retains its normal attempt charge",
+  );
+  const afterResponse = await nativeCall(`${nativeBase}/${proposal.safeTxHash}`);
+  assert.equal(afterResponse.status, 200);
+  const afterText = await afterResponse.text();
+  assert.equal(
+    afterText,
+    beforeText,
+    "Original canonical record, owner bytes, observation and expiry stay exact",
+  );
+  assert.deepEqual(nativeCoordinationRecordSchema.parse(JSON.parse(afterText)), before);
+  const retainedRows = database.connection
+    .prepare("SELECT hash,record FROM native_coordination_proposals LIMIT 2")
+    .all();
+  assert.equal(retainedRows.length, 1, "Wrong configured Safe cannot gain a duplicate record");
+  assert.equal(retainedRows[0]?.hash, proposal.safeTxHash);
+  const retainedRow = retainedRows[0];
+  assert.ok(retainedRow && typeof retainedRow.record === "string");
+  assert.deepEqual(nativeCoordinationRecordSchema.parse(JSON.parse(retainedRow.record)), before);
+  const finalRate = database.connection
+    .prepare("SELECT count FROM native_http_rate WHERE id=1")
+    .get();
+  assert.equal(finalRate?.count, 4);
+  assert.equal(captures.length, 4);
+  assert.equal(inspectionCount, 1);
+  assert.equal(alarm, beforeRefusal.alarm);
+  assert.equal(captures.filter((entry) => entry.authorizationPresent).length, 4);
+  signal.throwIfAborted();
+  await writeFile(
+    reportPath,
+    `${JSON.stringify(
+      {
+        profile: "configured-safe-scope",
+        scope:
+          "Local unmodified API Kit4.2 serialization through actual app/controller/SQLite. Both Safe scopes are configured; the hash exists only under the original Safe. Injected transport only, not Worker, network, public profile, quorum or execution proof.",
+        pins,
+        scopes: [scope, otherScope],
+        canonicalProposal: proposal,
+        originalRecord: before,
+        originalRecordSha256: digest(beforeText),
+        wallMs: performance.now() - started,
+        requests: captures,
+        beforeRefusal,
+        afterRefusal,
+        assertions: {
+          actualProductionTranslator: true,
+          sdkHashOnlyConfirmationBoundToConfiguredSafe: true,
+          sdkStructured404: true,
+          exactSignatureOnlyBody: true,
+          noInspectionForWrongSafe: true,
+          noAutomaticRetryOrFallback: true,
+          originalRecordSignaturesObservationAndExpiryUnchanged: true,
+          noDuplicateRecordUnderOtherSafe: true,
+          normalAttemptCharges: 4,
+          inspections: 1,
+          verificationSqlReads: 4,
+          sqlCounterScope:
+            "Controller sql.exec counters; four bounded direct SQLite postcondition reads are separate.",
+          externalRequests: 0,
+          authorizationHeaders: 4,
+          credentialValuesRecorded: false,
+          requestLimit: 4,
+          unchangedDefaultRequestLimit: 32,
+          deadlineMs: 20000,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    { flag: "wx", mode: 0o600 },
+  );
+  console.log(
+    "API Kit4.2 configured-Safe scope profile passed:4 injected requests, zero network calls",
+  );
+}
+
+async function runDefaultSdk(sdk) {
   const expected = [];
   await [0, 1].reduce(async (previous, operation) => {
     await previous;
@@ -493,6 +697,14 @@ try {
   console.log(
     `API Kit4.2 native coordination fixture passed: ${captures.length} injected requests, zero network calls`,
   );
+}
+
+try {
+  // API Kit's own documented browser transport branch; no socket/server/fetch fallback.
+  Object.defineProperty(globalThis, "window", { configurable: true, value: { fetch: transport } });
+  const sdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: ownerBase, apiKey: key });
+  if (safeScopeProfile) await runConfiguredSafeScope(sdk);
+  else await runDefaultSdk(sdk);
 } finally {
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
