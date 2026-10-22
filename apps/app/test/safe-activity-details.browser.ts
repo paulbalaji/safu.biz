@@ -1458,9 +1458,23 @@ async function runEnrichmentViewport(width: number) {
   );
   assert.equal(await ownerSummary.getAttribute("title"), ownerDescription);
   const ownerSummaryLink = ownerRow.getByTestId("toggle-activity-summary");
-  const descriptionId = await ownerSummaryLink.getAttribute("aria-describedby");
-  assert.ok(descriptionId);
-  assert.equal(await tab.locator(`[id="${descriptionId}"]`).textContent(), ownerDescription);
+  const describedBy = await ownerSummaryLink.getAttribute("aria-describedby");
+  assert.ok(describedBy);
+  const descriptionIds = describedBy.trim().split(/\s+/);
+  assert.equal(descriptionIds.length, 2, "Summary and imported-approval qualifiers are described");
+  assert.equal(new Set(descriptionIds).size, descriptionIds.length);
+  const descriptions = await tab.evaluate(
+    (ids) => ids.map((id) => document.getElementById(id)?.textContent ?? null),
+    descriptionIds,
+  );
+  assert.ok(
+    descriptions.every((text) => text !== null),
+    "Every description target exists",
+  );
+  assert.equal(
+    descriptions.join(" "),
+    `${ownerDescription} 0 imported approval candidates; not verified until Review. 0 invalid and 0 unsupported source records omitted.`,
+  );
   assert.equal(
     await ownerSummaryLink.locator("button, input, select, textarea, summary, a").count(),
     0,
