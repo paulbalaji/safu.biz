@@ -94,6 +94,9 @@ jobs:
       - name: Qualify API Kit current-owner confirmation refusal
         timeout-minutes: 1
         run: SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-current-owner.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+      - name: Qualify API Kit refusal after an executed owner removal
+        timeout-minutes: 3
+        run: SAFU_NATIVE_OWNED_CHAIN_REPORT="$RUNNER_TEMP/safu-native-owned-chain.json" node apps/service/test/native-coordination-owned-chain.fixture.mjs
       - name: Qualify external upload deadlines through the explicit local Wrangler profile
         timeout-minutes: 3
         run: pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts --external-body-qualification
@@ -251,6 +254,9 @@ jobs:
         run: SAFU_DRAFT_SCREENSHOTS="$RUNNER_TEMP/safu-draft-simulation" pnpm app:draft-simulation
       - name: Run app:account-workspace
         run: SAFU_ACCOUNT_SCREENSHOTS="$RUNNER_TEMP/safu-account-workspace" pnpm app:account-workspace
+      - name: Run Assets Receive lifecycle checks
+        timeout-minutes: 3
+        run: SAFU_RECEIVE_REPORT="$RUNNER_TEMP/safu-receive-assets" pnpm exec tsx apps/app/test/receive-assets.browser.ts
       - name: Run app:contacts
         run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
       - name: Run app:inbox

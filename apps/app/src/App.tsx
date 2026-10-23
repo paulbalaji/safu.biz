@@ -705,6 +705,7 @@ export function App() {
   const [error, setError] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [copyNotice, setCopyNotice] = useState<string>();
+  const copyRevision = useRef(0);
   useEffect(() => {
     if (!copyNotice) return;
     const timer = setTimeout(() => setCopyNotice(undefined), 3000);
@@ -876,6 +877,7 @@ export function App() {
       setContractError(undefined);
       setActivityReviewFeedback(undefined);
       setFeedback(undefined);
+      setCopyNotice(undefined);
       return revision.current;
     },
     [stopActivity],
@@ -2368,16 +2370,26 @@ export function App() {
     goHome();
   }
   async function copyValue(value: string, kind: "address" | "link" = "address") {
+    const attempt = ++copyRevision.current;
+    const token = revision.current;
+    const scope = scopeRevision.current;
+    const route = location.href;
+    const current = () =>
+      attempt === copyRevision.current &&
+      token === revision.current &&
+      scope === scopeRevision.current &&
+      route === location.href;
     try {
       await navigator.clipboard.writeText(value);
-      setCopyNotice(kind === "address" ? "Address copied." : "Link copied.");
+      if (current()) setCopyNotice(kind === "address" ? "Address copied." : "Link copied.");
       return true;
     } catch {
-      setError(
-        kind === "address"
-          ? "Could not copy the address. Select and copy it below."
-          : "Could not copy the link. Copy it from your address bar.",
-      );
+      if (current())
+        setError(
+          kind === "address"
+            ? "Could not copy the address. Select and copy it below."
+            : "Could not copy the link. Copy it from your address bar.",
+        );
       return false;
     }
   }
@@ -3554,6 +3566,8 @@ export function App() {
     hasUndownloadedApprovals,
     () => {
       routeStarted.current = true;
+      copyRevision.current++;
+      setCopyNotice(undefined);
     },
   );
   useEffect(() => {
@@ -4800,7 +4814,10 @@ export function App() {
           safe={accountSafe.safe}
           chainId={accountSafe.chainId}
           networkName={selectedChain.name}
-          onCopy={() => copyValue(accountSafe.safe)}
+          onCopy={async () => {
+            await navigator.clipboard.writeText(accountSafe.safe);
+            return true;
+          }}
           onClose={() => setReceiveOpen(false)}
         />
       )}
@@ -5652,6 +5669,19 @@ export function App() {
                     ? "Transaction"
                     : accountSections.find((section) => section.id === accountSection)?.label}
                 </h1>
+                {accountSection === "assets" && accountSafe && (
+                  <button
+                    className="button button-light"
+                    data-testid="receive-transaction"
+                    type="button"
+                    onClick={(event) => {
+                      event.currentTarget.focus();
+                      setReceiveOpen(true);
+                    }}
+                  >
+                    <Icon name="arrowDown" size={16} /> Receive
+                  </button>
+                )}
                 {accountSection === "transactions" && transactionHash && accountSafe && (
                   <button
                     className="text-button"

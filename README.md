@@ -303,7 +303,7 @@ Turbo uses local caching explicitly. Contract dependencies come from committed
 Soldeer pins; normal installation refuses changes to accepted manifests/locks.
 New dependencies observe the configured package release-age threshold.
 
-TypeScript **7.0.2**, Oxlint **1.88.0**, and Oxfmt **0.73.0** are pinned to the
+TypeScript **7.0.2**, Oxlint **1.89.0**, and Oxfmt **0.74.0** are pinned to the
 current stable releases checked at bootstrap. The Astro checker alone uses
 TypeScript **6.0.3** until its compiler-API integration supports TS7. Formatting,
 including Astro templates, runs through Oxfmt.

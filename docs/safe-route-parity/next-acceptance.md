@@ -1,0 +1,113 @@
+# Next normal-flow acceptance — 23 October 2026
+
+This records a scoped hosted reference capture and its remaining comparison gates. The current Safu
+comparison baseline is released commit `63aeaf323259644a7548f6594705d1f144bbccee`.
+The next integration may change independently; its future screenshots must bind
+its actual source and build.
+
+The frozen atlas contains 501 images. Its pinned Safe web-v1.103.0 Storybook
+references use upstream commit `f201c8b220990eaa9a390a27baeb6006f37df1a8`
+and original synthetic fixtures. They remain distinct from genuine hosted Safe
+observations, whose upstream commit is unknown. The original local upstream
+checkout/build is unavailable; archived images remain historical evidence.
+No upstream restoration, code copy or dependency installation is required here.
+
+## Selected states
+
+| State                 | Reference gap before this capture                                                                      | Current Safu consumer                                | Next acceptance                                                                                                                                                                                                                                                              |
+| --------------------- | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Contacts empty list   | Genuine hosted desktop empty list exists; no current narrow pair.                                      | `Contacts.tsx`, `Contacts.css`                       | Capture the real scoped empty list at 1280 and 390 px. Keep unavailable/loading distinct from empty. Compare action prominence and initial viewport with the released Safu consumer.                                                                                         |
+| Contacts create entry | Settled original Storybook desktop dialog exists; genuine hosted and narrow dialog are unobserved.     | `Contacts.tsx`; native local form and validation     | Open only the freshly observed enabled New entry control. Capture blank Name/Address fields, disabled Save, Cancel/close and focus return. Do not save a contact or connect a wallet.                                                                                        |
+| Contacts import entry | Settled original Storybook desktop CSV dialog exists; genuine hosted and narrow dialog are unobserved. | Contacts plus `BrowserDataTransfer.tsx` JSON preview | Open only the freshly observed Import control. Capture the empty native file entry and stated format limits; cancel without selecting/uploading a file. Safe CSV and Safu JSON remain different formats.                                                                     |
+| Receive address       | Pinned synthetic QR/network-warning reference exists; genuine hosted dialog is unobserved.             | `ReceiveDialog.tsx`, `ReceiveDialog.css`             | Enter only a unique visible, enabled Receive control earned from the actual account UI. Capture exact network/address, warning, QR and close at both widths. If no such control exists, leave this state open; do not click an unrelated icon or count a gate as the dialog. |
+
+One fresh disconnected Chromium context is sufficient for the hosted pass. The
+request policy remains narrowly GET-only, with bounded public origins and the
+existing exact network-logo exception. RPC POSTs, authentication, wallet actions,
+contact saves, file selection/uploads, clipboard writes and transaction actions
+are outside this capture. Necessary-only cookie settings may be saved only if
+the existing overlay blocks the selected UI and its original defaults are exact.
+
+Retain actual errors, broken logos, overlays, redirects and unavailable controls.
+A title, skeleton or settled gate does not qualify requested content. Screenshots
+must wait for the actual target panel to stop fading, preserve full identities,
+and report observed controls rather than infer provider or owner authority.
+
+## Comparison and implementation gate
+
+Use the released Safu source/build for each counterpart; do not relabel an
+older atlas screenshot as current. Existing `contacts.browser.ts`,
+`account-routes.browser.ts`, `ReceiveDialog.test.tsx` and the theme fixture cover
+real local counterparts and keyboard/refusal behavior. Preserve their full
+original scenarios and request limits when fresh qualification is allocated.
+
+The fresh baseline confirms that the always-visible Contacts add form takes
+priority over the saved-list area, compared with Safe's single New entry action.
+The narrow empty-state views show the form before search and the empty list.
+Populated Contacts and mounted edit/recovery behavior still need their own
+acceptance if that presentation changes. Also check Receive width, full identity, network qualification and
+close/focus behavior; different QR encodings are an explicit product difference.
+
+Anonymous hosted Send is currently wallet-gated in existing observations. Keep
+its original pinned synthetic form reference separate; do not count the disabled
+button as a new send-form reference. The frozen 26 page / 13 workflow missing
+reference counts remain unchanged until individual cards are reviewed against
+actual evidence. No full workflow, valuation, holdings inventory or authority
+claim follows from these states.
+
+## Newly observed hosted states
+
+On 23 October 2026, one fresh disconnected Chromium capture rendered all four
+selected states at 1280 and 390 px: eight images. The upstream commit and
+displayed version were not established by these views. The pinned historical
+Storybook source remains separately attributed.
+
+The desktop images show a genuine empty Contacts list, blank Create entry with
+Name/Address and disabled Save, blank CSV import with disabled Import, and a
+Receive dialog with network warning, public address and QR. No contact was saved,
+file selected, clipboard written, wallet connected or transaction action taken.
+The necessary-only cookie defaults were preserved; prohibited network requests
+were blocked. The bounded run made 171 request attempts and observed 10,019,272
+response bytes; all eight images totalled 553,945 bytes. Source/tool snapshots
+matched and the owned process group exited naturally.
+
+The narrow dialog images retain right-edge clipping and a blockchain-connection
+error toast covering part of the content. They are partial visual references,
+not mobile-fit acceptance or a design to reproduce. Page-level overflow alone
+did not detect this clipping. Its exact responsive or capture-timing cause was
+not established. An immediate Create-entry Cancel focus observation was false;
+it was not a settled keyboard-focus test and establishes no focus regression.
+
+## Released Safu counterpart and next action
+
+The original whole AccountWorkspace campaign passed against immutable released
+Safu `63aeaf3`: eight contexts, Chromium and WebKit at 1440, 1024, 390 and 320 px,
+with 56 images. It made eight API reads per context under the existing twelve-read
+cap, with zero wallet or external requests. Source/build/tool snapshots matched
+and both browsers exited naturally. All sixteen Contacts and Receive images were
+personally reviewed; the other forty images were hash-verified, not individually
+visually reviewed. This is the released baseline, not acceptance of the next
+candidate's Assets Receive entry or clipboard changes. Only 390 px is an exact
+width pair with the hosted reference; both new sets use dark appearance.
+
+The next small action is to make Contacts browsing primary: expose one Add
+contact entry and keep the existing form mounted behind a native disclosure or
+dialog. Edit must open and focus that same form; closing it must preserve drafts,
+while validation and storage warnings remain visible. Preserve chain scope,
+limits, full identities, CRUD/search/recovery and forty-four-pixel targets. Use
+the existing full Contacts browser campaign for the changed lifecycle. No Safe
+implementation or styling is required.
+
+A separate small cleanup is supported by all eight Contacts views: the routine
+amber import-finished notice still appears on this local-data page. The existing
+exact-message, idle, empty-queue quiet predicate in `App.tsx` excludes Contacts.
+Extending that predicate specifically to Contacts would retain the accessible
+status without hiding active Cancel/Continue, partial results, refusals or
+recovery warnings. Do not hide arbitrary status messages.
+
+The baseline Receive dialog has no new blocking fit finding: full address,
+network, QR, Copy and close fit at every tested width; the original fixture also
+checks Escape/backdrop focus restoration and zero additional dialog reads.
+Different QR encodings remain explicit. No clipboard write, independent QR decode,
+light-theme comparison, complete workflow or authority gate is established here.
+The frozen atlas and gap counts remain unchanged.

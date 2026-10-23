@@ -19,6 +19,16 @@ rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
 
+- [ ] Deliver Assets Receive and clipboard lifecycle parity. The candidate has
+      twelve passing local Chromium/WebKit contexts for loading/empty/failed
+      balances, close/Safe/network/History races and zero added Receive API/wallet
+      work. The owned-chain API Kit consumer also passed genuine owner removal,
+      exact-signature refusal at a current nonce and retained-state survival through
+      Worker restart. Both consumers are wired into CI. Merge/deployment and
+      broader route/native activation gates remain separate; see
+      [owned-chain qualification](native-owned-chain-qualification.md) and
+      [next route acceptance](safe-route-parity/next-acceptance.md).
+
 - [x] Deliver more distinct account glyphs at sidebar sizes. Six seeded footprints
       with visible gutters preserve the existing translucent Safu palette and add
       no requests. Five unit tests and isolated Chromium/WebKit DPR 1/2 rendering
@@ -32,16 +42,18 @@ cost gates remain ahead of broader feature expansion.
 
 Existing pending items keep their scope.
 
-- [ ] Finish transaction-journey acceptance: duplicate Pending refresh refusal,
-      guarded owner-policy recovery, retained-approval backup and current account
-      metadata after checked execution. Preserve current-owner checks, exact
-      signed fields, normal leave protection and source/receipt distinctions.
-      Local owned-chain execution-to-History and external unfinished-body HTTP
-      consumers have passed; final integrated browser, exact-head CI and release
-      verification remain required. The live RTU observation refreshed Pending
-      and History after a real cadence, but its later incoming job was cancelled
-      by capture navigation. Preserve that failed whole-window result; hosted
-      connectivity errors also leave complete paired-atlas acceptance open.
+- [x] Deliver the bounded transaction-journey acceptance slice. PR #197 passed
+      all sixteen source and sixteen distinct merged-main checks and deployed
+      source `63aeaf3` as App Worker `c9e40269-c1f3-4e87-a28f-0e337c105541`.
+      Duplicate Pending refusal, guarded policy recovery, retained-approval backup
+      and current account metadata after checked execution preserve fresh-owner,
+      exact-field and leave-protection boundaries. Seven presentation campaigns
+      produced 150 captures with selected independent visual review. Exact assets,
+      protected settings, disabled routes and original retained bytes/expiry passed
+      readback. A final strict live RTU window passed the real one-minute cadence,
+      complete incoming work and final route captures. The earlier navigation-
+      cancelled window and unexplained CI timeout remain preserved. Complete
+      account history, hosted atlas, device and native activation gates stay open.
 
 - [x] Deliver bounded activity-decoding recovery and the paired-reference
       transaction presentation. PR #154/#155 passed all sixteen PR/exact-main

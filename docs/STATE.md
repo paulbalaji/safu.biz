@@ -10,10 +10,29 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #196](https://github.com/paulbalaji/safu.biz/pull/196), `b9d12b76e1a39217e5ec69427f0c480089922bce`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #196](https://github.com/paulbalaji/safu.biz/pull/196), source `b9d12b76e1a39217e5ec69427f0c480089922bce`, Worker `cb722d79-4a13-40ac-97bb-a9443f226feb` at 100% traffic. |
+| Main      | [PR #197](https://github.com/paulbalaji/safu.biz/pull/197), `63aeaf323259644a7548f6594705d1f144bbccee`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #197](https://github.com/paulbalaji/safu.biz/pull/197), source `63aeaf323259644a7548f6594705d1f144bbccee`, Worker `c9e40269-c1f3-4e87-a28f-0e337c105541` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+The next candidate adds Receive directly to Assets, independently of balance
+loading or availability, and keeps clipboard feedback within the dialog or current
+account/route and latest copy attempt. Twelve local Chromium/WebKit contexts cover
+loading, zero and failed balances at desktop/mobile widths, including delayed
+clipboard success/refusal after closing, Safe/network changes and native History
+navigation and returning to the original tab. Every route commit invalidates old
+copy feedback. Opening and copying add no API or wallet requests. The unchanged QR
+encoder is checked for displayed scope and changed matrix, not independently
+decoded by this fixture.
+
+The new owned-chain consumer passed a genuine Safe 1.5 owner removal through
+unmodified API Kit HTTP and actual Worker/SQLite storage: the former owner's
+exact retained signature is refused at a current proposal nonce, without changing
+retained evidence through refusal and restart. See [qualification and limits](native-owned-chain-qualification.md).
+This candidate is locally qualified; CI, merge and deployment remain separate.
+Hosted Contacts/Receive references now include eight new captures, with narrow
+modal clipping recorded as partial reference evidence. Remaining route acceptance
+is tracked in [the next parity slice](safe-route-parity/next-acceptance.md).
 
 PR #196 updated compatible public dependencies without changing the accepted
 application behavior. All sixteen PR and sixteen distinct main checks passed.
@@ -21,7 +40,7 @@ The immutable release passed all 140 exact-byte asset reads and before-and-after
 protected, retained and disabled-route checks. Original retained bytes and expiry
 were preserved; marketing assets were unchanged.
 
-The current transaction-journey candidate refuses duplicate Pending refresh
+PR #197 refuses duplicate Pending refresh
 windows while retaining ordinary source evidence. Changed Settings owner policy
 has a guarded return action and a downloadable, explicitly unverified backup of
 retained approvals. Nonce blockers take precedence over fee-wallet advice; the
@@ -36,8 +55,23 @@ handoff. The source observation remains distinct from the checked receipt.
 The local external ingress consumers qualify unfinished HTTP body deadlines and
 settlement; see [their limits](native-external-ingress-qualification.md).
 Production native coordination, compatibility and diagnostics remain disabled.
-Local fixtures, CI, deployment, device acceptance and public-chain execution are
-separate gates; this candidate description does not claim a deployed release.
+The final source and merged-main commits passed sixteen distinct checks each.
+Seven local presentation campaigns produced 150 captures; independent review
+covered selected images and all artifact hashes. A strict postdeployment RTU
+observation passed through a real one-minute cadence: the observed Pending and
+History windows were admitted, incoming work finished and ephemeral handles were
+cleaned up before the final desktop/mobile captures. This does not establish
+complete account history or all-route parity.
+
+The same release checkout was built at the merged commit. App assets matched the
+qualified build; Core, compiled backend and marketing output were unchanged.
+All 140 exact-byte asset reads and before-and-after protected, retained and
+disabled-route checks passed. Original retained bytes and expiry also survived
+the live observation. Earlier CI and local failures remain recorded: the first
+History consumer reached its three-minute CI limit without a causal diagnosis;
+the bounded instrumented consumer then passed in fresh PR and main runs. Physical
+wallet, public-chain, complete hosted-atlas and production-native acceptance remain
+separate gates.
 
 PR #195 hides an unavailable zero Queue count while retaining observed empty and
 cached positive counts. Recovery pages show one actionable storage warning with
