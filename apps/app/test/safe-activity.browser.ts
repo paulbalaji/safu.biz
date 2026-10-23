@@ -4998,8 +4998,9 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       await openSaved(page);
       await openActivityCategory(page, "pending");
       await page.getByTestId("continue-safe-activity-pending").click();
-      await page.getByTestId("safe-activity-warning").waitFor();
+      await page.getByTestId("activity-recovery").waitFor();
       await waitForQuiet(page);
+      assert.equal(await page.getByTestId("safe-activity-warning").count(), 0);
       assert.equal(sourceReads(scenario).length, 1);
       await page.evaluate(() => Reflect.set(window, "activityQuota", false));
       await page.getByTestId("account-home").click();
@@ -5026,6 +5027,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       );
       if (location === "home") await page.getByTestId("account-home").click();
       const recovery = page.getByTestId("activity-recovery");
+      const recoveryText = `This page is kept only in this tab. Storage could not be updated; download it before continuing. The retained source observations belong to Safe ${safe} on Local fixture. New transaction imports are paused until you request its download or clear that Safe's snapshot or remove that Safe.`;
       assert.match(await recovery.innerText(), new RegExp(safe));
       assert.match(await recovery.innerText(), /Local fixture/);
       assert.doesNotMatch(await recovery.innerText(), new RegExp(otherSafe));
@@ -5037,6 +5039,13 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         assert.ok(scrollWidth <= width, "The full recovery Safe identity wraps on mobile");
         await importFeedbackPresentation(recovery, false);
         if (location === "other-safe") await queueCountPresentation(page);
+        assert.equal(await recovery.count(), 1);
+        assert.equal(await recovery.getAttribute("role"), "status");
+        assert.equal(await recovery.locator(":scope > p").innerText(), recoveryText);
+        assert.equal(await page.getByTestId("safe-activity-warning").count(), 0);
+        if (location === "other-safe")
+          assert.equal(await page.getByTestId("safe-activity").count(), 1);
+        assert.equal(await recovery.getByTestId("download-activity-recovery").isEnabled(), true);
         measurements.push({ recoveryLocation: location, width, scrollWidth });
         await page.screenshot({
           path: resolve(output, `recovery-${location}-${width}.png`),
@@ -5055,6 +5064,8 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       });
       await page.getByTestId("download-activity-recovery").click();
       assert.equal(await recovery.isVisible(), true);
+      assert.equal(await recovery.locator(":scope > p").innerText(), recoveryText);
+      assert.equal(await page.getByTestId("safe-activity-warning").count(), 0);
       assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), true);
       await page.evaluate(() => {
         const restore: unknown = Reflect.get(window, "restoreActivityDownload");

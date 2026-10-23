@@ -6023,7 +6023,9 @@ export function App() {
                           currency={selectedChain}
                           busy={busy || walletBusy}
                           importing={activityBusy}
-                          warning={activityWarning}
+                          warning={
+                            activityRecoveryPage && activityProtected ? undefined : activityWarning
+                          }
                           paused={
                             activityProtected || accountSection !== "transactions" || retainedFirst
                           }
