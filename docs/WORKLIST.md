@@ -19,12 +19,17 @@ rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
 
-- [ ] Add understated local search to Your Safes. Reuse account-picker name,
-      network, chain and full-address matching, reveal the field on request and
-      keep active filtering clearable when saved accounts change. Distinguish no
-      matches from no accounts. Preserve the complete inbox/export inputs and
-      qualify the original full picker campaign plus Home keyboard, storage,
-      narrow/light/dark presentation and zero added API/wallet work.
+- [x] Deliver understated local search on Your Safes. PR #201 reveals the field
+      from a compact Search action, uses the existing picker matching rules and
+      preserves clear/close focus, no-match and storage-update behavior. Inbox
+      and export inputs remain complete. The original whole picker campaign plus
+      Home cases passed separately in dark and light appearance: sixteen contexts,
+      64 captures and 112 controlled API requests, with no added search API/wallet
+      work. Required checks, tests, build and all sixteen source/distinct main
+      checks passed. Main `1172e3d` deployed as Worker
+      `6e95cada-f918-4857-bc50-8c13ae17ec34` at 100%; protected settings, original
+      retained bytes/expiry, disabled routes and 140 exact asset reads passed.
+      Broader route, device and real-account acceptance remain separate.
 
 - [x] Deliver Contacts browsing first. PR #199's mounted native disclosure keeps
       drafts/errors through ordinary collapse, opens for Edit and preserves
