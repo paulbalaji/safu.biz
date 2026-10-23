@@ -10,10 +10,25 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #193](https://github.com/paulbalaji/safu.biz/pull/193), `d1d27f25a4a722c776893c358a8567373584111e`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #192](https://github.com/paulbalaji/safu.biz/pull/192), source `e1a46abf686e077442761ec84a9f93bff9f8dd76`, Worker `611faa2f-3cca-44ab-960f-27a60cb7bb74` at 100% traffic. |
+| Main      | [PR #194](https://github.com/paulbalaji/safu.biz/pull/194), `c542e2e7bece005fc25d1873e41647c12fed5602`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #194](https://github.com/paulbalaji/safu.biz/pull/194), source `c542e2e7bece005fc25d1873e41647c12fed5602`, Worker `7d40bfa3-a82e-4003-8c90-308b8099b08a` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #194 simplifies raw Batch rows with compact, unbroken target addresses and
+calldata sizes in the interface font. Exact targets and literal zero native values
+remain in accessible button names and the editor; nonzero and invalid values stay
+visible. Required checks, focused behavior and refusal tests, and the full build
+passed. The complete Chromium/WebKit campaign passed six desktop and narrow
+configurations with thirty captures and 120 requests; independent review checked
+all artifact hashes and selected images. All sixteen PR and sixteen distinct main
+checks passed. The immutable App release matched the qualified source and assets,
+preserved Core and compiled backend bytes, and passed all 140 exact-byte asset
+reads plus before-and-after protected, retained and disabled-route checks. Original
+retained bytes and expiry were unchanged. Earlier fixture failures and a CI port
+collision remain recorded; the single related-job retry passed. Marketing assets
+matched the released PR #184 output; its management version was not freshly
+queried. Physical-wallet and complete workflow acceptance remain separate gates.
 
 PR #193 qualifies API Kit 4.2 confirmation refusal after a trusted synthetic
 owner-set change. The new four-request profile, original 32/four/32 profiles,
@@ -293,6 +308,8 @@ absence within that source window. Consumed nonces leave the actionable count;
 same-nonce competing hashes remain distinct. Absence is not proof of deletion or
 execution. Original evidence remains in Source, direct links and export. Counts
 and indexed outcomes do not establish current authorization or complete coverage.
+Unavailable Queue counts are omitted instead of appearing as observed zero.
+Protected recovery shows one warning alongside its download and pause controls.
 
 Explicit Review can refresh a proposal's hash-bound source detail before local
 recovery and fresh Safe inspection. Every original signed field must match;

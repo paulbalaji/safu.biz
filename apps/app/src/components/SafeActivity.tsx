@@ -711,6 +711,9 @@ function ScopedSafeActivity({
   const queueCount = displayed.filter((item) =>
     isActivePending(item, currentNonce, pendingWindow),
   ).length;
+  const queueCountAvailable =
+    queueCount > 0 ||
+    (pendingWindow.length > 0 && pendingWindow.every((page) => page.status === "ok"));
   return (
     <section
       className={`safe-activity${layout === "transactions" ? " safe-activity-transactions" : ""}`}
@@ -800,6 +803,11 @@ function ScopedSafeActivity({
                 data-testid={`activity-tab-${kind}`}
                 aria-selected={selectedKind === kind}
                 aria-controls={`${tabsId}-panel-${kind}`}
+                aria-describedby={
+                  kind === "pending" && !queueCountAvailable
+                    ? `${tabsId}-queue-count-unavailable`
+                    : undefined
+                }
                 tabIndex={selectedKind === kind ? 0 : -1}
                 onClick={() => selectKind(kind)}
                 onKeyDown={(event) => {
@@ -820,12 +828,17 @@ function ScopedSafeActivity({
                 }}
               >
                 {kind === "pending" ? "Queue" : "History"}
-                {kind === "pending" && (
+                {kind === "pending" && queueCountAvailable && (
                   <span aria-label={`${queueCount} active imported proposals`}>{queueCount}</span>
                 )}
               </button>
             ))}
           </div>
+        )}
+        {hasTabs && !queueCountAvailable && (
+          <span id={`${tabsId}-queue-count-unavailable`} className="sr-only">
+            Queue count is unavailable from the imported snapshots for this Safe.
+          </span>
         )}
         {hasTabs && selectedKind === "history" && onHistoryFilterChange && (
           <>

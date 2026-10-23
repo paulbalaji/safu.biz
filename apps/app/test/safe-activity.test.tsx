@@ -1531,6 +1531,112 @@ describe("source page boundary and presentation", () => {
     expect(markup).toContain("category was not imported");
     expect(markup).not.toContain("No proposals in the retained");
   });
+  it.each([
+    "none",
+    "history-only",
+    "neighbor",
+    "unsupported",
+    "unavailable",
+    "rate_limited",
+    "auth_required",
+  ] as const)("does not label an unobserved Queue as zero: %s", (mode) => {
+    const snapshots =
+      mode === "none"
+        ? []
+        : mode === "history-only"
+          ? [page({ kind: "history", rows: [], examined: 0 })]
+          : mode === "neighbor"
+            ? [page({ safe: other })]
+            : [page({ status: mode, rows: [], examined: 0 })];
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        account={{
+          chainId: 1,
+          safe: mode === "neighbor" ? other : safe,
+          entries: snapshots.map((snapshot) => ({ role: "ordinary" as const, page: snapshot })),
+        }}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    const tab = /<button[^>]*data-testid="activity-tab-pending"[^>]*>[\s\S]*?<\/button>/.exec(
+      markup,
+    )?.[0];
+    const id = /aria-describedby="([^"]+)"/.exec(tab ?? "")?.[1];
+    expect(id).toBeDefined();
+    expect(markup.split(`id="${id}"`)).toHaveLength(2);
+    expect(markup).toContain(
+      `<span id="${id}" class="sr-only">Queue count is unavailable from the imported snapshots for this Safe.</span>`,
+    );
+    expect(tab).not.toContain("Queue count is unavailable");
+    expect(tab).not.toContain("active imported proposals");
+  });
+  it("keeps an observed empty Pending count without claiming complete account coverage", () => {
+    const markup = renderToStaticMarkup(
+      <SafeActivity
+        layout="transactions"
+        scope={{ chainId: 1, safe }}
+        account={{
+          chainId: 1,
+          safe,
+          entries: [{ role: "ordinary", page: page({ rows: [], examined: 0 }) }],
+        }}
+        busy={false}
+        paused={false}
+        onReview={() => {}}
+        onContinue={() => {}}
+        onClear={() => {}}
+        onExportTransient={() => {}}
+      />,
+    );
+    expect(markup).toContain('aria-label="0 active imported proposals"');
+    expect(markup).not.toContain("queue-count-unavailable");
+    expect(markup).toContain("Snapshots may be stale or incomplete");
+  });
+  it.each(["unsupported", "unavailable", "rate_limited", "auth_required"] as const)(
+    "keeps the cached positive Queue count after a failed observation: %s",
+    async (status) => {
+      const { storage } = memory();
+      bookmarks(storage);
+      const initial = await saveSafeActivityPage(
+        [],
+        page({ rows: [row({}, "1"), row({}, "2")] }),
+        mutation(storage),
+      );
+      const failure = await saveSafeActivityPage(
+        initial.accounts,
+        page({ status, rows: [], examined: 0 }),
+        mutation(storage),
+      );
+      const exact = JSON.stringify(failure.accounts);
+      const markup = renderToStaticMarkup(
+        <SafeActivity
+          layout="transactions"
+          scope={{ chainId: 1, safe }}
+          account={failure.accounts[0]}
+          transient={failure.transientPages}
+          warning={failure.warning}
+          currentNonce="7"
+          busy={false}
+          paused={false}
+          onReview={() => {}}
+          onContinue={() => {}}
+          onClear={() => {}}
+          onExportTransient={() => {}}
+        />,
+      );
+      expect(markup).toContain('aria-label="2 active imported proposals"');
+      expect(markup).not.toContain("queue-count-unavailable");
+      expect(JSON.stringify(failure.accounts)).toBe(exact);
+      expect(failure.accounts).toEqual(initial.accounts);
+    },
+  );
   it("formats signed native values only using the matching configured chain", async () => {
     const account: SafeActivityAccount = {
       chainId: 1,
