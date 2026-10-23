@@ -3566,6 +3566,8 @@ export function App() {
     hasUndownloadedApprovals,
     () => {
       routeStarted.current = true;
+      copyRevision.current++;
+      setCopyNotice(undefined);
     },
   );
   useEffect(() => {

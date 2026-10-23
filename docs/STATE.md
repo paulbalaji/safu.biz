@@ -20,7 +20,8 @@ loading or availability, and keeps clipboard feedback within the dialog or curre
 account/route and latest copy attempt. Twelve local Chromium/WebKit contexts cover
 loading, zero and failed balances at desktop/mobile widths, including delayed
 clipboard success/refusal after closing, Safe/network changes and native History
-navigation. Opening and copying add no API or wallet requests. The unchanged QR
+navigation and returning to the original tab. Every route commit invalidates old
+copy feedback. Opening and copying add no API or wallet requests. The unchanged QR
 encoder is checked for displayed scope and changed matrix, not independently
 decoded by this fixture.
 

@@ -419,6 +419,37 @@ try {
               await frames(page);
               assert.equal(await page.locator(".copy-notice").count(), 0);
               assert.equal(await page.getByTestId("app-error").count(), 0);
+              await settleAutomaticAccountReads(page);
+              // Returning to the same URL must not revive feedback from an abandoned route.
+              const beforeTabs = calls.length;
+              const originalUrl = page.url();
+              clipboardMode = "held";
+              await page.getByTestId("safe-context").locator(".address-copy").click();
+              assert(pendingCopy);
+              await page.getByRole("link", { name: "Contacts", exact: true }).click();
+              await page
+                .getByRole("heading", { name: "Contacts", level: 1, exact: true })
+                .waitFor();
+              await page.getByRole("link", { name: "Assets", exact: true }).click();
+              await page.getByRole("heading", { name: "Assets", level: 1, exact: true }).waitFor();
+              assert.equal(page.url(), originalUrl);
+              takePendingCopy().reject();
+              await page.waitForFunction(
+                (count) => Number(Reflect.get(window, "receiveClipboardSettled")) >= count,
+                copies.length,
+              );
+              await frames(page);
+              assert.equal(
+                await page.getByTestId("app-error").count(),
+                0,
+                "Abandoned copy cannot report failure after a tab roundtrip",
+              );
+              assert.equal(await page.locator(".copy-notice").count(), 0);
+              assert.equal(
+                calls.length,
+                beforeTabs,
+                "Same-account tab roundtrip adds no API reads",
+              );
             }
             results.push({
               engine: engine.name(),
