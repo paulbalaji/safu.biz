@@ -1149,6 +1149,64 @@ summary {
   place-items: center;
   font-size: 24px;
 }
+.home-safe-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.home-safe-heading > h1 {
+  margin-bottom: 0;
+}
+.home-safe-search-toggle,
+.home-safe-search-close {
+  flex-shrink: 0;
+  min-width: var(--target);
+  min-height: var(--target);
+  border-radius: var(--radius-control);
+}
+.home-safe-heading > .home-safe-search-toggle:hover,
+.home-safe-search .home-safe-search-controls > button:hover {
+  background: transparent;
+  text-decoration: none;
+}
+.home-safe-heading > .home-safe-search-toggle:hover:not(:focus-visible),
+.home-safe-search .home-safe-search-controls > button:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+  text-decoration: none;
+}
+.home-safe-search {
+  display: grid;
+  gap: var(--space-1);
+  max-width: 420px;
+  margin-bottom: var(--space-4);
+}
+.home-safe-search[hidden] {
+  display: none;
+}
+.home-safe-search > label {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.home-safe-search-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.home-safe-search-controls > input {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--target);
+}
+.home-safe-search-controls > button {
+  flex-shrink: 0;
+  min-height: var(--target);
+}
+.home-safe-no-results {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
 .saved-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));

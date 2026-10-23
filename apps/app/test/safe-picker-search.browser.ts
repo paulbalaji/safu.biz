@@ -238,6 +238,7 @@ async function start(name: string, width = 1280): Promise<Fixture> {
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin);
+  await homeSearch(page, name);
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).first().click();
   await page.getByTestId("account-overview").waitFor();
   await settleAutomaticAccountReads(page);
@@ -252,6 +253,167 @@ async function framesAndNoWork(page: Page, before: number, walletBefore: number)
     "Local filtering/cancellation/current selection makes no API reads",
   );
   assert.equal(wallet.length, walletBefore, "Local filtering cannot request wallet access");
+}
+async function homeSearch(page: Page, name: string) {
+  const home = page.getByTestId("home-view");
+  const cards = home.getByTestId("saved-safe-card");
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLButtonElement>("[data-testid=saved-safe-card]")?.disabled ===
+      false,
+  );
+  assert.equal(await cards.count(), 32);
+  const before = requests.length,
+    walletBefore = wallet.length;
+  const originalBookmarks = await page.evaluate((key) => localStorage.getItem(key), bookmarkKey);
+  const originalSubmission = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    submissionKey,
+  );
+  const inbox = await home.getByTestId("cross-safe-inbox").innerText();
+  const trigger = home.getByRole("button", { name: "Search saved Safes", exact: true });
+  const search = home.getByRole("searchbox", { name: "Search saved Safes", exact: true });
+  const panel = home.locator("#home-safe-search-panel");
+  assert.equal(await panel.isVisible(), false, "Home has no default filter row");
+  const headingBounds = await home
+    .getByRole("heading", { name: "Your Safes", exact: true })
+    .boundingBox();
+  const triggerBounds = await trigger.boundingBox();
+  assert.ok(headingBounds && triggerBounds);
+  assert.ok(triggerBounds.height >= 44 && triggerBounds.width >= 44);
+  assert.ok(
+    triggerBounds.x >= headingBounds.x + headingBounds.width,
+    "Search sits beside the title",
+  );
+  await trigger.hover();
+  await frames(page);
+  const hovered = await trigger.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      background: style.backgroundColor,
+      outline: style.outlineWidth,
+      offset: style.outlineOffset,
+    };
+  });
+  assert.deepEqual(hovered, { background: "rgba(0, 0, 0, 0)", outline: "1px", offset: "-1px" });
+  assert.deepEqual(
+    await trigger.boundingBox(),
+    triggerBounds,
+    "Hover preserves heading control geometry",
+  );
+  await trigger.focus();
+  const forward = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+  const backward =
+    engine === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab";
+  await trigger.press(forward);
+  await page.keyboard.press(backward);
+  await frames(page);
+  const focused = await trigger.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      active: document.activeElement === el,
+      visible: el.matches(":focus-visible"),
+      outline: style.outlineWidth,
+      offset: style.outlineOffset,
+    };
+  });
+  assert.deepEqual(focused, { active: true, visible: true, outline: "2px", offset: "2px" });
+  await page.keyboard.press("Enter");
+  await frames(page);
+  assert.equal(await search.evaluate((el) => document.activeElement === el), true);
+  const close = home.getByRole("button", { name: "Close saved Safe search", exact: true });
+  await close.hover();
+  await frames(page);
+  assert.equal(
+    await close.evaluate((el) => getComputedStyle(el).backgroundColor),
+    "rgba(0, 0, 0, 0)",
+  );
+  await page.mouse.move(0, 0);
+  await search.fill("  tReAsUrY  ");
+  assert.equal(await cards.count(), 2);
+  assert.equal(await cards.filter({ hasText: "Other fixture" }).count(), 1);
+  await page.screenshot({ path: resolve(reportDirectory, `${name}-home-filter.png`) });
+  await search.fill("OTHER FIXTURE");
+  assert.equal(await cards.count(), 1);
+  assert.equal(await cards.getAttribute("data-chain-id"), "31338");
+  await search.fill("31338");
+  assert.equal(await cards.count(), 1);
+  await search.fill(safe.toUpperCase());
+  assert.equal(await cards.count(), 2);
+  await search.fill("999999");
+  assert.equal(await cards.count(), 1);
+  assert.match(await cards.innerText(), /Chain 999999/);
+  await search.fill("No matching Safe");
+  assert.equal(await cards.count(), 0);
+  await home.getByTestId("home-safe-no-results").waitFor();
+  assert.equal(
+    await home.locator(".onboarding").count(),
+    0,
+    "No matches is not an empty saved list",
+  );
+  assert.equal(await home.getByTestId("cross-safe-inbox").innerText(), inbox);
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), bookmarkKey),
+    originalBookmarks,
+  );
+  await page.screenshot({ path: resolve(reportDirectory, `${name}-home-no-matches.png`) });
+  await search.press("Escape");
+  assert.equal(await search.inputValue(), "");
+  assert.equal(
+    await panel.isVisible(),
+    true,
+    "First Escape clears without hiding an active filter",
+  );
+  assert.equal(await cards.count(), 32);
+  await search.press("Escape");
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(await trigger.evaluate((el) => document.activeElement === el), true);
+  await page.keyboard.press("Enter");
+  await search.fill("Operations");
+  const renamed = bookmarkEntries.map((entry) =>
+    entry.safe === other ? { ...entry, name: "Renamed account" } : entry,
+  );
+  await storage(page, renamed);
+  await home.getByTestId("home-safe-no-results").waitFor();
+  assert.equal(await search.inputValue(), "Operations", "Peer updates do not discard the query");
+  await search.fill("renamed");
+  assert.equal(await cards.count(), 1);
+  assert.match(await cards.innerText(), /Renamed account/);
+  await storage(page, bookmarkEntries.slice(0, 1));
+  await home.getByTestId("home-safe-no-results").waitFor();
+  assert.equal(await search.isVisible(), true, "Active query remains reachable after list shrinks");
+  const clear = home.getByRole("button", { name: "Clear search", exact: true });
+  const clearBounds = await clear.boundingBox();
+  assert.ok(clearBounds && clearBounds.height >= 44);
+  await search.focus();
+  await search.press(engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab");
+  assert.equal(await clear.evaluate((el) => document.activeElement === el), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await panel.count(), 0, "One-account Home returns to its quiet default after clear");
+  assert.equal(await trigger.count(), 0);
+  assert.equal(
+    await home
+      .getByRole("heading", { name: "Your Safes", exact: true })
+      .evaluate((el) => document.activeElement === el),
+    true,
+  );
+  assert.equal(await cards.count(), 1);
+  await storage(page, []);
+  await home.locator(".onboarding").waitFor();
+  assert.equal(await home.getByTestId("home-safe-no-results").count(), 0);
+  await storage(page, bookmarkEntries);
+  await cards.nth(31).waitFor();
+  assert.equal(await panel.isVisible(), false);
+  assert.equal(
+    await page.evaluate((key) => localStorage.getItem(key), bookmarkKey),
+    originalBookmarks,
+  );
+  assert.equal(
+    await page.evaluate((key) => sessionStorage.getItem(key), submissionKey),
+    originalSubmission,
+  );
+  assert.equal(await home.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true);
+  await framesAndNoWork(page, before, walletBefore);
 }
 async function openPicker(page: Page, width: number) {
   await page.setViewportSize({ width, height: 900 });

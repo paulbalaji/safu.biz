@@ -19,12 +19,26 @@ rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
 
-- [ ] Make Contacts browse first. Keep the existing form mounted in a native
-      disclosure; preserve drafts/errors on collapse, open for Edit and retain
-      explicit Cancel-edit semantics. Quiet only the exact idle import-completion
-      notice on Contacts. Qualify the full existing Contacts and AccountWorkspace
-      campaigns, with populated/empty narrow/desktop screenshots and current
-      source/CI/release gates; preserve storage recovery and no added API work.
+- [ ] Add understated local search to Your Safes. Reuse account-picker name,
+      network, chain and full-address matching, reveal the field on request and
+      keep active filtering clearable when saved accounts change. Distinguish no
+      matches from no accounts. Preserve the complete inbox/export inputs and
+      qualify the original full picker campaign plus Home keyboard, storage,
+      narrow/light/dark presentation and zero added API/wallet work.
+
+- [x] Deliver Contacts browsing first. PR #199's mounted native disclosure keeps
+      drafts/errors through ordinary collapse, opens for Edit and preserves
+      explicit Cancel-edit semantics. Routine completion feedback is quiet;
+      storage and material progress/refusals remain visible. The full Contacts
+      and AccountWorkspace campaigns passed with 68 captures across both engines.
+      Its source checks passed, but the first merged-main History consumer failed
+      and that main was not deployed. PR #200 corrected the consumer to compare
+      complete Worker responses with the App's stored pages, passed sixteen source
+      and sixteen distinct main checks, and deployed `0dafcd2` as Worker
+      `08c45895-51aa-4cf0-82cd-b0014fd493ad`. Original retained bytes/expiry,
+      protected settings, disabled routes and all 140 exact public asset reads
+      passed. Earlier failure causes remain unproven; native activation and full
+      route parity remain separate.
 
 - [x] Deliver Assets Receive and clipboard lifecycle parity. PR #198 passed all
       sixteen source and sixteen distinct main checks and deployed `d1ed74d` as
