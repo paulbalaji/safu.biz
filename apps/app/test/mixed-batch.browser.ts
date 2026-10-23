@@ -799,7 +799,20 @@ async function campaign(engine: string, width: number) {
           value = element.querySelector(".batch-raw-value"),
           box = element.getBoundingClientRect(),
           codeBox = code?.getBoundingClientRect(),
-          valueBox = value?.getBoundingClientRect();
+          valueBox = value?.getBoundingClientRect(),
+          targetRectangles = Array.from(code?.getClientRects() ?? []),
+          targetStyle = code ? getComputedStyle(code) : undefined;
+        // Inline text nodes can produce multiple rectangles on the same visual line.
+        const targetOnOneLine =
+          targetRectangles.length > 0 &&
+          targetRectangles.every(
+            (rect) =>
+              [rect.left, rect.right, rect.top, rect.bottom].every(Number.isFinite) &&
+              rect.width > 0 &&
+              rect.height > 0,
+          ) &&
+          Math.max(...targetRectangles.map((rect) => rect.top)) <
+            Math.min(...targetRectangles.map((rect) => rect.bottom));
         return {
           compactTarget: code?.textContent,
           visualTargetHiddenFromName: code?.getAttribute("aria-hidden"),
@@ -813,9 +826,15 @@ async function campaign(engine: string, width: number) {
             .map((node) => node.textContent)
             .join("")
             .trim(),
-          targetAtomic: code?.getClientRects().length === 1,
-          targetFits: codeBox !== undefined && codeBox.x >= box.x && codeBox.right <= box.right,
-          targetRectangles: Array.from(code?.getClientRects() ?? [], (rect) => ({
+          targetAtomic: targetOnOneLine && targetStyle?.whiteSpace === "nowrap",
+          targetFits:
+            codeBox !== undefined &&
+            codeBox.x >= box.x &&
+            codeBox.right <= box.right &&
+            targetRectangles.length > 0 &&
+            Math.min(...targetRectangles.map((rect) => rect.left)) >= box.left &&
+            Math.max(...targetRectangles.map((rect) => rect.right)) <= box.right,
+          targetRectangles: targetRectangles.map((rect) => ({
             left: rect.left,
             right: rect.right,
             top: rect.top,
