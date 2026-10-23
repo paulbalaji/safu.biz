@@ -130,7 +130,7 @@ SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT=1 \
   pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 ```
 
-The two opt-in profiles are mutually exclusive. This profile requires exactly
+The opt-in profiles are mutually exclusive. This profile requires exactly
 32 transport requests within the existing 20-second cooperative deadline: one
 SDK proposal, 29 sequential native detail reads, one SDK confirmation refused
 with structured 429, then one caller-initiated exact-signature retry after the
@@ -153,8 +153,12 @@ their original bodies and bounds.
 
 ### Current-owner refusal profile
 
-A separate opt-in profile is prepared; its local execution and CI qualification
-are pending. Run it with a fresh report path:
+The separate opt-in profile passed local injected-transport qualification with
+exactly four requests and two fresh inspections. The original default,
+configured-Safe and gateway-rate profiles also passed again with their unchanged
+32-, four- and 32-request bounds. All 49 focused HTTP/store tests passed. CI, actual
+Worker transport and production activation remain separate gates. Run this profile
+with a fresh report path:
 
 ```sh
 SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 \
