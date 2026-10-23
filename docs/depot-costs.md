@@ -79,3 +79,38 @@ storage and qualification runs also cost money; no saving is claimed in advance.
 
 The current decision is to stay on personal Depot, measure the sharded workflow,
 and avoid a GitHub Actions migration or a second CI system.
+
+## Transaction-shard allocation
+
+Three successful main workflows on 23 October provide the allocation baseline:
+
+| Main release | Workflow                                                             | Wall seconds | Total runner seconds | Transaction shards 1 / 2 / 3 / 4 |
+| ------------ | -------------------------------------------------------------------- | -----------: | -------------------: | -------------------------------- |
+| #201         | [c8rr086w3z](https://depot.dev/orgs/btnr1wk3ww/workflows/c8rr086w3z) |          364 |                2,982 | 315 / 297 / 351 / 271            |
+| #202         | [zf7l7ftxjn](https://depot.dev/orgs/btnr1wk3ww/workflows/zf7l7ftxjn) |          353 |                2,992 | 315 / 291 / 338 / 295            |
+| #203         | [wrj112vqcw](https://depot.dev/orgs/btnr1wk3ww/workflows/wrj112vqcw) |          361 |                2,976 | 328 / 311 / 347 / 277            |
+
+These are workflow and job timestamps from Depot, rounded to seconds. Total
+runner time sums all sixteen jobs, including aggregates and the secret scan;
+it is not billed CPU. The workflow, configured runner class and pinned tool
+setup match across these observations. Application and fixture revisions differ,
+so these runs establish an allocation baseline rather than a fixed-source
+performance comparison. Browser installation occupied approximately 15–18 seconds
+per transaction shard, measured between the first log events of successive steps;
+that interval includes reporting overhead and does not establish cache locality.
+
+The allocation change moves only the default `app:safe-import-worker` command
+from transaction shard 1 to 2, and `app:automatic-execution` from shard 3 to 4.
+Both consumers own their temporary state and local processes; the separate
+post-execution History command keeps its original three-minute bound. Every
+fixture command, environment, browser variant, timeout, setup pin and aggregate
+remains unchanged. No shared cache, image dependency or additional runner is
+introduced. The existing partition check compares the complete command inventory
+with the merge base and exercises failure, cancellation and missing-result gates.
+
+Subtracting and adding the observed step intervals projects a longest transaction
+shard near 321–324 seconds instead of 338–351 seconds for these three historical
+runs. This is scheduling arithmetic, not an observed speedup or cost saving.
+Fresh pull-request and merged-main timings must qualify the new allocation;
+setup variance, fixture work and local build-cache warmth can change the result.
+Total runner work is expected to remain broadly similar because no work is removed.
