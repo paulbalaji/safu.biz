@@ -83,6 +83,20 @@ response bytes; SDK results accounted for 1,474 decoded canonical JSON bytes.
 No independent SDK raw-body cap, production provider latency, billed CPU,
 autonomous expiry, activation or complete Transaction Service parity is established.
 
+## Owned-chain owner-transition consumer
+
+A separate [owned-chain fixture](native-owned-chain-qualification.md) passed
+locally on 2026-10-23 using unmodified API Kit 4.2 over normal Node HTTP, the actual
+Worker/SQLite controller, and a pristine official Safe 1.5 on owned Anvil. A queued
+nonce-one proposal was retained before a real nonce-zero owner removal. The
+removed owner's exact retained signature then received a structured current-owner
+422 after a fresh inspection of nonce one and the remaining two-of-two quorum.
+Four functional HTTP requests and fourteen Worker RPCs preserved the exact
+retained row, original observation, fixed expiry, indexes and alarm through refusal
+and Worker restart. The earlier initial-readiness failure remains documented.
+This is local consumer evidence, not a production activation or complete
+Transaction Service compatibility claim.
+
 ## Contract and consumers
 
 The target is an explicitly tested subset for API Kit, TypeScript clients and

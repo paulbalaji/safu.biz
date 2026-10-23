@@ -14,9 +14,12 @@ interface FixtureBindings extends NativeWorkerBindings {
   FIXTURE_INGRESS_DIAGNOSTIC?: string;
   FIXTURE_INTERNAL_BODY_QUALIFICATION?: string;
   FIXTURE_MAX_ADMISSION?: string;
+  FIXTURE_OWNER_CHAIN_QUALIFICATION?: string;
 }
 let offset = 0;
 const workerSignals = { started: 0, aborted: 0 };
+const ownerChainHttp: { method: string; path: string; status: number }[] = [];
+let ownerChainHttpOverflow = false;
 type Upload = "A" | "B" | "C";
 interface BodyEvent {
   upload: Upload;
@@ -115,10 +118,12 @@ export class NativeCoordinationLocal extends NativeCoordination {
   private readonly bodyTrace = new BodyTrace();
   private readonly bodyDiagnostic: boolean;
   private readonly maximumAdmission: boolean;
+  private readonly ownerChainQualification: boolean;
   constructor(ctx: DurableObjectState, env: FixtureBindings) {
     super(ctx, env, { now: () => Date.now() + Number(env.FIXTURE_OFFSET) });
     this.bodyDiagnostic = env.FIXTURE_BODY_DIAGNOSTIC === "1";
     this.maximumAdmission = env.FIXTURE_MAX_ADMISSION === "1";
+    this.ownerChainQualification = env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1";
   }
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
@@ -155,6 +160,31 @@ export class NativeCoordinationLocal extends NativeCoordination {
                     )
                     .toArray()
                 : [],
+            }
+          : {}),
+        ...(this.ownerChainQualification && tables.length
+          ? {
+              ownerChain: {
+                meta: this.ctx.storage.sql
+                  .exec(
+                    "SELECT revision,records,bytes,scopes FROM native_coordination_meta WHERE id=1",
+                  )
+                  .toArray(),
+                proposals: this.ctx.storage.sql
+                  .exec("SELECT * FROM native_coordination_proposals ORDER BY id LIMIT 2")
+                  .toArray(),
+                scopes: this.ctx.storage.sql
+                  .exec("SELECT * FROM native_coordination_scopes ORDER BY scope LIMIT 2")
+                  .toArray(),
+                indexes: this.ctx.storage.sql
+                  .exec(
+                    "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name='native_coordination_proposals' ORDER BY name LIMIT 8",
+                  )
+                  .toArray(),
+                rate: this.ctx.storage.sql
+                  .exec("SELECT start,count FROM native_http_rate WHERE id=1")
+                  .toArray(),
+              },
             }
           : {}),
         ...(this.bodyDiagnostic
@@ -271,6 +301,11 @@ export default {
       const observed = new Response(response.body, response);
       observed.headers.set("x-fixture-worker-started", String(workerSignals.started));
       observed.headers.set("x-fixture-worker-aborted", String(workerSignals.aborted));
+      if (env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1")
+        observed.headers.set(
+          "x-fixture-owner-chain-http",
+          JSON.stringify({ requests: ownerChainHttp, overflow: ownerChainHttpOverflow }),
+        );
       if (env.FIXTURE_BODY_DIAGNOSTIC === "1")
         observed.headers.set(
           "x-fixture-worker-trace",
@@ -318,6 +353,10 @@ export default {
             }
           : env;
       const response = await gateway.fetch(request, observedEnv);
+      if (env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1") {
+        if (ownerChainHttp.length >= 8) ownerChainHttpOverflow = true;
+        else ownerChainHttp.push({ method: request.method, path, status: response.status });
+      }
       if (upload) workerTrace.add(upload, "worker-return", { status: response.status });
       return response;
     } catch (cause) {
