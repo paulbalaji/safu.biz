@@ -612,6 +612,46 @@ async function importFeedbackPresentation(control: Locator, quiet: boolean) {
   }
   return state;
 }
+async function queueCountPresentation(page: Page, expected?: number) {
+  const tab = page.getByTestId("activity-tab-pending");
+  const badge = tab.locator(":scope > span[aria-label]");
+  if (expected !== undefined) {
+    assert.equal(await badge.count(), 1);
+    assert.equal(await badge.innerText(), String(expected));
+    assert.equal(await badge.getAttribute("aria-label"), `${expected} active imported proposals`);
+    assert.equal(await tab.getAttribute("aria-describedby"), null);
+    return;
+  }
+  assert.equal(await badge.count(), 0, "Unobserved Pending never looks like observed zero");
+  assert.equal(await tab.and(page.getByRole("tab", { name: "Queue", exact: true })).count(), 1);
+  const description = await tab.evaluate((node) => {
+    const id = node.getAttribute("aria-describedby"),
+      description = id ? document.getElementById(id) : null;
+    const box = description?.getBoundingClientRect(),
+      style = description ? getComputedStyle(description) : null;
+    return {
+      unique:
+        !!id &&
+        [...document.querySelectorAll("[id]")].filter((element) => element.id === id).length === 1,
+      sibling:
+        !!description && !node.contains(description) && !description.closest('[role="tablist"]'),
+      text: description?.textContent?.trim(),
+      position: style?.position,
+      width: box?.width,
+      height: box?.height,
+      clipPath: style?.clipPath,
+    };
+  });
+  assert.equal(description.unique && description.sibling, true);
+  assert.equal(
+    description.text,
+    "Queue count is unavailable from the imported snapshots for this Safe.",
+  );
+  assert.equal(description.position, "absolute");
+  assert.equal(description.width, 1);
+  assert.equal(description.height, 1);
+  assert.equal(description.clipPath, "inset(50%)");
+}
 async function waitForQuiet(page: Page) {
   await page.waitForFunction(() => {
     const panel = document.querySelector("[data-testid=safe-activity]");
@@ -4886,6 +4926,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
     );
     assert.equal(await page.getByTestId("download-activity-recovery").count(), 0);
     assert.equal(await page.getByTestId("continue-activity-import").isDisabled(), false);
+    await queueCountPresentation(page);
     await importFeedbackPresentation(page.getByTestId("activity-import-progress"), false);
     await importFeedbackPresentation(page.getByTestId("safe-activity-warning"), false);
     assert.equal(await page.getByTestId("continue-safe-activity-pending").isDisabled(), false);
@@ -4908,6 +4949,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       2,
       "Successful pending recovery retains both conflicting proposals while History is selected",
     );
+    await queueCountPresentation(page, 2);
     assert.deepEqual(
       sourceReads(scenario).map((entry) => {
         const query = new URLSearchParams(entry.query);
@@ -4994,6 +5036,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
         assert.ok(scrollWidth <= width, "The full recovery Safe identity wraps on mobile");
         await importFeedbackPresentation(recovery, false);
+        if (location === "other-safe") await queueCountPresentation(page);
         measurements.push({ recoveryLocation: location, width, scrollWidth });
         await page.screenshot({
           path: resolve(output, `recovery-${location}-${width}.png`),
@@ -5284,6 +5327,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
     await waitForQuiet(page);
     assert.equal(sourceReads(scenario).length, 2);
     assert.equal(await page.getByTestId("safe-activity-row").count(), 0);
+    await queueCountPresentation(page);
     assert.match(await page.getByTestId("safe-activity-pending").innerText(), /not imported/);
     assert.match(await page.getByTestId("safe-activity-history").innerText(), /not imported/);
     assert.equal(await page.getByTestId("continue-safe-activity-pending").count(), 0);
