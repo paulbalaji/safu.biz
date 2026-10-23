@@ -1,4 +1,9 @@
 import {
+  activityHeader,
+  stableActivityHeader,
+  checkActivityHeader,
+} from "./activity-row-header-fixture.js";
+import {
   revealExactTransactionFields,
   openAccountSection,
   openActivityCategory,
@@ -449,6 +454,7 @@ const otherBookmark = { ...bookmark, safe: otherSafe, name: "Operations" };
 const errors: string[] = [];
 const external: string[] = [];
 const measurements: unknown[] = [];
+const headerMeasurements: unknown[] = [];
 const ledger: { scenario: string; path: string; query: string; at: number }[] = [];
 const reviewRefreshReads: { scenario: string; hash: string; query: string }[] = [];
 const tokenSetupReads: { scenario: string; document: string; chainId: number; safe: string }[] = [];
@@ -2020,6 +2026,14 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
           theme,
           setupReads: setup.length,
         });
+        await checkActivityHeader(
+          page,
+          tokenTransfer,
+          headerMeasurements,
+          `${scenario.name}-${theme}`,
+          resolve(output, `mixed-history-${width}-${theme}-header-open.png`),
+        );
+        await checkActivityHeader(page, call, headerMeasurements, `${scenario.name}-${theme}-call`);
         if (width === 1164) {
           assert.equal(await page.evaluate(() => matchMedia("(hover: hover)").matches), true);
           await serial(
@@ -2470,6 +2484,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         fullPage: true,
       });
       await openActivityCategory(page, "pending");
+      await checkActivityHeader(page, importedRow, headerMeasurements, scenario.name);
       await rows.first().getByTestId("toggle-activity-summary").click();
       await rows.nth(1).getByTestId("toggle-activity-summary").click();
       assert.equal(await rows.locator("[data-testid=activity-calldata-details]").count(), 2);
@@ -4339,9 +4354,11 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         `[data-testid=safe-activity-row][data-proposal-hash="${proposal.safeTxHash}"]`,
       );
       const button = row.getByTestId("open-imported-proposal");
+      const header = await activityHeader(row);
       await button.click();
       const failure = row.getByTestId("activity-review-error");
       await failure.waitFor();
+      stableActivityHeader(header, await activityHeader(row));
       const bounds = await failure.boundingBox();
       assert.ok(
         bounds && bounds.y >= 0 && bounds.y + bounds.height <= 844,
@@ -4353,6 +4370,13 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       assert.equal(sourceReads(scenario).length, 0);
       assert.equal(await page.getByTestId("activity-review-error").count(), 1);
       await page.screenshot({ path: resolve(output, `activity-review-error-${width}.png`) });
+      await checkActivityHeader(
+        page,
+        row,
+        headerMeasurements,
+        scenario.name,
+        resolve(output, `activity-review-error-${width}-expanded.png`),
+      );
       scenario.mode = "current";
       await button.focus();
       await page.keyboard.press("Enter");
@@ -6334,6 +6358,7 @@ try {
       {
         campaign: mixedHistoryOnly ? "mixed-history" : "full",
         measurements,
+        headerMeasurements,
         ledger,
         tokenSetupReads,
         reviewRefreshReads,

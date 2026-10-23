@@ -79,10 +79,6 @@
   color: var(--muted);
   font-size: var(--text-xs);
 }
-.safe-activity-summary-toggle:hover .safe-activity-kind {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .safe-activity-nonce {
   min-width: 0;
   color: var(--ink);
@@ -368,10 +364,12 @@
 
 /* Summary lanes keep meaning, quantity, source time and reported state distinct. */
 .safe-activity-transactions .safe-activity-list > li {
+  /* Preserve the collapsed header lane when details or Review feedback change row height. */
+  --activity-header-min-height: 54px;
   grid-template-columns: minmax(0, 1fr) 90px var(--target);
   align-items: center;
   gap: var(--space-2) var(--space-3);
-  min-height: 72px;
+  min-height: calc(var(--activity-header-min-height) + 2 * var(--space-2) + 2px);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-panel);
@@ -390,6 +388,8 @@
   }
 }
 .safe-activity-transactions .safe-activity-transaction {
+  align-self: start;
+  min-height: var(--activity-header-min-height);
   grid-template-columns: 56px minmax(0, 1fr);
   align-items: center;
   gap: var(--space-1) var(--space-3);
@@ -538,13 +538,14 @@
   grid-row: 1;
 }
 .safe-activity-transactions .safe-activity-details-toggle {
+  align-self: start;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   grid-column: 3;
   grid-row: 1;
   justify-self: stretch;
-  min-height: var(--target);
+  min-height: var(--activity-header-min-height);
   color: var(--muted);
   text-decoration: none;
 }
