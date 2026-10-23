@@ -36,6 +36,7 @@ interface Input {
   rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
   removeSource(): void;
   submit(transaction: { data: Hex; gas: bigint; gasPrice: bigint }): Promise<Hex>;
+  phase?(stage: string): void;
   publishMinedHistory?(transactionHash: Hex): Promise<{
     transactionHash: Hex;
     blockNumber: string;
@@ -44,6 +45,19 @@ interface Input {
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+async function withinActionDeadline<T>(work: Promise<T>, stage: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${stage} exceeded 10000ms`)), 10000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function fields(page: Page, proposal: SafeProposal) {
   await revealExactTransactionFields(page);
@@ -197,6 +211,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     const expectedData = encodeExecuteTransaction(input.proposal, packed);
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
+    input.phase?.("browser-page-ready");
     page.on("request", (request: Request) => {
       const url = new URL(request.url());
       if (url.pathname.startsWith("/api/"))
@@ -384,6 +399,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       }, Promise.resolve());
     }
     await capture("overview");
+    input.phase?.("initial-import-captured");
     input.removeSource();
     const beforeReloadSource = input.sourceCalls().length;
     await page.getByTestId("account-home").click();
@@ -427,6 +443,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     assert.match(await provenance.innerText(), /1 unsupported/);
     assert.match(await provenance.innerText(), /unverified/i);
     await capture("review");
+    input.phase?.("review-captured");
     assert.ok(
       input.rpcCalls().length > beforeOpenRpc,
       "Explicit Review consults actual current Safe authority",
@@ -548,6 +565,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       finishBalance?.();
     }, 10000);
     try {
+      input.phase?.("execution-submit");
       await page.getByTestId("execute-transaction").click();
       await page.getByTestId("submission-hash").waitFor();
       assert.ok(transactionHash);
@@ -568,6 +586,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       if (balanceCaptureFailure) throw balanceCaptureFailure;
       if (safeCaptureFailure) throw safeCaptureFailure;
       await page.getByTestId("safe-nonce").filter({ hasText: /^1$/ }).waitFor();
+      input.phase?.("execution-and-header-verified");
     } finally {
       clearTimeout(balanceTimer);
       await page.unroute(balancePattern, captureBalance);
@@ -648,8 +667,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       assert.ok(transactionHash);
       // The index can change only after the actual owned receipt/nonce/effect
       // assertions pass. Existing unavailable-source/default behavior stays intact.
+      input.phase?.("publish-mined-history");
       const mined = await input.publishMinedHistory(transactionHash);
       assert.equal(mined.transactionHash, transactionHash);
+      input.phase?.("capture-executed");
       await capture("executed", [390, 1280]);
       assert.equal(input.sourceCalls().length, 3);
       const beforeHistoryRpc = input.rpcCalls().length;
@@ -661,8 +682,16 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         (entry) => new URL(entry.path, origin).pathname === "/api/execution",
       ).length;
       const handoffDownload = page.waitForEvent("download");
+      input.phase?.("download-approval-handoff");
       await page.getByTestId("export-handoff").click();
-      const handoffPath = await (await handoffDownload).path();
+      const handoffFile = await handoffDownload;
+      let handoffPath: string | null;
+      try {
+        handoffPath = await withinActionDeadline(handoffFile.path(), "Approval handoff download");
+      } catch (error) {
+        await handoffFile.cancel();
+        throw error;
+      }
       assert.ok(handoffPath);
       const handoff = parseProposalApprovalHandoff(JSON.parse(await readFile(handoffPath, "utf8")));
       assert.deepEqual(handoff.proposal, input.proposal);
@@ -671,11 +700,13 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         .getByTestId("approval-message")
         .filter({ hasText: "Proposal and approvals handoff downloaded" })
         .waitFor();
+      input.phase?.("approval-handoff-checked");
       await openActivityCategory(page, "history");
       await openActivityStorage(page);
       // Source-end ordinary pages expose no refresh control. Use the actual
       // explicit clear/import UI, never seed or rewrite browser storage.
       await page.getByTestId("clear-safe-activity").click();
+      input.phase?.("snapshot-cleared");
       const importHistory = page.getByTestId("continue-safe-activity-history");
       await importHistory.waitFor();
       assert.equal(
@@ -693,14 +724,21 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         );
       });
       await importHistory.click();
+      input.phase?.("history-import-started");
       const pendingResponse = await loaded;
       assert.equal(pendingResponse.status(), 200);
-      assert.equal(await pendingResponse.finished(), null);
+      input.phase?.("empty-pending-response-headers");
+      assert.equal(
+        await withinActionDeadline(pendingResponse.finished(), "Empty Pending response completion"),
+        null,
+      );
+      input.phase?.("empty-pending-response-finished");
       await page.getByTestId("continue-safe-activity-pending").waitFor({ state: "detached" });
       const executedRow = page.locator(
         `[data-testid="safe-activity-history"] [data-testid="safe-activity-row"][data-proposal-hash="${input.proposal.safeTxHash}"]`,
       );
       await executedRow.waitFor();
+      input.phase?.("executed-history-row-visible");
       const finalText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
       assert.ok(finalText);
       const finalStore = storeSchema.parse(JSON.parse(finalText));
@@ -731,6 +769,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       assert.ok((await executedRow.innerText()).includes(`Reported block ${mined.blockNumber}`));
       assert.equal(await executedRow.getByTestId("open-imported-proposal").count(), 0);
       await capture("executed-history", [390, 1280]);
+      input.phase?.("executed-history-captured");
       assert.equal(input.sourceCalls().length, 5);
       assert.equal(
         input.rpcCalls().length,
@@ -780,6 +819,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       ...(postExecutionHistory ? { postExecutionHistory } : {}),
     };
   } catch (error) {
+    input.phase?.("browser-failure-artifacts");
     const page = context.pages()[0];
     if (page) {
       const sourceCalls = input.sourceCalls();
@@ -820,11 +860,13 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     }
     throw error;
   } finally {
+    input.phase?.("browser-context-closing");
     const page = context.pages()[0];
     if (page) {
       await page.unroute(detailPattern, captureReviewDetail);
       await page.unroute(tokenPattern, captureTokenRefusal);
     }
     await context.close();
+    input.phase?.("browser-context-closed");
   }
 }

@@ -82,7 +82,7 @@ function start(command: string, args: string[], env = process.env) {
   };
 }
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
+  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
   const pid = child.pid;
   const signal = (kind: NodeJS.Signals) => {
     try {
@@ -115,6 +115,22 @@ async function main() {
   const historyProfile = process.env.SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY;
   assert.ok(historyProfile === undefined || historyProfile === "1");
   const postExecutionHistory = historyProfile === "1";
+  let phaseCount = 0;
+  let previousPhase: string | undefined;
+  const phase = (stage: string) => {
+    if (!postExecutionHistory) return;
+    assert.ok(++phaseCount <= 64, "Finite journey phase diagnostics");
+    console.log(
+      JSON.stringify({
+        profile: "post-execution-history",
+        phase: stage,
+        previousPhase,
+        sourceCalls: sourceLedger.length,
+        workerRpcCalls: rpcLedger.length,
+      }),
+    );
+    previousPhase = stage;
+  };
   if (
     reportPath &&
     (!isAbsolute(reportPath) || !relative(resolve(), reportPath).startsWith(`..${sep}`))
@@ -217,6 +233,7 @@ async function main() {
   let anvil: ReturnType<typeof start> | undefined, worker: ReturnType<typeof start> | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    phase("anvil-start");
     anvil = start("anvil", [
       "--host",
       "127.0.0.1",
@@ -243,6 +260,7 @@ async function main() {
       runningAnvil.healthy();
       assert.equal(await client.getChainId(), 31337);
     }, Date.now() + 10_000);
+    phase("anvil-ready");
     const setup: { hash: Hex; gasUsed: string; label: string }[] = [];
     async function mined(hash: Hex, label: string) {
       const receipt = await client.waitForTransactionReceipt({ hash });
@@ -302,6 +320,7 @@ async function main() {
       "2of3 setup",
     );
     await mined(await wallet.sendTransaction({ to: safe, value: 10n ** 16n }), "fund owned Safe");
+    phase("safe-deployed-and-funded");
     const recipient = mnemonicToAccount(mnemonic, { addressIndex: 4 }).address;
     assert.equal(
       owners.some((owner) => owner.address === payer.address),
@@ -451,13 +470,17 @@ async function main() {
       environment,
     );
     const runningWorker = worker;
+    phase("worker-start");
     await eventually(async () => {
       runningWorker.healthy();
       assert.equal((await fetch(`${origin}/api/health`)).status, 200);
     }, Date.now() + 30_000);
+    phase("worker-ready");
     browser = await chromium.launch({ headless: true });
+    phase("browser-launched");
     const beforeRecipient = await client.getBalance({ address: recipient });
     async function verifyExecution(hash: Hex) {
+      phase("owned-receipt-wait");
       const receipt = await client.waitForTransactionReceipt({ hash });
       assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
       assert.equal(
@@ -465,6 +488,7 @@ async function main() {
         1n,
       );
       assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
+      phase("owned-receipt-and-effect-verified");
       return receipt;
     }
     let verified: ReturnType<typeof verifyExecution> | undefined;
@@ -497,6 +521,7 @@ async function main() {
       },
       submit: (transaction) =>
         wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
+      ...(postExecutionHistory ? { phase } : {}),
       ...(postExecutionHistory
         ? {
             publishMinedHistory: async (transactionHash: Hex) => {
@@ -527,6 +552,7 @@ async function main() {
           }
         : {}),
     });
+    phase("browser-assertions-complete");
     const receipt = await verifiedOnce(browserResult.transactionHash);
     assert.equal(
       sourceLedger.length,
@@ -581,6 +607,7 @@ async function main() {
       await mkdir(dirname(reportPath), { recursive: true });
       await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
     }
+    phase("report-written");
     console.log(
       JSON.stringify({
         status: "passed",
@@ -591,23 +618,42 @@ async function main() {
         reportPath,
       }),
     );
+  } catch (error) {
+    phase("campaign-failed-before-cleanup");
+    if (postExecutionHistory)
+      console.error(
+        JSON.stringify({
+          profile: "post-execution-history",
+          failureKind: error instanceof Error ? error.name : typeof error,
+        }),
+      );
+    throw error;
   } finally {
     try {
+      phase("browser-closing");
       await browser?.close();
+      phase("browser-closed");
     } finally {
       try {
+        phase("worker-stopping");
         if (worker) await stop(worker.child);
+        phase("worker-stopped");
       } finally {
         try {
+          phase("anvil-stopping");
           if (anvil) await stop(anvil.child);
+          phase("anvil-stopped");
         } finally {
+          phase("bridge-closing");
           if (bridge.listening) {
             bridge.closeAllConnections();
             await new Promise<void>((done, reject) =>
               bridge.close((error) => (error ? reject(error) : done())),
             );
           }
+          phase("bridge-closed");
           await rm(directory, { recursive: true, force: true });
+          phase("temporary-directory-removed");
         }
       }
     }
