@@ -1,6 +1,6 @@
 # Implementation state
 
-Updated 22 October 2026. This page describes supported behavior, the deployed
+Updated 23 October 2026. This page describes supported behavior, the deployed
 release and remaining gates. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
@@ -10,10 +10,25 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #191](https://github.com/paulbalaji/safu.biz/pull/191), `7bdc721edb34edb9ad1eb33ca44fb56108fab345`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #191](https://github.com/paulbalaji/safu.biz/pull/191), source `7bdc721edb34edb9ad1eb33ca44fb56108fab345`, Worker `c4d7e8c0-1b99-434a-88e3-25584692aceb` at 100% traffic. |
+| Main      | [PR #192](https://github.com/paulbalaji/safu.biz/pull/192), `e1a46abf686e077442761ec84a9f93bff9f8dd76`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #192](https://github.com/paulbalaji/safu.biz/pull/192), source `e1a46abf686e077442761ec84a9f93bff9f8dd76`, Worker `611faa2f-3cca-44ab-960f-27a60cb7bb74` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #192 keeps routine completed import text available to assistive technology
+while quieting it on transaction lists. Active progress, cancellation, failures
+and retention notices stay visible. The complete Chromium Activity, WebKit
+Activity and two-engine Overview campaigns passed: 162 state records and 154
+captures. Independent review checked artifact hashes and selected images; this
+is not a claim that every image received manual review. An initial fixture
+failure was preserved and its idle barrier corrected before fresh complete runs.
+All sixteen PR and sixteen distinct main checks passed. The immutable release
+matched the qualified source and App output, preserved Core and compiled backend
+bytes, and passed all 140 exact-byte asset reads plus before-and-after protected,
+retained and disabled-route checks. Original retained bytes and expiry were
+unchanged. Marketing assets matched the released PR #184 output; its management
+version was not freshly queried. Physical-wallet and complete workflow acceptance
+remain separate gates.
 
 PR #182 added bounded catch-up for the visible pending window, preserving raw
 source observations and current-account fences. PR #183 quieted clean-zero
