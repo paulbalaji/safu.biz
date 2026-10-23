@@ -10,10 +10,19 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #192](https://github.com/paulbalaji/safu.biz/pull/192), `e1a46abf686e077442761ec84a9f93bff9f8dd76`; all sixteen PR and exact-main checks passed.                          |
+| Main      | [PR #193](https://github.com/paulbalaji/safu.biz/pull/193), `d1d27f25a4a722c776893c358a8567373584111e`; all sixteen PR and exact-main checks passed.                          |
 | App       | [PR #192](https://github.com/paulbalaji/safu.biz/pull/192), source `e1a46abf686e077442761ec84a9f93bff9f8dd76`, Worker `611faa2f-3cca-44ab-960f-27a60cb7bb74` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #193 qualifies API Kit 4.2 confirmation refusal after a trusted synthetic
+owner-set change. The new four-request profile, original 32/four/32 profiles,
+49 HTTP/store tests, required checks and build passed. All sixteen PR and sixteen
+distinct main checks passed. The merged-main build and output witness matched
+the released PR #192 App, Core, marketing and compiled service files, so no new
+App deployment was performed. This local injected transport does not establish
+a real on-chain owner transition or resolve the separate external held-upload
+ingress qualification gap. Native and compatibility routes remain disabled.
 
 PR #192 keeps routine completed import text available to assistive technology
 while quieting it on transaction lists. Active progress, cancellation, failures

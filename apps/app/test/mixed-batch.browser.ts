@@ -815,6 +815,21 @@ async function campaign(engine: string, width: number) {
             .trim(),
           targetAtomic: code?.getClientRects().length === 1,
           targetFits: codeBox !== undefined && codeBox.x >= box.x && codeBox.right <= box.right,
+          targetRectangles: Array.from(code?.getClientRects() ?? [], (rect) => ({
+            left: rect.left,
+            right: rect.right,
+            top: rect.top,
+            bottom: rect.bottom,
+          })),
+          summaryBounds: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
+          targetStyle: code
+            ? {
+                display: getComputedStyle(code).display,
+                whiteSpace: getComputedStyle(code).whiteSpace,
+                overflowWrap: getComputedStyle(code).overflowWrap,
+                font: getComputedStyle(code).fontFamily,
+              }
+            : undefined,
           height: box.height,
           radius: getComputedStyle(element).borderRadius,
           secondaryFont: getComputedStyle(element.querySelector("small") ?? element).fontFamily,
@@ -836,7 +851,7 @@ async function campaign(engine: string, width: number) {
       assert.equal(state.valueWidth, 1);
       assert.equal(state.valueHeight, 1);
       assert.equal(state.bytes, `${(action.data.length - 2) / 2} calldata bytes`);
-      assert.equal(state.targetAtomic && state.targetFits, true);
+      assert.equal(state.targetAtomic && state.targetFits, true, JSON.stringify({ index, state }));
       assert.ok(state.height >= 44);
       assert.equal(state.radius, "4px");
       assert.equal(state.secondaryFont, state.sans);
