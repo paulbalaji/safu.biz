@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BATCH_LIMITS } from "@safu/core/batch";
 import type { SafeStateSnapshot, SafeTokenReference } from "@safu/core";
-import { formatUnits, zeroAddress } from "viem";
+import { formatUnits, isAddress, zeroAddress } from "viem";
 import {
   type BatchDraft,
   type BatchRow,
@@ -219,7 +219,7 @@ export function BatchComposer({
               </div>
             ) : (
               <button
-                className="batch-row-summary"
+                className={`batch-row-summary${entry.kind === "raw" ? " batch-raw-summary" : ""}`}
                 type="button"
                 data-testid="edit-batch-action"
                 aria-expanded={focused === entry.id}
@@ -227,20 +227,38 @@ export function BatchComposer({
                 onClick={() => setFocused(focused === entry.id ? undefined : entry.id)}
               >
                 <span>
-                  {entry.kind === "token"
-                    ? entry.token || "Choose token"
-                    : entry.kind === "raw"
-                      ? entry.target || "Enter target"
-                      : entry.draft.target || "Choose contract"}
+                  {entry.kind === "token" ? (
+                    entry.token || "Choose token"
+                  ) : entry.kind === "raw" ? (
+                    isAddress(entry.target) ? (
+                      <>
+                        <code aria-hidden="true">
+                          {entry.target.slice(0, 6)}…{entry.target.slice(-4)}
+                        </code>
+                        <span className="sr-only batch-raw-target-full">Target {entry.target}</span>
+                      </>
+                    ) : (
+                      entry.target || "Enter target"
+                    )
+                  ) : (
+                    entry.draft.target || "Choose contract"
+                  )}
                 </span>
                 <small>
-                  {entry.kind === "token"
-                    ? `${entry.amount || "—"} · ${entry.recipient || "Choose recipient"}`
-                    : entry.kind === "raw"
-                      ? `${entry.value} native base units · ${(entry.data.length - 2) / 2} calldata bytes`
-                      : entry.call
-                        ? entry.draft.signature
-                        : "Apply a function and arguments"}
+                  {entry.kind === "token" ? (
+                    `${entry.amount || "—"} · ${entry.recipient || "Choose recipient"}`
+                  ) : entry.kind === "raw" ? (
+                    <>
+                      <span className={`batch-raw-value${entry.value === "0" ? " sr-only" : ""}`}>
+                        {entry.value} native base units ·{" "}
+                      </span>
+                      {(entry.data.length - 2) / 2} calldata bytes
+                    </>
+                  ) : entry.call ? (
+                    entry.draft.signature
+                  ) : (
+                    "Apply a function and arguments"
+                  )}
                 </small>
                 <b>{focused === entry.id ? "Close editor" : "Edit action"}</b>
               </button>
