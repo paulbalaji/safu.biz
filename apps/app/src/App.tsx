@@ -5026,12 +5026,13 @@ export function App() {
             <div
               className={
                 view === "overview" &&
-                accountSection === "overview" &&
+                (accountSection === "overview" ||
+                  (accountSection === "transactions" && !transactionHash && !incomingReference)) &&
                 !activityBusy &&
                 activityQueue.length === 0 &&
                 activityMessage ===
                   "Transaction import checks finished. Each category shows what was available."
-                  ? "overview-import-complete"
+                  ? "activity-import-complete"
                   : "message"
               }
               role="status"
