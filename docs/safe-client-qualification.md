@@ -151,6 +151,34 @@ public-provider, activation, complete Transaction Service or execution acceptanc
 The original 32-request default and four-request configured-Safe profiles keep
 their original bodies and bounds.
 
+### Current-owner refusal profile
+
+A separate opt-in profile is prepared; its local execution and CI qualification
+are pending. Run it with a fresh report path:
+
+```sh
+SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$CURRENT_OWNER_REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+```
+
+All three opt-in profiles are mutually exclusive. This profile requires exactly
+four requests within the unchanged 20-second deadline: an SDK proposal, a native
+baseline read, an SDK confirmation refused with structured 422, and a native
+postcondition read. Only the trusted synthetic inspection changes its current
+owners after the baseline; the remaining owner set still supports its threshold.
+The SDK submits the exact previously retained signature to check that an explicit
+idempotent retry still requires fresh current-owner admission. The refusal must
+not trigger automatic retries or a hosted fallback. The canonical record,
+signatures, original observation, expiry and alarm must remain unchanged.
+
+The authorized refusal retains its normal rate charge; this is not a zero-SQL
+refusal. Six bounded direct SQLite postcondition SELECTs are declared separately
+from HTTP and controller counters. This profile does not prove a real on-chain
+owner transition, signing quorum, Worker transport or production activation.
+The original default, configured-Safe and gateway-rate profiles keep their bodies
+and 32-, four- and 32-request bounds.
+
 ### Default and configured-Safe profiles
 
 The configured-Safe profile requires exactly four HTTP requests: SDK proposal

@@ -91,6 +91,9 @@ jobs:
       - name: Qualify API Kit gateway rate refusal and explicit retry
         timeout-minutes: 1
         run: SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-rate-limit.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+      - name: Qualify API Kit current-owner confirmation refusal
+        timeout-minutes: 1
+        run: SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-current-owner.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
       - name: Check formatting, native quality, types, and quality lifecycle tests
         run: pnpm check
       - name: Run behavior and contract tests with bounded workspace concurrency
