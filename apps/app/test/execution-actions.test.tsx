@@ -158,11 +158,27 @@ describe("deferred execution disclosure", () => {
 
     expect(markup.indexOf('data-testid="automatic-execution-status"')).toBeLessThan(details);
     expect(markup.indexOf('data-testid="execution-error"')).toBeLessThan(details);
-    expect(markup.indexOf('data-testid="execution-connect-wallet"')).toBeGreaterThan(details);
+    expect(markup.indexOf('data-testid="execution-connect-wallet"')).toBeLessThan(details);
   });
 });
 
 describe("compact Review execution hierarchy", () => {
+  it("keeps the fee-wallet action before collapsed supporting details and preserves the blocker", () => {
+    const markup = render({
+      compact: true,
+      disabledReason: "Connect a wallet to pay network fees. It does not need to be a Safe owner.",
+      onConnectWallet: connectWallet,
+    });
+
+    expect(markup).toContain("Connect a wallet to pay network fees.");
+    expect(markup.indexOf('data-testid="execution-connect-wallet"')).toBeLessThan(
+      markup.indexOf('data-testid="execution-details"'),
+    );
+    expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+    expect(markup).toMatch(/data-testid="execute-transaction"[^>]*disabled/);
+    expect(markup.match(/data-testid="execution-connect-wallet"/g)).toHaveLength(1);
+  });
+
   it("defers idle execution furniture while keeping the actual controls mounted", () => {
     const markup = render({
       compact: true,

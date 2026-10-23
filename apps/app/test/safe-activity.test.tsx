@@ -147,6 +147,46 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("preserves duplicated ordinary source evidence but never admits it as a fresh Pending head", async () => {
+  const { storage, data } = memory();
+  bookmarks(storage);
+  const partial = page({ examined: 2, duplicates: 1 });
+  const initial = await saveSafeActivityPage([], partial, mutation(storage));
+  expect(initial.persisted).toBe(true);
+  const clean = page({ nonceFloor: "7", retrievedAt: "2026-10-17T00:00:00Z" });
+  const previous = await saveSafeActivityPage(initial.accounts, clean, mutation(storage));
+  const scope = { chainId: 1, safe };
+  const refusal = { checkedAt: Date.parse("2026-10-17T00:00:00Z"), outcome: "unavailable" };
+  data.set(
+    SAFE_ACTIVITY_KEY,
+    JSON.stringify({
+      schemaVersion: "safu.safe-activity.v7",
+      generation: "legacy",
+      entries: previous.accounts.flatMap((account) => account.entries),
+      scopes: [{ ...scope, epoch: "legacy", automatic: true, pendingRefresh: refusal }],
+    }),
+  );
+  const before = data.get(SAFE_ACTIVITY_KEY);
+  const writes = storage.setItem.mock.calls.length;
+  const duplicate = page({
+    nonceFloor: "7",
+    retrievedAt: "2026-10-18T00:00:00Z",
+    examined: 2,
+    duplicates: 1,
+  });
+  const result = await saveSafeActivityPage(previous.accounts, duplicate, {
+    ...mutation(storage),
+    refreshFence: activityRefreshFence(loadSafeActivity(storage), scope, "pending"),
+  });
+  expect(result).toMatchObject({ persisted: false, skipped: "existing" });
+  expect(data.get(SAFE_ACTIVITY_KEY)).toBe(before);
+  expect(storage.setItem.mock.calls.length).toBe(writes);
+  const stored = loadSafeActivity(storage);
+  expect(latestPendingWindow(stored.accounts[0])).toEqual([clean]);
+  expect(ordinaryActivityPages(stored.accounts[0])).toEqual([partial]);
+  expect(stored.scopes?.[0]?.pendingRefresh).toEqual(refusal);
+});
+
 describe("bounded History observations", () => {
   const scope = { chainId: 1, safe };
   const oldAt = "2026-10-16T00:00:00Z";

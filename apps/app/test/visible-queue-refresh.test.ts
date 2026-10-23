@@ -395,6 +395,160 @@ describe("selected visible queue freshness", () => {
     expect(await f.run()).toMatchObject({ kind: "page", result: { persisted: true } });
     expect(f.acquire).not.toHaveBeenCalled();
   });
+  it("does not reuse a duplicated known Pending head as a fresh observation", async () => {
+    const f = fixture();
+    f.known.mockResolvedValue(
+      safeImportPageSchema.parse({ ...page("pending", now), examined: 1, duplicates: 1 }),
+    );
+    f.acquire.mockResolvedValue({ ...page("pending", now), status: "unavailable" });
+    const before = loadSafeActivity(f.storage).accounts;
+    expect(await f.run()).toMatchObject({
+      kind: "failure",
+      failure: { outcome: "unavailable" },
+    });
+    expect(f.acquire).toHaveBeenCalledOnce();
+    expect(loadSafeActivity(f.storage).accounts).toEqual(before);
+    expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page());
+    expect(loadSafeActivity(f.storage).scopes?.[0]?.pendingRefresh?.outcome).toBe("unavailable");
+  });
+  it("refuses a duplicated one-page Pending job without advancing freshness or clearing its failure", async () => {
+    const f = fixture();
+    const initial = loadSafeActivity(f.storage);
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v7",
+        generation: "legacy",
+        scopes: [
+          {
+            ...scope,
+            epoch: "legacy",
+            automatic: true,
+            pendingRefresh: { checkedAt: now - VISIBLE_QUEUE_FRESH_MS, outcome: "unavailable" },
+          },
+        ],
+        entries: initial.accounts.flatMap((account) => account.entries),
+      }),
+    );
+    const before = loadSafeActivity(f.storage).accounts;
+    const duplicate = safeImportPageSchema.parse({
+      ...page("pending", now),
+      nonceFloor: "9",
+      examined: 2,
+      duplicates: 2,
+      hasMore: true,
+      nextOffset: 2,
+    });
+    const handle = {
+      scope,
+      jobId: "cd".repeat(32),
+      capability: "350fd1a5-532a-4bb3-940e-bce9d605570b",
+      expiresAt: new Date(now + 600000).toISOString(),
+    };
+    const methods: string[] = [];
+    const fetcher: typeof fetch = async (_input, init) => {
+      const method = init?.method ?? "GET";
+      methods.push(method);
+      if (method === "POST") {
+        expect(JSON.parse(String(init?.body))).toEqual({
+          ...scope,
+          purpose: "visible-pending-refresh",
+          nonceFloor: "9",
+        });
+        return Response.json(handle);
+      }
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      return Response.json({
+        schemaVersion: "safu.import-job.v1",
+        scope,
+        state: "complete",
+        expiresAt: handle.expiresAt,
+        page: duplicate,
+      });
+    };
+    const client = createImportJobClient(fetcher, { storage: null });
+    const refresh = new VisibleQueueRefresh();
+    const options = {
+      ...f.options,
+      recurrent: true,
+      onAdmitted: async () => "9",
+      acquire: (
+        input: Parameters<typeof client.refreshActivityPages>[0],
+        signal: AbortSignal,
+        floor?: string,
+      ) => client.refreshActivityPages(input, signal, "pending", floor),
+    };
+    expect(await refresh.run(scope, options)).toMatchObject({
+      kind: "failure",
+      failure: { outcome: "partial", checkedAt: now },
+    });
+    const stored = loadSafeActivity(f.storage);
+    expect(stored.accounts).toEqual(before);
+    expect(pendingActivityPage(stored, scope)).toEqual(page());
+    expect(stored.scopes?.[0]?.pendingRefresh).toEqual({ checkedAt: now, outcome: "partial" });
+    expect(methods).toEqual(["POST", "GET", "DELETE"]);
+    expect(await refresh.run(scope, { ...options, now: () => now + 60000 })).toBeUndefined();
+    expect(methods).toEqual(["POST", "GET", "DELETE"]);
+  });
+  it("discards an old selected account's late page while the newly selected account refreshes", async () => {
+    const f = fixture();
+    const otherScope = { ...scope, safe: "0x2222222222222222222222222222222222222222" as const };
+    saveSavedSafes(
+      upsertSavedSafe(upsertSavedSafe([], { ...scope, name: "First" }), {
+        ...otherScope,
+        name: "Second",
+      }),
+      f.storage,
+    );
+    const otherPending = { ...page(), ...otherScope };
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v3",
+        generation: "legacy",
+        scopes: [],
+        pages: [page(), f.history, otherPending, { ...f.history, ...otherScope }],
+      }),
+    );
+    let finishOld: (snapshot: SafeImportPage) => void = () => {};
+    let started: () => void = () => {};
+    const acquiring = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const refresh = new VisibleQueueRefresh();
+    const old = refresh.run(scope, {
+      ...f.options,
+      acquire: async () => {
+        started();
+        return {
+          pages: [
+            await new Promise<SafeImportPage>((resolve) => {
+              finishOld = resolve;
+            }),
+          ],
+        };
+      },
+    });
+    const rejectedOld = expect(old).rejects.toThrow("Selected account changed");
+    await acquiring;
+    f.controller.abort(new DOMException("Selected account changed", "AbortError"));
+    const fresh = { ...page("pending", now), ...otherScope };
+    const writes = f.storage.setItem.mock.calls.length;
+    expect(
+      await refresh.run(otherScope, {
+        ...f.options,
+        signal: new AbortController().signal,
+        acquire: async () => ({ pages: [fresh] }),
+      }),
+    ).toMatchObject({ kind: "page", result: { persisted: true } });
+    finishOld(page("pending", now));
+    await rejectedOld;
+    const stored = loadSafeActivity(f.storage);
+    expect(activityPage(stored, scope, "pending")).toEqual(page());
+    expect(activityPage(stored, otherScope, "pending")).toEqual(fresh);
+    expect(stored.scopes?.some((state) => state.pendingRefresh)).not.toBe(true);
+    expect(f.storage.setItem.mock.calls.length - writes).toBe(1);
+  });
   it("makes fresh visits request-free", async () => {
     const f = fixture();
     f.data.set(

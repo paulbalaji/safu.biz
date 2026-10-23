@@ -1,4 +1,8 @@
-import { revealExactTransactionFields, openActivityCategory } from "./account-ui-fixture.js";
+import {
+  revealExactTransactionFields,
+  openActivityCategory,
+  openActivityStorage,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -7,6 +11,7 @@ import { type Address, type Hex } from "viem";
 import {
   apiErrorSchema,
   safeBalanceSchema,
+  safeStateSchema,
   encodeExecuteTransaction,
   parseProposal,
   validateAndPackSignatures,
@@ -15,6 +20,7 @@ import {
 } from "@safu/core";
 import { safeImportTransactionSchema, safeImportPageSchema } from "@safu/core/safe-import";
 import { z } from "zod";
+import { parseProposalApprovalHandoff } from "../src/proposal-approval-handoff.js";
 
 interface Input {
   origin: string;
@@ -30,6 +36,11 @@ interface Input {
   rpcCalls(): readonly { method: string; params?: unknown[] | undefined }[];
   removeSource(): void;
   submit(transaction: { data: Hex; gas: bigint; gasPrice: bigint }): Promise<Hex>;
+  publishMinedHistory?(transactionHash: Hex): Promise<{
+    transactionHash: Hex;
+    blockNumber: string;
+    blockHash: Hex;
+  }>;
 }
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -353,9 +364,10 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     );
     assert.match(await history.innerText(), /Reported block 42/);
     assert.equal(methods.length, 0, "Import never connects, signs or submits automatically");
-    const geometry: { stage: "overview" | "review"; width: number; scroll: number }[] = [];
-    async function capture(stage: "overview" | "review") {
-      await [320, 390, 768, 1280].reduce(async (previous, width) => {
+    type Stage = "overview" | "review" | "executed" | "executed-history";
+    const geometry: { stage: Stage; width: number; scroll: number }[] = [];
+    async function capture(stage: Stage, widths = [320, 390, 768, 1280]) {
+      await widths.reduce(async (previous, width) => {
         await previous;
         await page.setViewportSize({ width, height: 900 });
         if (stage === "review") await fields(page, input.proposal);
@@ -473,14 +485,39 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     const balanceReadsBeforeSend = api.filter(
       (entry) => new URL(entry.path, origin).pathname === "/api/balance",
     ).length;
+    const safeReadsBeforeSend = api.filter(
+      (entry) => new URL(entry.path, origin).pathname === "/api/safe",
+    ).length;
     let refreshedBalanceBody: Buffer | undefined;
+    let refreshedSafeBody: Buffer | undefined;
     let balanceCaptureFailure: unknown;
+    let safeCaptureFailure: unknown;
     let finishBalance: (() => void) | undefined;
     let balanceTimer: ReturnType<typeof setTimeout> | undefined;
     const refreshedBalance = new Promise<void>((done) => {
       finishBalance = done;
     });
     const balancePattern = `${origin}/api/balance?*`;
+    const safePattern = `${origin}/api/safe?*`;
+    const captureSafe = async (route: Route) => {
+      try {
+        const url = new URL(route.request().url());
+        assert.equal(route.request().method(), "GET");
+        assert.deepEqual([...url.searchParams.entries()].sort(), [
+          ["address", input.safe],
+          ["chainId", "31337"],
+        ]);
+        const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+        const body = await response.body();
+        assert.equal(response.status(), 200);
+        assert.ok(body.byteLength <= 4096);
+        refreshedSafeBody = body;
+        await route.fulfill({ response, body });
+      } catch (failure) {
+        safeCaptureFailure = failure;
+        await route.abort();
+      }
+    };
     const captureBalance = async (route: Route) => {
       try {
         const url = new URL(route.request().url());
@@ -505,6 +542,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       }
     };
     await page.route(balancePattern, captureBalance);
+    await page.route(safePattern, captureSafe);
     balanceTimer = setTimeout(() => {
       balanceCaptureFailure = new Error("Verified native balance response timed out");
       finishBalance?.();
@@ -528,10 +566,23 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         .waitFor();
       await refreshedBalance;
       if (balanceCaptureFailure) throw balanceCaptureFailure;
+      if (safeCaptureFailure) throw safeCaptureFailure;
+      await page.getByTestId("safe-nonce").filter({ hasText: /^1$/ }).waitFor();
     } finally {
       clearTimeout(balanceTimer);
       await page.unroute(balancePattern, captureBalance);
+      await page.unroute(safePattern, captureSafe);
     }
+    assert.ok(refreshedSafeBody);
+    const refreshedSafe = safeStateSchema.parse(JSON.parse(refreshedSafeBody.toString("utf8")));
+    assert.equal(refreshedSafe.chainId, input.proposal.chainId);
+    assert.equal(refreshedSafe.safe, input.safe);
+    assert.equal(refreshedSafe.nonce, "1");
+    assert.equal(
+      api.filter((entry) => new URL(entry.path, origin).pathname === "/api/safe").length,
+      safeReadsBeforeSend + 1,
+      "Verified execution refreshes selected Safe state exactly once",
+    );
     assert.ok(refreshedBalanceBody);
     const balance = safeBalanceSchema.parse(JSON.parse(refreshedBalanceBody.toString("utf8")));
     assert.equal(balance.safe, input.safe);
@@ -584,6 +635,126 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
           JSON.stringify(entry.params) === JSON.stringify([input.safe, "erc20", { maxCount: 8 }]),
       ),
     );
+    let postExecutionHistory:
+      | {
+          mined: { transactionHash: Hex; blockNumber: string; blockHash: Hex };
+          pages: z.infer<typeof storeSchema>["entries"];
+          sourceReads: number;
+          explicitClearAndImport: boolean;
+          sourceProvenanceVerified: boolean;
+        }
+      | undefined;
+    if (input.publishMinedHistory) {
+      assert.ok(transactionHash);
+      // The index can change only after the actual owned receipt/nonce/effect
+      // assertions pass. Existing unavailable-source/default behavior stays intact.
+      const mined = await input.publishMinedHistory(transactionHash);
+      assert.equal(mined.transactionHash, transactionHash);
+      await capture("executed", [390, 1280]);
+      assert.equal(input.sourceCalls().length, 3);
+      const beforeHistoryRpc = input.rpcCalls().length;
+      const beforeHistoryMethods = methods.slice();
+      const beforeHistorySimulation = api.filter(
+        (entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate",
+      ).length;
+      const beforeHistoryReceipt = api.filter(
+        (entry) => new URL(entry.path, origin).pathname === "/api/execution",
+      ).length;
+      const handoffDownload = page.waitForEvent("download");
+      await page.getByTestId("export-handoff").click();
+      const handoffPath = await (await handoffDownload).path();
+      assert.ok(handoffPath);
+      const handoff = parseProposalApprovalHandoff(JSON.parse(await readFile(handoffPath, "utf8")));
+      assert.deepEqual(handoff.proposal, input.proposal);
+      assert.deepEqual(handoff.approvals, sorted(input.signatures));
+      await page
+        .getByTestId("approval-message")
+        .filter({ hasText: "Proposal and approvals handoff downloaded" })
+        .waitFor();
+      await openActivityCategory(page, "history");
+      await openActivityStorage(page);
+      // Source-end ordinary pages expose no refresh control. Use the actual
+      // explicit clear/import UI, never seed or rewrite browser storage.
+      await page.getByTestId("clear-safe-activity").click();
+      const importHistory = page.getByTestId("continue-safe-activity-history");
+      await importHistory.waitFor();
+      assert.equal(
+        input.sourceCalls().length,
+        3,
+        "Clearing the local snapshot makes no source request",
+      );
+      const loaded = page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.origin === origin &&
+          url.pathname === "/api/safe-import" &&
+          url.searchParams.get("kind") === "pending" &&
+          response.request().method() === "GET"
+        );
+      });
+      await importHistory.click();
+      const pendingResponse = await loaded;
+      assert.equal(pendingResponse.status(), 200);
+      assert.equal(await pendingResponse.finished(), null);
+      await page.getByTestId("continue-safe-activity-pending").waitFor({ state: "detached" });
+      const executedRow = page.locator(
+        `[data-testid="safe-activity-history"] [data-testid="safe-activity-row"][data-proposal-hash="${input.proposal.safeTxHash}"]`,
+      );
+      await executedRow.waitFor();
+      const finalText = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+      assert.ok(finalText);
+      const finalStore = storeSchema.parse(JSON.parse(finalText));
+      const historyPage = finalStore.entries.find((entry) => entry.page.kind === "history")?.page;
+      const pendingPage = finalStore.entries.find((entry) => entry.page.kind === "pending")?.page;
+      assert.ok(historyPage && pendingPage);
+      assert.equal(historyPage.status, "ok");
+      assert.equal(historyPage.rows.length, 1);
+      const executed = historyPage.rows[0];
+      assert.ok(executed);
+      assert.deepEqual(executed.proposal, input.proposal);
+      assert.equal(executed.source.isExecuted, true);
+      assert.equal(executed.source.isSuccessful, true);
+      assert.equal(executed.source.transactionHash, mined.transactionHash);
+      assert.equal(executed.source.blockNumber, mined.blockNumber);
+      assert.equal(executed.source.executionDate, null, "Unknown source timestamp stays unknown");
+      assert.equal(pendingPage.status, "ok");
+      assert.equal(pendingPage.rows.length, 0);
+      assert.equal(pendingPage.hasMore, false);
+      assert.equal(historyPage.hasMore, false);
+      await executedRow.getByTestId("toggle-activity-details").click();
+      await executedRow.getByText("Source details", { exact: true }).click();
+      assert.match(
+        await executedRow.innerText(),
+        /not a checked receipt, asset effect or finality proof/i,
+      );
+      assert.ok((await executedRow.innerText()).includes(mined.transactionHash));
+      assert.ok((await executedRow.innerText()).includes(`Reported block ${mined.blockNumber}`));
+      assert.equal(await executedRow.getByTestId("open-imported-proposal").count(), 0);
+      await capture("executed-history", [390, 1280]);
+      assert.equal(input.sourceCalls().length, 5);
+      assert.equal(
+        input.rpcCalls().length,
+        beforeHistoryRpc,
+        "Local History import adds no chain-authority lookup",
+      );
+      assert.deepEqual(methods, beforeHistoryMethods);
+      assert.equal(
+        api.filter((entry) => new URL(entry.path, origin).pathname === "/api/proposal/simulate")
+          .length,
+        beforeHistorySimulation,
+      );
+      assert.equal(
+        api.filter((entry) => new URL(entry.path, origin).pathname === "/api/execution").length,
+        beforeHistoryReceipt,
+      );
+      postExecutionHistory = {
+        mined,
+        pages: finalStore.entries,
+        sourceReads: 5,
+        explicitClearAndImport: true,
+        sourceProvenanceVerified: false,
+      };
+    }
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     return {
@@ -593,6 +764,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       tokenConsoleErrors,
       verifiedNativeBalance: balance.balance,
       verifiedNativeRefreshes: 1,
+      verifiedSafeNonce: refreshedSafe.nonce,
+      verifiedSafeRefreshes: 1,
       transactionHash,
       api,
       walletMethods: methods,
@@ -604,10 +777,21 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       mismatchedSourceLabelsRejected: 2,
       originalNativeApprovalsPreserved: 1,
       unsupportedApprovalsExcluded: 1,
+      ...(postExecutionHistory ? { postExecutionHistory } : {}),
     };
   } catch (error) {
     const page = context.pages()[0];
     if (page) {
+      const sourceCalls = input.sourceCalls();
+      const rpcCalls = input.rpcCalls();
+      const rpcEvidence: ReturnType<Input["rpcCalls"]>[number][] = [];
+      let rpcEvidenceBytes = 0;
+      for (const packet of rpcCalls) {
+        const bytes = Buffer.byteLength(JSON.stringify(packet));
+        if (rpcEvidence.length >= 128 || rpcEvidenceBytes + bytes > 65536) break;
+        rpcEvidence.push(packet);
+        rpcEvidenceBytes += bytes;
+      }
       await writeFile(
         join(input.reportDirectory, "failure.json"),
         JSON.stringify(
@@ -620,6 +804,12 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
             refreshedSource,
             expectedTokenFailures,
             tokenConsoleErrors,
+            sourceCalls: sourceCalls.slice(0, 8),
+            sourceCallCount: sourceCalls.length,
+            sourceCallsTruncated: sourceCalls.length > 8,
+            rpcCalls: rpcEvidence,
+            rpcCallCount: rpcCalls.length,
+            rpcCallsTruncated: rpcEvidence.length !== rpcCalls.length,
             body: await page.locator("body").innerText(),
           },
           null,

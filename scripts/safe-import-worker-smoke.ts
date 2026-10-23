@@ -112,6 +112,9 @@ async function eventually(check: () => Promise<void>, deadline: number): Promise
 async function main() {
   assert.equal(process.versions.node, "26.12.1");
   const reportPath = process.env.SAFU_SAFE_IMPORT_REPORT;
+  const historyProfile = process.env.SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY;
+  assert.ok(historyProfile === undefined || historyProfile === "1");
+  const postExecutionHistory = historyProfile === "1";
   if (
     reportPath &&
     (!isAbsolute(reportPath) || !relative(resolve(), reportPath).startsWith(`..${sep}`))
@@ -454,6 +457,28 @@ async function main() {
     }, Date.now() + 30_000);
     browser = await chromium.launch({ headless: true });
     const beforeRecipient = await client.getBalance({ address: recipient });
+    async function verifyExecution(hash: Hex) {
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
+      assert.equal(
+        await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+        1n,
+      );
+      assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
+      return receipt;
+    }
+    let verified: ReturnType<typeof verifyExecution> | undefined;
+    let verifiedHash: Hex | undefined;
+    function verifiedOnce(hash: Hex) {
+      if (verified) {
+        assert.equal(hash, verifiedHash);
+        return verified;
+      }
+      verifiedHash = hash;
+      verified = verifyExecution(hash);
+      return verified;
+    }
+    let executedIndexRow: ReturnType<typeof row> | undefined;
     const browserResult = await runSafeImportWorkerBrowser(browser, {
       origin,
       safe,
@@ -472,21 +497,60 @@ async function main() {
       },
       submit: (transaction) =>
         wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
+      ...(postExecutionHistory
+        ? {
+            publishMinedHistory: async (transactionHash: Hex) => {
+              assert.equal(sourceAvailable, false);
+              assert.equal(sourceLedger.length, 3);
+              assert.equal(executedIndexRow, undefined, "Publish the mined index observation once");
+              const receipt = await verifiedOnce(transactionHash);
+              assert.ok(receipt.blockNumber <= BigInt(Number.MAX_SAFE_INTEGER));
+              executedIndexRow = {
+                ...row(proposal, true),
+                transactionHash: receipt.transactionHash,
+                blockNumber: Number(receipt.blockNumber),
+                executionDate: null,
+              };
+              sources = {
+                path: sources.path,
+                detailPath: sources.detailPath,
+                pending: { count: 0, next: null, results: [] },
+                history: { count: 1, next: null, results: [executedIndexRow] },
+              };
+              sourceAvailable = true;
+              return {
+                transactionHash: receipt.transactionHash,
+                blockNumber: receipt.blockNumber.toString(),
+                blockHash: receipt.blockHash,
+              };
+            },
+          }
+        : {}),
     });
-    const receipt = await client.waitForTransactionReceipt({ hash: browserResult.transactionHash });
-    assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
-    assert.equal(
-      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
-      1n,
-    );
-    assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
+    const receipt = await verifiedOnce(browserResult.transactionHash);
     assert.equal(
       sourceLedger.length,
-      3,
-      "Exactly pending/history pages plus one explicit Review detail read",
+      postExecutionHistory ? 5 : 3,
+      "Original pending/history and exact-hash Review; opt-in adds mined History and empty Pending",
     );
     assert.equal(sourceLedger.filter((call) => !call.available).length, 1);
     assert.equal(new URL(sourceLedger[2]?.url ?? "").pathname, sources.detailPath);
+    if (postExecutionHistory) {
+      assert.deepEqual(
+        sourceLedger.slice(3).map((call) => ({
+          executed: new URL(call.url).searchParams.get("executed"),
+          offset: new URL(call.url).searchParams.get("offset"),
+          available: call.available,
+        })),
+        [
+          { executed: "true", offset: "0", available: true },
+          { executed: "false", offset: "0", available: true },
+        ],
+      );
+      assert.ok(executedIndexRow);
+      assert.equal(executedIndexRow.safeTxHash, proposal.safeTxHash);
+      assert.equal(executedIndexRow.transactionHash, receipt.transactionHash);
+    }
     const report = {
       qualification:
         "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine mixed typed/native2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send; original native signature bytes retained. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",
@@ -503,6 +567,15 @@ async function main() {
       },
       source: sourceLedger,
       rpc: rpcLedger,
+      ...(postExecutionHistory
+        ? {
+            profile: "post-execution-history",
+            executedIndexRow,
+            sourceLimit: 5,
+            qualificationBoundary:
+              "Owned index-consumer witness derived only after the actual verified Anvil receipt. Fresh History remains a source claim, not a checked receipt or upstream-index guarantee.",
+          }
+        : {}),
     };
     if (reportPath) {
       await mkdir(dirname(reportPath), { recursive: true });

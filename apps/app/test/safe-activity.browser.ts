@@ -2532,6 +2532,12 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       () => document.querySelector("[data-testid=approval-count]")?.textContent?.trim() === "2 / 2",
     );
     assert.equal(await page.getByTestId("timeline-verified-signature").count(), 2);
+    assert.match(
+      await page.getByTestId("execution-actions").locator(".execution-refusal").innerText(),
+      /This queued proposal cannot execute until Safe nonce 9 is current\./,
+    );
+    assert.equal(await page.getByTestId("execution-connect-wallet").count(), 0);
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
     assert.equal(await page.getByTestId("activity-source-refresh").isVisible(), true);
     assert.equal(
       (await page.getByTestId("proposal-hash").textContent())?.trim(),

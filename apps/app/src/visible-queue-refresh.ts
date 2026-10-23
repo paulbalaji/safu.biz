@@ -211,6 +211,7 @@ export class VisibleQueueRefresh {
             known.status === "ok" &&
             known.nonceFloor === nonceFloor &&
             known.rejected === 0 &&
+            known.duplicates === 0 &&
             Date.parse(known.retrievedAt) > Date.parse(page.retrievedAt) &&
             recentQueueCheck(Date.parse(known.retrievedAt), now(), freshMs)
           )
@@ -324,6 +325,7 @@ export class VisibleQueueRefresh {
             next.nonceFloor !== nonceFloor ||
             next.status !== "ok" ||
             next.rejected !== 0 ||
+            next.duplicates !== 0 ||
             Date.parse(next.retrievedAt) > now() ||
             Date.parse(next.retrievedAt) <= Date.parse(page.retrievedAt)
           )

@@ -18,7 +18,7 @@ import {
   validateOwnerSignatures,
   type SafeProposal,
 } from "@safu/core";
-import { numberToHex, zeroAddress, type Address } from "viem";
+import { numberToHex, toEventSelector, zeroAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   createProposalApprovalHandoff,
@@ -93,6 +93,10 @@ const walletCalls: string[] = [];
 let account = payer.address;
 let chain = 31337;
 let rejectSignature = false;
+let executionIncluded = false;
+let executionFailed = false;
+let accountReadbackFails = false;
+let accountReadbackBlock = "123";
 let mode: "current" | "future" | "stale" | "unknown" | "removed" | "inconsistent" | "three-owner" =
   "current";
 function inspectionHold() {
@@ -256,6 +260,11 @@ async function start(context: BrowserContext, transactionInput: unknown = propos
       if (url.pathname === "/api/safe") {
         assert.equal(url.searchParams.get("chainId"), "31337");
         assert.equal(url.searchParams.get("address"), safe);
+        if (accountReadbackFails)
+          return route.fulfill({
+            status: 503,
+            json: { error: { code: "busy", message: "Account refresh unavailable." } },
+          });
         const {
           chainId,
           safe: currentSafe,
@@ -266,7 +275,15 @@ async function start(context: BrowserContext, transactionInput: unknown = propos
           threshold,
         } = snapshot(proposal);
         return route.fulfill({
-          json: { chainId, safe: currentSafe, version, blockNumber, nonce, owners, threshold },
+          json: {
+            chainId,
+            safe: currentSafe,
+            version,
+            blockNumber: accountReadbackBlock === "123" ? blockNumber : accountReadbackBlock,
+            nonce: executionIncluded ? (executionFailed ? "9" : "8") : nonce,
+            owners,
+            threshold,
+          },
         });
       }
       if (url.pathname === "/api/balance")
@@ -318,6 +335,47 @@ async function start(context: BrowserContext, transactionInput: unknown = propos
           },
         });
       }
+      if (url.pathname === "/api/execution" && executionIncluded)
+        return route.fulfill({
+          json: {
+            chainId: 31337,
+            safe,
+            transactionHash: sentHash,
+            status: "mined",
+            transaction: {
+              hash: sentHash,
+              from: payer.address,
+              to: safe,
+              value: "0",
+              input: encodeExecuteTransaction(proposal, packed),
+              gas: "300000",
+              gasPrice: "1",
+              blockNumber: "123",
+              blockHash,
+            },
+            receipt: {
+              transactionHash: sentHash,
+              status: "success",
+              blockNumber: "123",
+              blockHash,
+              logs: [
+                {
+                  address: safe,
+                  data: numberToHex(0, { size: 32 }),
+                  topics: [
+                    toEventSelector(
+                      executionFailed
+                        ? "ExecutionFailure(bytes32,uint256)"
+                        : "ExecutionSuccess(bytes32,uint256)",
+                    ),
+                    proposal.safeTxHash,
+                  ],
+                  removed: false,
+                },
+              ],
+            },
+          },
+        });
       if (url.pathname === "/api/execution")
         return route.fulfill({
           json: { chainId: 31337, safe, transactionHash: sentHash, status: "pending" },
@@ -1257,6 +1315,11 @@ async function runChecks() {
     );
     const fileError = page.getByTestId("approval-error").filter({ hasText: "1 and 16" });
     await fileError.waitFor();
+    assert.equal(
+      await page.getByTestId("app-error").count(),
+      0,
+      "File errors appear once beside the approval tools",
+    );
     const retainedAfterRefusal = await page.getByTestId("signature-output").inputValue();
     await manageSummary.focus();
     await page.keyboard.press("Enter");
@@ -1312,8 +1375,8 @@ async function runChecks() {
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
       "export-proposal",
-      "execution-details-summary",
       "execution-connect-wallet",
+      "execution-details-summary",
       "Add approval files or view owners",
       "approval-files",
       "Current owners (2)",
@@ -1473,8 +1536,54 @@ async function runChecks() {
       false,
       "A nonowner payer executes without owner signing or network fallback",
     );
+    executionIncluded = true;
+    accountReadbackFails = true;
+    await page.getByTestId("check-submission").click();
+    await page.getByTestId("safe-state-stale").waitFor();
+    assert.equal(
+      (await page.getByTestId("submission-status").textContent())?.trim(),
+      "Safe execution verified",
+      "Failed account refresh does not erase the verified Safe outcome",
+    );
+    assert.equal(await page.getByTestId("safe-nonce").isVisible(), false);
+    assert.match(
+      await page.getByTestId("submitted-transaction").innerText(),
+      /account details could not be refreshed/,
+    );
+    accountReadbackFails = false;
+    accountReadbackBlock = "122";
+    await page.getByTestId("check-submission").click();
+    await page.waitForFunction(
+      () =>
+        document.querySelector<HTMLButtonElement>("[data-testid=check-submission]")?.disabled ===
+        false,
+    );
+    assert.equal(await page.getByTestId("safe-state-stale").isVisible(), true);
+    assert.equal(await page.getByTestId("safe-nonce").isVisible(), false);
+    assert.equal(
+      (await page.getByTestId("submission-status").textContent())?.trim(),
+      "Safe execution verified",
+      "A pre-inclusion account observation cannot refresh the header or erase the outcome",
+    );
+    accountReadbackBlock = "123";
+    await page.getByTestId("check-submission").click();
+    await page.getByTestId("safe-nonce").filter({ hasText: "8" }).waitFor();
+    assert.equal(await page.getByTestId("safe-state-stale").count(), 0);
+    executionFailed = true;
+    await page.getByTestId("check-submission").click();
+    await page.getByTestId("safe-nonce").filter({ hasText: "9" }).waitFor();
+    assert.equal(
+      (await page.getByTestId("submission-status").textContent())?.trim(),
+      "Safe execution failed",
+      "An included inner failure also refreshes the observed account nonce",
+    );
+    assert.equal(walletCalls.filter((method) => method === "eth_sendTransaction").length, 1);
     await page.close();
   } finally {
+    executionIncluded = false;
+    executionFailed = false;
+    accountReadbackFails = false;
+    accountReadbackBlock = "123";
     await context.close();
   }
   account = alice.address;

@@ -94,6 +94,12 @@ jobs:
       - name: Qualify API Kit current-owner confirmation refusal
         timeout-minutes: 1
         run: SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$RUNNER_TEMP/safu-api-kit-current-owner.json" pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+      - name: Qualify external upload deadlines through the explicit local Wrangler profile
+        timeout-minutes: 3
+        run: pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts --external-body-qualification
+      - name: Qualify external HTTP body settlement and unchanged native state
+        timeout-minutes: 2
+        run: SAFU_NATIVE_EXTERNAL_HTTP_REPORT="$RUNNER_TEMP/safu-native-external-http" node apps/service/test/native-coordination.external-http.fixture.mjs
       - name: Check formatting, native quality, types, and quality lifecycle tests
         run: pnpm check
       - name: Run behavior and contract tests with bounded workspace concurrency
@@ -437,6 +443,9 @@ jobs:
         run: SAFU_QUEUE_TOKEN_TRANSFER_VECTORS=1 SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-transfer-review-vectors" pnpm app:queue-token-metadata
       - name: Run app:safe-import-worker
         run: pnpm app:safe-import-worker
+      - name: Check verified execution through fresh imported History
+        timeout-minutes: 3
+        run: SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY=1 SAFU_SAFE_IMPORT_REPORT="$RUNNER_TEMP/safu-safe-import-post-execution-history/report.json" pnpm app:safe-import-worker
       - name: Check incoming transfer jobs in an owned Worker
         run: SAFU_INCOMING_WORKER_REPORT="$RUNNER_TEMP/safu-incoming-worker.json" pnpm app:incoming-transfers-worker
       - name: Run app:activity-automation

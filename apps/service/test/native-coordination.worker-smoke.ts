@@ -39,13 +39,17 @@ const directory = await mkdtemp(join(tmpdir(), "safu-native-runtime-"));
 const bodyDiagnostic = process.argv[2] === "--body-diagnostic";
 const ingressDiagnostic = process.argv[2] === "--ingress-diagnostic";
 const internalBodyQualification = process.argv[2] === "--internal-body-qualification";
+const externalBodyQualification = process.argv[2] === "--external-body-qualification";
 const maximumAdmission = process.argv[2] === "--maximum-admission";
 const diagnosticMode = bodyDiagnostic || ingressDiagnostic;
 const bodyObservation = diagnosticMode || internalBodyQualification;
 assert(
   process.argv.length === 2 ||
     (process.argv.length === 3 &&
-      (diagnosticMode || internalBodyQualification || maximumAdmission)),
+      (diagnosticMode ||
+        internalBodyQualification ||
+        externalBodyQualification ||
+        maximumAdmission)),
 );
 const workMs = diagnosticMode ? 30_000 : 120_000;
 const deadline = Date.now() + workMs;
@@ -381,7 +385,14 @@ async function start(offset = 0, enabled = "1", credential = key) {
       },
     }),
   );
-  const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
+  // Wrangler's dev-only drain middleware waits for an unfinished upload before
+  // delivering an otherwise complete response. This explicit qualification uses
+  // the pinned tool's existing switch; default mode and production stay unchanged.
+  const env = {
+    ...process.env,
+    WRANGLER_SEND_METRICS: "false",
+    ...(externalBodyQualification ? { WRANGLER_DISABLE_REQUEST_BODY_DRAINING: "true" } : {}),
+  };
   for (const envKey of Object.keys(env))
     if (/^(?:CLOUDFLARE|CF_|ALCHEMY|SAFE_API|SAFU_PRIVATE|TENDERLY|HYPERLANE)/.test(envKey))
       delete env[envKey];
@@ -1280,7 +1291,7 @@ try {
       .object({ alarm: z.number() })
       .parse(await json(await request("/fixture/stats"))).alarm;
     assert(alarm > 0);
-    if (internalBodyQualification)
+    if (internalBodyQualification || externalBodyQualification)
       controls.restart = { resumed, originalExpiresAt: original.record.expiresAt, alarm };
     await stop();
     await start(
@@ -1295,7 +1306,7 @@ try {
       .parse(await json(await request("/fixture/stats")));
     assert.equal(cleaned.alarm, null);
     assert.equal(rpcMethods.length, rpcAfterControls);
-    if (internalBodyQualification)
+    if (internalBodyQualification || externalBodyQualification)
       controls.disabledCleanup = {
         ...cleaned,
         rpcBefore: rpcAfterControls,
@@ -1342,9 +1353,11 @@ try {
             ? "body-diagnostic"
             : internalBodyQualification
               ? "internal-body-qualification"
-              : maximumAdmission
-                ? "maximum-admission"
-                : "full",
+              : externalBodyQualification
+                ? "external-body-qualification"
+                : maximumAdmission
+                  ? "maximum-admission"
+                  : "full",
         scope:
           "Actual local workerd/SQLite; synthetic read-only RPC; no production/activation/Worker billing proof",
         directory,
