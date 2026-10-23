@@ -808,7 +808,11 @@ async function campaign(engine: string, width: number) {
           valueQuiet: value?.classList.contains("sr-only"),
           valueWidth: valueBox?.width,
           valueHeight: valueBox?.height,
-          bytes: element.querySelector("small")?.lastChild?.textContent?.trim(),
+          bytes: Array.from(element.querySelector("small")?.childNodes ?? [])
+            .filter((node) => node.nodeType === Node.TEXT_NODE)
+            .map((node) => node.textContent)
+            .join("")
+            .trim(),
           targetAtomic: code?.getClientRects().length === 1,
           targetFits: codeBox !== undefined && codeBox.x >= box.x && codeBox.right <= box.right,
           height: box.height,
