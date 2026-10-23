@@ -12,7 +12,8 @@ import { z } from "zod";
 
 // Separate real external-HTTP consumer. Never falls back from the preserved
 // Wrangler default failure or substitutes an in-isolate dispatchFetch request.
-assert.equal(process.argv.length, 2);
+const completedBody = process.argv[2] === "--completed-body-cancellation";
+assert.deepEqual(process.argv.slice(2), completedBody ? ["--completed-body-cancellation"] : []);
 const service = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const localRequire = createRequire(import.meta.url);
 const wranglerRequire = createRequire(localRequire.resolve("wrangler/package.json"));
@@ -45,6 +46,7 @@ const sourcePaths = [
   "../../packages/core/dist/rpc.js",
   "../../packages/core/dist/ecdsa.js",
 ];
+if (completedBody) sourcePaths.push("test/native-coordination-sqlite.ts");
 const snapshot = () =>
   Promise.all(
     sourcePaths.map(async (file) => ({
@@ -59,6 +61,11 @@ let calls = 0;
 let responseBytes = 0;
 let outboundCalls = 0;
 let failure;
+let outboundViolation;
+let outboundBytes = 0;
+const rpcEvents = [];
+const rpcTargetChecks = [];
+const rpcResponses = new Map();
 const ledger = [];
 const controls = {};
 const live = new Set();
@@ -75,7 +82,10 @@ stop.signal.addEventListener("abort", stopSockets, { once: true });
 
 function admit(method, path) {
   stop.signal.throwIfAborted();
-  assert(Date.now() < deadline && ++calls <= 32, "32-request/45s fixture bound");
+  assert(
+    Date.now() < deadline && ++calls + (completedBody ? outboundCalls : 0) <= 32,
+    "32-request/45s fixture bound",
+  );
   assert([nativePath, "/api/health", "/fixture/stats", "/fixture/immediate-400"].includes(path));
   const row = { method, path, startedAt: Date.now() };
   ledger.push(row);
@@ -299,6 +309,307 @@ function beginUpload(path) {
     },
   };
 }
+// Opt-in only: complete JSON reaches the same external listener and actual body reader.
+function beginCompleted(submission, upload) {
+  const row = admit("POST", nativePath);
+  const body = Buffer.from(JSON.stringify(submission));
+  assert(body.length <= 4096);
+  Object.assign(row, { upload, uploadedBytes: body.length, uploadedSha256: digest(body) });
+  const request = openRequest(origin + nativePath, {
+    method: "POST",
+    agent: false,
+    headers: {
+      Authorization: `Bearer ${syntheticKey}`,
+      "Content-Type": `application/json; fixture=${upload}`,
+      "Content-Length": body.length,
+    },
+  });
+  live.add(request);
+  let socket;
+  let settle;
+  const completed = new Promise((resolveResult) => {
+    settle = resolveResult;
+  });
+  const timeout = setTimeout(() => {
+    row.error = "completed_post_deadline";
+    request.destroy();
+    settle();
+  }, 12000);
+  request.once("socket", (owned) => {
+    socket = owned;
+    owned.once("close", () => {
+      row.socketClosedAt = Date.now();
+    });
+  });
+  request.once("finish", () => {
+    row.uploadFinishedAt = Date.now();
+  });
+  request.once("close", () => {
+    live.delete(request);
+    clearTimeout(timeout);
+    row.requestClosedAt = Date.now();
+    if (row.abortCommandAt !== undefined) settle();
+  });
+  request.once("error", () => {
+    row.requestErrorAt = Date.now();
+    if (row.abortCommandAt === undefined) row.error = "completed_post_error";
+    settle();
+  });
+  request.once("response", (response) => {
+    const chunks = [];
+    let bytes = 0;
+    response.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 4096) {
+        row.error = "completed_response_bound";
+        request.destroy();
+      } else chunks.push(chunk);
+    });
+    response.once("error", () => {
+      if (row.abortCommandAt === undefined) row.error = "completed_response_error";
+      settle();
+    });
+    response.once("end", () => {
+      try {
+        const encoded = Buffer.concat(chunks);
+        account(row, response, encoded);
+        row.value = JSON.parse(encoded.toString("utf8"));
+        row.responseCompletedAt = Date.now();
+      } catch {
+        row.error = "completed_response_invalid";
+      }
+      settle();
+    });
+  });
+  request.end(body);
+  return {
+    row,
+    completed,
+    abort() {
+      assert(socket && !socket.destroyed && request.writableEnded);
+      row.abortCommandAt = Date.now();
+      socket.destroy(); // Actual external TCP socket, not only an AbortController.
+    },
+    dispose() {
+      clearTimeout(timeout);
+      request.destroy();
+    },
+  };
+}
+// The existing Miniflare custom Node service is the sole owned local RPC sink.
+// It never forwards to the URL's port or to a public provider.
+async function holdCompletedRpc(request, response) {
+  outboundCalls++;
+  // Host-style loopback HTTP exposes the original authority and path, not scheme.
+  // The generated RPC config is pinned HTTP; this is not an observed TLS/full-URL proof.
+  const target = {
+    authorityMatches: request.headers.host === "127.0.0.1:1",
+    methodMatches: request.method === "POST",
+    pathMatches: request.url === "/",
+    originalScheme: "unobservable",
+  };
+  if (rpcTargetChecks.length < 2) rpcTargetChecks.push(target);
+  if (!target.authorityMatches || !target.methodMatches || !target.pathMatches) {
+    outboundViolation = "Unqualified RPC authority, method or path; expected POST 127.0.0.1:1/";
+    response.writeHead(503);
+    response.end();
+    return; // No event, consumed-packet identity or held-RPC credit.
+  }
+  const row = { startedAt: Date.now(), targetQualified: true };
+  rpcResponses.set(response, row);
+  rpcEvents.push(row);
+  response.once("close", () => {
+    row.closedAt = Date.now();
+    rpcResponses.delete(response);
+  });
+  response.once("finish", () => {
+    row.finishedAt = Date.now();
+  });
+  try {
+    assert(outboundCalls <= 2 && calls + outboundCalls <= 32);
+    assert.equal(request.method, "POST");
+    assert.equal(request.url, "/");
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of request) {
+      bytes += chunk.length;
+      outboundBytes += chunk.length;
+      assert(bytes <= 4096 && outboundBytes <= 8192);
+      chunks.push(chunk);
+    }
+    const packet = z
+      .strictObject({
+        jsonrpc: z.literal("2.0"),
+        id: z.union([z.number(), z.string()]),
+        method: z.literal("eth_chainId"),
+        params: z.tuple([]).optional(),
+      })
+      .parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+    Object.assign(row, { method: packet.method, bytes, consumedAt: Date.now() });
+    // No response, owner timer, retry, release or later-method substitute.
+    // Observe whether actual client cancellation or its original timeout closes it.
+  } catch {
+    outboundViolation = "Unexpected outbound request, packet or bound";
+    response.writeHead(503);
+    response.end();
+  }
+}
+function exactBusy(response) {
+  assert.equal(response.status, 429);
+  assert.deepEqual(response.value, {
+    error: { code: "native_busy", message: "Native coordination request failed." },
+  });
+}
+async function completedBodyCancellation() {
+  const { coordinationProposal, coordinationSubmission } =
+    await import("./native-coordination-sqlite.ts");
+  const left = beginCompleted(
+    await coordinationSubmission(coordinationProposal({ value: "12" })),
+    "A",
+  );
+  const measurement = (controls.completedBody = {
+    outcome: "incomplete",
+    cancellationPassed: false,
+    boundedFallbackPassed: false,
+    left: left.row,
+    rpcEvents,
+    limitation:
+      "Only this normal-Miniflare custom-outbound boundary is measured; no production Request.signal or arbitrary-provider propagation guarantee. Fallback recovery is not cancellation PASS. Post-commit disconnect uncertainty remains separate.",
+  });
+  let right;
+  const held = (row) =>
+    row.consumedAt !== undefined && row.closedAt === undefined && row.finishedAt === undefined;
+  const consumed = (observed, upload) =>
+    observed.bodyTrace.find((event) => event.upload === upload && event.event === "pipe-fulfilled");
+  try {
+    const aObserved = await waitStats(
+      (observed) => !!consumed(observed, "A") && rpcEvents.length === 1 && held(rpcEvents[0]),
+      4,
+    );
+    measurement.aObserved = aObserved;
+    const a = rpcEvents[0];
+    assert(consumed(aObserved, "A").at <= a.consumedAt);
+    a.upload = "A"; // B has not been created: bind actual consumed A to this sole RPC.
+    right = beginCompleted(
+      await coordinationSubmission(coordinationProposal({ value: "13" })),
+      "B",
+    );
+    measurement.right = right.row;
+    const bObserved = await waitStats(
+      (observed) => !!consumed(observed, "B") && rpcEvents.length === 2 && held(rpcEvents[1]),
+      4,
+    );
+    measurement.bObserved = bObserved;
+    const b = rpcEvents[1];
+    assert(consumed(bObserved, "B").at <= b.consumedAt && held(a));
+    b.upload = "B";
+    assert(left.row.uploadFinishedAt && right.row.uploadFinishedAt);
+    const occupied = await get(nativePath);
+    measurement.occupied = occupied;
+    exactBusy(occupied); // Reject a rate-limit 429 as an admission witness.
+    const beforeAbort = await stats();
+    measurement.beforeAbort = beforeAbort;
+    // Timeout begins no earlier than A's external POST. This earlier cutoff is
+    // conservative: an observed close at/after it can never earn prompt credit.
+    const promptCutoff = left.row.startedAt + 5000;
+    measurement.promptCutoff = promptCutoff;
+    assert(Date.now() < promptCutoff && held(a) && held(b));
+    left.abort();
+    await left.completed;
+    let signalObservation;
+    let probe;
+    const observePrompt = async (remaining) => {
+      const observed = await stats();
+      const observedAt = Date.now();
+      measurement.lastSignalObservation = { observedAt, observed };
+      const signals =
+        observed.workerSignals.aborted > beforeAbort.workerSignals.aborted &&
+        observed.signals.aborted > beforeAbort.signals.aborted;
+      if (
+        signals &&
+        a.closedAt !== undefined &&
+        a.closedAt >= left.row.abortCommandAt &&
+        a.closedAt < promptCutoff &&
+        observedAt < promptCutoff &&
+        held(b)
+      ) {
+        signalObservation = { observedAt, observed };
+        probe = await get(nativePath);
+        measurement.probe = probe;
+        if (probe.status === 429) exactBusy(probe);
+        else assert.equal(probe.status, 200);
+        return probe.status === 200 && Date.now() < promptCutoff && held(b);
+      }
+      if (observedAt >= promptCutoff || !held(b) || remaining === 1) return false;
+      await delay(Math.min(500, promptCutoff - observedAt), undefined, { signal: stop.signal });
+      return observePrompt(remaining - 1);
+    };
+    const prompt = await observePrompt(10);
+    // Keep B completely untouched for the fallback; only a prompt result may
+    // destroy B afterward, outside the A-only causal observation interval.
+    if (prompt) right.abort();
+    const waitRaw = async (remaining) => {
+      assert.equal(outboundViolation, undefined);
+      assert.equal(rpcEvents.length, 2, "No queued method or retry after first RPC");
+      if (rpcEvents.every((row) => row.closedAt !== undefined)) return;
+      assert(
+        remaining > 1 && Date.now() < deadline,
+        "Raw RPC did not settle within its bounded fallback",
+      );
+      await delay(500, undefined, { signal: stop.signal });
+      return waitRaw(remaining - 1);
+    };
+    await waitRaw(16);
+    await right.completed;
+    const waitClientClose = async (remaining) => {
+      if (
+        [left.row, right.row].every(
+          (row) => row.requestClosedAt !== undefined && row.socketClosedAt !== undefined,
+        )
+      )
+        return;
+      assert(
+        remaining > 1,
+        "Every completed POST socket/request must settle before owner teardown",
+      );
+      await delay(500, undefined, { signal: stop.signal });
+      return waitClientClose(remaining - 1);
+    };
+    await waitClientClose(4);
+    assert.equal(left.row.error, undefined);
+    assert.equal(right.row.error, undefined);
+    assert(left.row.socketClosedAt >= left.row.abortCommandAt);
+    for (const row of rpcEvents) {
+      assert.equal(row.finishedAt, undefined, "The fixture must not release held RPC responses");
+      assert.equal(row.ownerDestroyedAt, undefined);
+      assert(row.closedAt >= row.startedAt && row.closedAt < row.startedAt + 10000);
+    }
+    if (!prompt) {
+      assert([503, 504].includes(right.row.status));
+      assert.deepEqual(right.row.value, {
+        error: {
+          code: right.row.status === 504 ? "native_timeout" : "native_inspection_unavailable",
+          message: "Native coordination request failed.",
+        },
+      });
+      assert.equal(right.row.abortCommandAt, undefined);
+    }
+    await emptyMetadata(); // Recovered slot plus exact zero canonical count/revision.
+    const settled = await stats();
+    Object.assign(measurement, {
+      outcome: prompt ? "prompt_observed" : "not_observed_bounded_fallback",
+      cancellationPassed: prompt,
+      boundedFallbackPassed: !prompt,
+      signalObservation: signalObservation ?? null,
+      probe: probe ?? null,
+      settled,
+      outboundBytes,
+    });
+  } finally {
+    left.dispose();
+    right?.dispose();
+  }
+}
 async function heldResponse(path, code, minimum, maximum) {
   const upload = beginUpload(path);
   try {
@@ -380,6 +691,7 @@ try {
         config: {
           name: "safu-native-coordination-local-proof",
           compatibilityDate: "2026-10-15",
+          ...(completedBody ? { compatibilityFlags: ["enable_request_signal"] } : {}),
           limits: { cpuMs: 250 },
           manifest: {
             mainModule: "worker.mjs",
@@ -411,11 +723,13 @@ try {
           unsafeRegisterWorker: false,
           outboundService: {
             type: "node-handler",
-            handler: (_request, response) => {
-              outboundCalls++;
-              response.writeHead(503);
-              response.end();
-            },
+            handler: completedBody
+              ? holdCompletedRpc
+              : (_request, response) => {
+                  outboundCalls++;
+                  response.writeHead(503);
+                  response.end();
+                },
           },
         },
       },
@@ -438,60 +752,69 @@ try {
   assert.deepEqual(health.value, { status: "ok" });
   await emptyMetadata();
   controls.baseline = await stats();
-  controls.immediate = await heldResponse("/fixture/immediate-400", "fixture_control", 0, 1000);
-  controls.bodyTimeout = await heldResponse(nativePath, "body_timeout", 4500, 7500);
-  await emptyMetadata();
-  const beforeAbort = await stats();
-  const traceStart = beforeAbort.bodyTrace.length;
-  const aborted = beginUpload(nativePath);
-  try {
-    const entered = await waitStats(
-      (observed) =>
-        observed.bodyTrace.slice(traceStart).some((event) => event.event === "pipe-start"),
-      4,
-    );
-    aborted.abort();
-    const settled = await waitStats(
-      (observed) =>
-        observed.bodyTrace
-          .slice(traceStart)
-          .some((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event)),
-      13,
-    );
-    const rawSettlement = settled.bodyTrace
-      .slice(traceStart)
-      .find((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event));
-    assert(
-      rawSettlement && rawSettlement.at >= aborted.row.abortCommandAt,
-      "Observe raw settlement after socket destroy",
-    );
-    await aborted.completed;
-    controls.clientAbort = {
-      upload: aborted.row,
-      entered,
-      settled,
-      workerRequestAbortObserved: settled.workerSignals.aborted > beforeAbort.workerSignals.aborted,
-      durableObjectRequestAbortObserved: settled.signals.aborted > beforeAbort.signals.aborted,
-      rawBodySettled: true,
-      rawSettlement,
-      limitation:
-        "Socket destroy and actual raw body settlement are measured. A body timeout or stream rejection is not proof that a completed-body client disconnect propagates to Request.signal or arbitrary RPC transports.",
-    };
-    assert.equal(aborted.row.error, undefined);
-  } finally {
-    aborted.dispose();
+  if (completedBody) await completedBodyCancellation();
+  else {
+    controls.immediate = await heldResponse("/fixture/immediate-400", "fixture_control", 0, 1000);
+    controls.bodyTimeout = await heldResponse(nativePath, "body_timeout", 4500, 7500);
+    await emptyMetadata();
+    const beforeAbort = await stats();
+    const traceStart = beforeAbort.bodyTrace.length;
+    const aborted = beginUpload(nativePath);
+    try {
+      const entered = await waitStats(
+        (observed) =>
+          observed.bodyTrace.slice(traceStart).some((event) => event.event === "pipe-start"),
+        4,
+      );
+      aborted.abort();
+      const settled = await waitStats(
+        (observed) =>
+          observed.bodyTrace
+            .slice(traceStart)
+            .some((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event)),
+        13,
+      );
+      const rawSettlement = settled.bodyTrace
+        .slice(traceStart)
+        .find((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event));
+      assert(
+        rawSettlement && rawSettlement.at >= aborted.row.abortCommandAt,
+        "Observe raw settlement after socket destroy",
+      );
+      await aborted.completed;
+      controls.clientAbort = {
+        upload: aborted.row,
+        entered,
+        settled,
+        workerRequestAbortObserved:
+          settled.workerSignals.aborted > beforeAbort.workerSignals.aborted,
+        durableObjectRequestAbortObserved: settled.signals.aborted > beforeAbort.signals.aborted,
+        rawBodySettled: true,
+        rawSettlement,
+        limitation:
+          "Socket destroy and actual raw body settlement are measured. A body timeout or stream rejection is not proof that a completed-body client disconnect propagates to Request.signal or arbitrary RPC transports.",
+      };
+      assert.equal(aborted.row.error, undefined);
+    } finally {
+      aborted.dispose();
+    }
   }
   await emptyMetadata();
   controls.final = await stats();
   assert.deepEqual(controls.final.tables, controls.baseline.tables);
   assert.deepEqual(controls.final.records, controls.baseline.records);
   assert.equal(controls.final.alarm, controls.baseline.alarm);
-  assert.equal(outboundCalls, 0);
+  assert.equal(outboundCalls, completedBody ? 2 : 0);
+  assert.equal(outboundViolation, undefined);
 } catch (error) {
   failure = error instanceof Error ? error.message : "External fixture failed";
 } finally {
   clearTimeout(timer);
   stopSockets();
+  for (const [response, row] of rpcResponses) {
+    row.ownerDestroyedAt = Date.now();
+    response.destroy();
+  }
   for (const agent of agents) agent.destroy();
   try {
     if (fixture) await fixture.dispose();
@@ -503,7 +826,8 @@ try {
   const after = await snapshot();
   try {
     assert.deepEqual(after, before);
-    assert.equal(outboundCalls, 0);
+    assert.equal(outboundCalls, completedBody ? 2 : 0);
+    assert.equal(outboundViolation, undefined);
   } catch {
     failure ??= "Source changed or outbound work started";
   }
@@ -523,6 +847,15 @@ try {
     ledger,
     before,
     after,
+    ...(completedBody
+      ? {
+          profile: "completed-body-cancellation",
+          outboundBytes,
+          rpcEvents,
+          rpcTargetChecks,
+          outboundViolation: outboundViolation ?? null,
+        }
+      : {}),
     productionActivation: false,
   };
   const encoded = JSON.stringify(report, null, 2) + "\n";
