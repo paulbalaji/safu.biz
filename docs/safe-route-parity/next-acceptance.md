@@ -111,3 +111,29 @@ checks Escape/backdrop focus restoration and zero additional dialog reads.
 Different QR encodings remain explicit. No clipboard write, independent QR decode,
 light-theme comparison, complete workflow or authority gate is established here.
 The frozen atlas and gap counts remain unchanged.
+
+## Contacts candidate qualification
+
+The next candidate makes browsing primary with one Add contact disclosure. Its
+form stays mounted; collapse preserves draft and error state, Edit opens the same
+fields and explicit Cancel-edit keeps its original discard semantics. Storage and
+validation warnings remain visible outside the disclosure. The exact idle import
+completion notice stays live-announced without occupying the Contacts page.
+
+After screenshot review, the candidate also removes the inner list dividers,
+uses app typography for headers and shows the capacity fraction only at the
+limit. The storage limits are unchanged. The full existing Contacts consumer
+passed six Chromium/WebKit contexts at 1280, 390 and 320 px with twelve captures,
+including a successful edit whose name reaches transaction review, peer conflicts,
+closed-form draft/error retention, focus and storage repair. Each context made
+thirteen controlled API requests under the existing thirty-request cap; Contacts CRUD,
+search and disclosure actions added none. No wallet or external request occurred.
+
+The original AccountWorkspace campaign also passed eight contexts and 56 captures
+at 1440, 1024, 390 and 320 px on the same build. Its empty Contacts and Receive
+states remain separate from the populated Contacts consumer. These are built-App
+synthetic API/storage contexts, not genuine hosted Safe or real-account evidence.
+Earlier pre-refinement passes and the failed new empty-after-repair oracle remain
+historical: repair intentionally preserves the current contact list, and the
+corrected consumer checks its four current-network contacts and other-network
+entry instead of changing that behavior. CI, merge and deployment remain pending.

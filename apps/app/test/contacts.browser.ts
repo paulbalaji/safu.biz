@@ -191,6 +191,71 @@ try {
           await page.getByTestId("contacts-page").waitFor();
           assert.equal(new URL(page.url()).pathname, `${base}/contacts`);
           assert.equal(calls.length, beforeContacts, "Opening Contacts performs no API work");
+          const editor = page.getByTestId("contact-editor");
+          const editorSummary = editor.locator(":scope > summary");
+          const nameField = page.getByTestId("contact-name");
+          const originalNameField = await nameField.elementHandle();
+          assert.ok(originalNameField);
+          assert.equal(await editor.getAttribute("open"), null);
+          assert.equal(await editorSummary.innerText(), "Add contact");
+          assert.equal(await nameField.isVisible(), false);
+          assert.equal(await page.getByTestId("contact-row").count(), 1);
+          const editorSummaryBounds = await editorSummary.boundingBox();
+          assert.ok(editorSummaryBounds && editorSummaryBounds.height >= 44);
+          const storedBeforeDraft = await page.evaluate(() =>
+            localStorage.getItem("safu.contacts.v1"),
+          );
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          await nameField.fill("Retained local draft");
+          await page.getByTestId("contact-address").fill(recipient);
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await nameField.isVisible(), false);
+          assert.equal(await nameField.inputValue(), "Retained local draft");
+          assert.equal(await page.getByTestId("contact-address").inputValue(), recipient);
+          assert.equal(
+            await page.evaluate(() => localStorage.getItem("safu.contacts.v1")),
+            storedBeforeDraft,
+          );
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(
+            await originalNameField.evaluate(
+              (node) => node === document.querySelector("[data-testid=contact-name]"),
+            ),
+            true,
+          );
+          assert.equal(
+            calls.length,
+            beforeContacts,
+            "Contact disclosure preserves draft and storage with no API work",
+          );
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector("[data-testid=activity-import-progress]")
+                ?.classList.contains("activity-import-complete") === true &&
+              !document.querySelector(
+                "[data-testid=cancel-activity-import],[data-testid=continue-activity-import]",
+              ),
+          );
+          const completion = page.getByTestId("activity-import-progress");
+          assert.equal(await completion.getAttribute("role"), "status");
+          assert.equal(
+            (await completion.locator("p").textContent())?.trim(),
+            "Transaction import checks finished. Each category shows what was available.",
+          );
+          assert.equal(
+            await completion.evaluate(
+              (node) =>
+                node.classList.contains("activity-import-complete") &&
+                node.getBoundingClientRect().width <= 1 &&
+                node.getBoundingClientRect().height <= 1,
+            ),
+            true,
+          );
+
           const browserData = page.locator(".browser-data-entry");
           const browserDataSummary = browserData.locator(":scope > summary");
           await browserDataSummary.focus();
@@ -234,7 +299,21 @@ try {
           await page.getByTestId("contact-address").fill(recipient);
           await page.getByTestId("save-contact").click();
           await page.getByTestId("contacts-search").fill("recipient");
-          await page.getByTestId("contact-row").filter({ hasText: recipient }).waitFor();
+          const addedRecipient = page.getByTestId("contact-row").filter({ hasText: recipient });
+          await addedRecipient.waitFor();
+          await addedRecipient.getByTestId("edit-contact").click();
+          assert.notEqual(await editor.getAttribute("open"), null);
+          assert.equal(await nameField.inputValue(), "Recipient treasury");
+          await nameField.fill("Recipient treasury updated");
+          await page.getByTestId("save-contact").click();
+          await addedRecipient.getByText("Recipient treasury updated", { exact: true }).waitFor();
+          assert.equal(await nameField.inputValue(), "");
+          assert.equal(await page.getByTestId("cancel-contact-edit").count(), 0);
+          assert.notEqual(
+            await editor.getAttribute("open"),
+            null,
+            "Successful edits retain the existing rapid-add form",
+          );
           await page.getByTestId("contacts-search").fill("");
           await page.getByTestId("contact-name").fill("Remove me");
           await page.getByTestId("contact-address").fill(rawTarget);
@@ -254,6 +333,21 @@ try {
             true,
             "Deleting the focused row restores focus to the add-contact name field",
           );
+          await nameField.fill("Remove while closed");
+          await page.getByTestId("contact-address").fill(rawTarget);
+          await page.getByTestId("save-contact").click();
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          await removable.getByTestId("remove-contact").click();
+          await removable.waitFor({ state: "detached" });
+          await page.waitForFunction(
+            () =>
+              document.querySelector("[data-testid=contact-editor] > summary") ===
+              document.activeElement,
+          );
+          assert.equal(await editor.getAttribute("open"), null);
+          assert.equal(await nameField.isVisible(), false);
+
           await page.getByTestId("contacts-search").fill("recipient");
           assert.equal(calls.length, beforeContacts, "Contact CRUD and search perform no API work");
 
@@ -370,7 +464,7 @@ try {
           await page.getByTestId("compose-proposal").click();
           await page.getByTestId("transaction-review").waitFor();
           const reviewIdentity = page.locator(".transaction-explanation .address-identity").first();
-          await reviewIdentity.getByText("Recipient treasury", { exact: true }).waitFor();
+          await reviewIdentity.getByText("Recipient treasury updated", { exact: true }).waitFor();
           assert.ok((await reviewIdentity.textContent())?.includes(recipient));
           const reviewedHash = (await page.getByTestId("proposal-hash").textContent())?.trim();
 
@@ -410,6 +504,12 @@ try {
           await page.getByTestId("account-contacts-nav").click();
           const recipientRow = page.getByTestId("contact-row").filter({ hasText: recipient });
           await recipientRow.getByTestId("edit-contact").click();
+          assert.equal(await editor.getAttribute("open"), "");
+          await page.waitForFunction(
+            () => document.querySelector("[data-testid=contact-name]") === document.activeElement,
+          );
+          assert.equal(await nameField.evaluate((node) => node === document.activeElement), true);
+
           await peer.evaluate(
             ({ owner: currentOwner, recipient: currentRecipient }) => {
               localStorage.setItem(
@@ -433,7 +533,25 @@ try {
             .filter({ hasText: "changed in another tab" })
             .waitFor();
 
+          const staleError = await page.getByTestId("contact-error").innerText();
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await editor.getAttribute("open"), null);
+          assert.equal(await nameField.inputValue(), "Stale local edit");
+          assert.equal(await page.getByTestId("contact-error").isVisible(), true);
+          assert.equal(await page.getByTestId("contact-error").innerText(), staleError);
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
           await page.getByTestId("cancel-contact-edit").click();
+          assert.equal(await editor.getAttribute("open"), null);
+          assert.equal(await nameField.inputValue(), "");
+          assert.equal(await page.getByTestId("contact-error").count(), 0);
+          assert.equal(
+            await editorSummary.evaluate((node) => node === document.activeElement),
+            true,
+          );
+          await page.keyboard.press("Enter");
+
           await page.evaluate(() => {
             const original = Storage.prototype.setItem;
             Reflect.set(window, "restoreContactsStorage", () => {
@@ -514,6 +632,24 @@ try {
             "safu.contacts.v1",
           );
 
+          await editorSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await editor.getAttribute("open"), null);
+          assert.equal(
+            await page.getByTestId("contact-row").count(),
+            4,
+            "Repair preserves the four current-network contacts",
+          );
+          assert.equal(await page.getByTestId("contacts-empty").count(), 0);
+          assert.ok(
+            repaired.includes(rawTarget) && repaired.includes(dirtyContact),
+            "Repair preserves both session additions",
+          );
+          assert.ok(
+            repaired.includes(otherChainContact),
+            "Repair preserves the other network's contact",
+          );
+          assert.equal(await editorSummary.innerText(), "Add contact");
           assert.equal(
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,

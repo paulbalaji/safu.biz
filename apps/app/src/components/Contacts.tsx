@@ -23,6 +23,12 @@ export function Contacts({
   const [editing, setEditing] = useState<Contact>();
   const [error, setError] = useState<string>();
   const addName = useRef<HTMLInputElement>(null);
+  const editor = useRef<HTMLDetailsElement>(null);
+  function closeEditor() {
+    if (!editor.current) return;
+    editor.current.open = false;
+    editor.current.querySelector<HTMLElement>(":scope > summary")?.focus();
+  }
   const term = query.trim().toLowerCase();
   const matching = useMemo(
     () =>
@@ -82,60 +88,64 @@ export function Contacts({
           </button>
         </div>
       )}
-      <form
-        className="contact-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (editing) save();
-          else add();
-        }}
-      >
-        <label htmlFor="contact-name">Name</label>
-        <input
-          ref={addName}
-          id="contact-name"
-          data-testid="contact-name"
-          value={draft.name}
-          maxLength={60}
-          autoComplete="off"
-          onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-        />
-        <label htmlFor="contact-address">Address</label>
-        <input
-          id="contact-address"
-          data-testid="contact-address"
-          value={draft.address}
-          maxLength={128}
-          placeholder="0x…"
-          autoComplete="off"
-          spellCheck={false}
-          onChange={(event) => setDraft({ ...draft, address: event.target.value })}
-        />
-        <div className="contact-form-actions">
-          <button
-            type="submit"
-            className="button button-dark"
-            data-testid="save-contact"
-            disabled={!draft.name || !draft.address}
-          >
-            {editing ? "Save changes" : "Add contact"}
-          </button>
-          {editing && (
+      <details ref={editor} className="disclosure contact-editor" data-testid="contact-editor">
+        <summary>{editing ? "Edit contact" : "Add contact"}</summary>
+        <form
+          className="contact-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (editing) save();
+            else add();
+          }}
+        >
+          <label htmlFor="contact-name">Name</label>
+          <input
+            ref={addName}
+            id="contact-name"
+            data-testid="contact-name"
+            value={draft.name}
+            maxLength={60}
+            autoComplete="off"
+            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+          />
+          <label htmlFor="contact-address">Address</label>
+          <input
+            id="contact-address"
+            data-testid="contact-address"
+            value={draft.address}
+            maxLength={128}
+            placeholder="0x…"
+            autoComplete="off"
+            spellCheck={false}
+            onChange={(event) => setDraft({ ...draft, address: event.target.value })}
+          />
+          <div className="contact-form-actions">
             <button
-              type="button"
-              className="text-button"
-              data-testid="cancel-contact-edit"
-              onClick={() => {
-                setEditing(undefined);
-                setDraft(emptyDraft);
-                setError(undefined);
-              }}
+              type="submit"
+              className="button button-dark"
+              data-testid="save-contact"
+              disabled={!draft.name || !draft.address}
             >
-              Cancel
+              {editing ? "Save changes" : "Add contact"}
             </button>
-          )}
-        </div>
-      </form>
+            {editing && (
+              <button
+                type="button"
+                className="text-button"
+                data-testid="cancel-contact-edit"
+                onClick={() => {
+                  setEditing(undefined);
+                  setDraft(emptyDraft);
+                  setError(undefined);
+                  closeEditor();
+                }}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </details>
       {error && (
         <p className="inline-error" role="alert" data-testid="contact-error">
           {error}
@@ -145,7 +155,9 @@ export function Contacts({
         <div>
           <h2>Saved contacts</h2>
           <span className="badge badge-numeric">
-            {contacts.length} of {MAX_CONTACTS_PER_CHAIN}
+            {contacts.length < MAX_CONTACTS_PER_CHAIN
+              ? contacts.length
+              : `${contacts.length} of ${MAX_CONTACTS_PER_CHAIN}`}
           </span>
         </div>
         <input
@@ -185,6 +197,7 @@ export function Contacts({
                       setEditing(contact);
                       setDraft({ name: contact.name, address: contact.address });
                       setError(undefined);
+                      if (editor.current) editor.current.open = true;
                       requestAnimationFrame(() => addName.current?.focus());
                     }}
                   >
@@ -202,7 +215,11 @@ export function Contacts({
                           setEditing(undefined);
                           setDraft(emptyDraft);
                         }
-                        requestAnimationFrame(() => addName.current?.focus());
+                        requestAnimationFrame(() => {
+                          if (editor.current?.open) addName.current?.focus();
+                          else
+                            editor.current?.querySelector<HTMLElement>(":scope > summary")?.focus();
+                        });
                       } catch (failure) {
                         message(failure);
                       }

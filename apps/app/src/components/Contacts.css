@@ -25,6 +25,19 @@
 .contacts-warning p {
   margin: 0;
 }
+.contacts-page .contact-editor > summary:hover {
+  background: transparent;
+}
+.contacts-page .contact-editor > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
+.contact-editor > summary {
+  width: fit-content;
+}
+.contact-editor > .contact-form {
+  margin-top: var(--space-2);
+}
 .contact-form {
   display: grid;
   grid-template-columns: minmax(8rem, 0.7fr) minmax(16rem, 1.3fr) auto;
@@ -81,11 +94,9 @@
 }
 .contacts-list-columns {
   padding-block: var(--space-2);
-  border-bottom: 1px solid var(--border-subtle);
   color: var(--muted);
-  font: 500 var(--text-2xs) / var(--leading-normal) var(--mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
+  font-weight: 500;
 }
 .contacts-list-columns > :last-child {
   text-align: right;
@@ -100,9 +111,6 @@
   min-height: 56px;
   padding-block: var(--space-2);
 }
-.contacts-list > li + li {
-  border-top: 1px solid var(--border-subtle);
-}
 .address-identity {
   display: grid;
   gap: 2px;
@@ -111,7 +119,7 @@
 .contacts-list strong {
   min-width: 0;
   font-size: var(--text-md);
-  font-weight: 500;
+  font-weight: 600;
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
