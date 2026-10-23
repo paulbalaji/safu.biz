@@ -187,7 +187,12 @@ describe("native batch form boundaries", () => {
         <BatchComposer
           draft={draft}
           importInitiallyOpen={false}
-          safe={{ ...inspection, safe: batch.proposal.safe, owners: [batch.proposal.safe] }}
+          safe={{
+            ...inspection,
+            version: "1.5.0",
+            safe: batch.proposal.safe,
+            owners: [batch.proposal.safe],
+          }}
           cache={{ results: {} }}
           tokenRevision="0:0"
           currency={currency}
