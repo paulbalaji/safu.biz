@@ -19,15 +19,24 @@ rendering passed; synthetic API qualification does not establish real production
 holdings or refusal attribution. Native coordination/compatibility, security and
 cost gates remain ahead of broader feature expansion.
 
-- [ ] Deliver Assets Receive and clipboard lifecycle parity. The candidate has
-      twelve passing local Chromium/WebKit contexts for loading/empty/failed
-      balances, close/Safe/network/History races and zero added Receive API/wallet
-      work. The owned-chain API Kit consumer also passed genuine owner removal,
-      exact-signature refusal at a current nonce and retained-state survival through
-      Worker restart. Both consumers are wired into CI. Merge/deployment and
-      broader route/native activation gates remain separate; see
-      [owned-chain qualification](native-owned-chain-qualification.md) and
-      [next route acceptance](safe-route-parity/next-acceptance.md).
+- [ ] Make Contacts browse first. Keep the existing form mounted in a native
+      disclosure; preserve drafts/errors on collapse, open for Edit and retain
+      explicit Cancel-edit semantics. Quiet only the exact idle import-completion
+      notice on Contacts. Qualify the full existing Contacts and AccountWorkspace
+      campaigns, with populated/empty narrow/desktop screenshots and current
+      source/CI/release gates; preserve storage recovery and no added API work.
+
+- [x] Deliver Assets Receive and clipboard lifecycle parity. PR #198 passed all
+      sixteen source and sixteen distinct main checks and deployed `d1ed74d` as
+      Worker `f99ec137-2e73-40aa-8866-e396d0f5e096`. Twelve local browser contexts
+      cover balance loading/zero/failure, close/Safe/network/History/tab-roundtrip
+      races and zero additional Receive API/wallet work. The owned-chain API Kit
+      consumer passed real owner removal, exact-signature refusal at a current
+      nonce and retained-state survival through Worker restart. Protected settings,
+      original retained bytes/expiry, disabled routes and 140 exact public asset
+      reads passed. Native activation and broader route parity remain separate;
+      see [qualification](native-owned-chain-qualification.md) and
+      [route acceptance](safe-route-parity/next-acceptance.md).
 
 - [x] Deliver more distinct account glyphs at sidebar sizes. Six seeded footprints
       with visible gutters preserve the existing translucent Safu palette and add

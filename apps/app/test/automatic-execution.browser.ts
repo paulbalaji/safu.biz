@@ -88,6 +88,8 @@ const ledger: { name: string; path: string; query: string; body: unknown }[] = [
   external: string[] = [],
   results: unknown[] = [];
 // The full matrix has 162 three-read identity observations, 28 permissions and 14 explicit sends.
+type PreparationResponse = { path: string; status: number; finished: boolean; error?: string };
+const preparationCases = new WeakMap<Page, { name: string; responses: PreparationResponse[] }>();
 const expectedWalletMethods = {
   eth_chainId: 324,
   eth_accounts: 162,
@@ -155,7 +157,50 @@ async function pump(page: Page, isReady: () => boolean | Promise<boolean>, label
     await previous;
     if (!(await isReady())) await page.clock.runFor(20);
   }, Promise.resolve());
-  assert.equal(await isReady(), true, label);
+  const prepared = await isReady();
+  if (!prepared) {
+    const scenario = preparationCases.get(page);
+    const state = await page.evaluate(() => {
+      const button = document.querySelector<HTMLButtonElement>(
+        '[data-testid="simulate-execution"]',
+      );
+      const signal: unknown = Reflect.get(window, "__executionSimulationSignal");
+      return {
+        now: Date.now(),
+        hidden: document.hidden,
+        manualDisabled: button?.disabled,
+        manualBusy: button?.getAttribute("aria-busy"),
+        lastSimulationAborted: signal instanceof AbortSignal ? signal.aborted : null,
+        error: document
+          .querySelector('[data-testid="execution-error"]')
+          ?.textContent?.slice(0, 640),
+        status: document
+          .querySelector('[data-testid="automatic-execution-status"]')
+          ?.textContent?.slice(0, 640),
+        simulationCount: document.querySelectorAll('[data-testid="simulation-summary"]').length,
+      };
+    });
+    console.error(
+      JSON.stringify({
+        kind: "preparation-pump-failure",
+        label,
+        scenario: scenario?.name,
+        turns: 50,
+        virtualStepMs: 20,
+        paths: ledger
+          .filter((entry) => entry.name === scenario?.name)
+          .map((entry) => entry.path)
+          .slice(-24),
+        responses: scenario?.responses.slice(-24),
+        wallet: wallet
+          .filter((entry) => entry.name === scenario?.name)
+          .map((entry) => entry.method)
+          .slice(-24),
+        state,
+      }),
+    );
+  }
+  assert.equal(prepared, true, label);
 }
 type Mode = "good" | "refuse" | "hold";
 type Outcome = "pending" | "good" | "mismatch" | "inner-failure" | "reverted";
@@ -251,6 +296,31 @@ async function start(browser: Browser, name: string, width = 1280) {
     { selectedSafe: safe, otherSafe: other, selectedToken: token },
   );
   const page = await context.newPage();
+  const responsePhases: PreparationResponse[] = [];
+  preparationCases.set(page, { name, responses: responsePhases });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.origin !== origin || !url.pathname.startsWith("/api/")) return;
+    assert.ok(responsePhases.length < 512);
+    const entry: PreparationResponse = {
+      path: url.pathname,
+      status: response.status(),
+      finished: false,
+    };
+    responsePhases.push(entry);
+    void response.finished().then(
+      (settlement: unknown) => {
+        if (settlement === null) entry.finished = true;
+        else
+          entry.error = (
+            settlement instanceof Error ? settlement.message : String(settlement)
+          ).slice(0, 160);
+      },
+      (error: unknown) => {
+        entry.error = (error instanceof Error ? error.message : String(error)).slice(0, 160);
+      },
+    );
+  });
   page.setDefaultTimeout(8000);
   await page.clock.install({ time: 0 });
   await page.clock.pauseAt(100);

@@ -10,29 +10,47 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #197](https://github.com/paulbalaji/safu.biz/pull/197), `63aeaf323259644a7548f6594705d1f144bbccee`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #197](https://github.com/paulbalaji/safu.biz/pull/197), source `63aeaf323259644a7548f6594705d1f144bbccee`, Worker `c9e40269-c1f3-4e87-a28f-0e337c105541` at 100% traffic. |
+| Main      | [PR #198](https://github.com/paulbalaji/safu.biz/pull/198), `d1ed74d371581d92833b00f9739d3b2b931f468b`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #198](https://github.com/paulbalaji/safu.biz/pull/198), source `d1ed74d371581d92833b00f9739d3b2b931f468b`, Worker `f99ec137-2e73-40aa-8866-e396d0f5e096` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
 
-The next candidate adds Receive directly to Assets, independently of balance
-loading or availability, and keeps clipboard feedback within the dialog or current
-account/route and latest copy attempt. Twelve local Chromium/WebKit contexts cover
-loading, zero and failed balances at desktop/mobile widths, including delayed
-clipboard success/refusal after closing, Safe/network changes and native History
-navigation and returning to the original tab. Every route commit invalidates old
-copy feedback. Opening and copying add no API or wallet requests. The unchanged QR
-encoder is checked for displayed scope and changed matrix, not independently
-decoded by this fixture.
+PR #198 adds Receive directly to Assets independently of balance availability.
+Clipboard feedback stays within the dialog or current account and navigation
+attempt, including leaving and returning to the same tab. Twelve local
+Chromium/WebKit contexts cover loading, zero and failed balances, late clipboard
+success/refusal, Safe/network changes, native History and tab roundtrips. Receive
+and the tab roundtrip add no API or wallet requests. QR checks cover displayed
+scope and changed matrix; they do not independently decode the unchanged encoder.
 
-The new owned-chain consumer passed a genuine Safe 1.5 owner removal through
-unmodified API Kit HTTP and actual Worker/SQLite storage: the former owner's
-exact retained signature is refused at a current proposal nonce, without changing
-retained evidence through refusal and restart. See [qualification and limits](native-owned-chain-qualification.md).
-This candidate is locally qualified; CI, merge and deployment remain separate.
-Hosted Contacts/Receive references now include eight new captures, with narrow
-modal clipping recorded as partial reference evidence. Remaining route acceptance
-is tracked in [the next parity slice](safe-route-parity/next-acceptance.md).
+The owned-chain consumer also passed actual Safe 1.5 owner removal through
+unmodified API Kit HTTP and Worker/SQLite storage: the former owner's retained
+signature is refused at a current proposal nonce, without changing retained
+evidence through refusal or restart. See [qualification and limits](native-owned-chain-qualification.md).
+All sixteen source and sixteen distinct main checks passed. The same release
+checkout reproduced the qualified build; Core, compiled backend and marketing
+output were unchanged. All 140 exact-byte public asset reads and before/after
+protected-settings, disabled-route and original retained-byte/expiry checks passed.
+Native coordination remains disabled in production.
+
+The next candidate makes Contacts browsing primary with a native disclosure that
+keeps the existing form mounted. Ordinary collapse preserves drafts and errors;
+Edit opens the same fields, while explicit Cancel-edit retains its discard
+semantics. The exact idle import-finished notice is quietly announced on Contacts;
+material progress, refusal and storage warnings remain visible. Contacts use
+spacing and app typography instead of inner divider rules; the ordinary count
+shows capacity only at the limit. The existing six-context Contacts campaign
+passed with successful edit-to-review labels and storage repair preservation.
+The eight-context AccountWorkspace campaign also passed, yielding 68 fresh
+desktop/narrow captures across both engines. Selected images were reviewed;
+light-theme, complete-route and real-account acceptance are not inferred.
+Integrated checks, CI and deployment remain separate.
+
+Hosted Contacts/Receive references include eight new captures, with narrow modal
+clipping retained as partial evidence. The original released-Safu counterpart
+passed eight contexts and 56 captures; its sixteen Contacts/Receive images were
+reviewed. These historical references do not establish full route parity. The
+current comparison and next gates are in [route acceptance](safe-route-parity/next-acceptance.md).
 
 PR #196 updated compatible public dependencies without changing the accepted
 application behavior. All sixteen PR and sixteen distinct main checks passed.

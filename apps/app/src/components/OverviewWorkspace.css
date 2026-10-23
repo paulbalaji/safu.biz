@@ -251,7 +251,7 @@
     flex-basis: 100%;
   }
 }
-/* Keep the exact idle Overview and transaction-list completion status live-announced. */
+/* Keep the exact idle account completion status live-announced. */
 .activity-import-complete {
   position: absolute;
   width: 1px;

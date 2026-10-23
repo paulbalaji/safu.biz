@@ -5087,6 +5087,7 @@ export function App() {
               className={
                 view === "overview" &&
                 (accountSection === "overview" ||
+                  accountSection === "contacts" ||
                   (accountSection === "transactions" && !transactionHash && !incomingReference)) &&
                 !activityBusy &&
                 activityQueue.length === 0 &&
