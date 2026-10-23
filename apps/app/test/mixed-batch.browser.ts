@@ -808,7 +808,7 @@ async function campaign(engine: string, width: number) {
           valueQuiet: value?.classList.contains("sr-only"),
           valueWidth: valueBox?.width,
           valueHeight: valueBox?.height,
-          bytes: element.querySelector("small")?.innerText.trim(),
+          bytes: element.querySelector("small")?.lastChild?.textContent?.trim(),
           targetAtomic: code?.getClientRects().length === 1,
           targetFits: codeBox !== undefined && codeBox.x >= box.x && codeBox.right <= box.right,
           height: box.height,
