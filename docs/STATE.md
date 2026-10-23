@@ -10,10 +10,34 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #198](https://github.com/paulbalaji/safu.biz/pull/198), `d1ed74d371581d92833b00f9739d3b2b931f468b`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #198](https://github.com/paulbalaji/safu.biz/pull/198), source `d1ed74d371581d92833b00f9739d3b2b931f468b`, Worker `f99ec137-2e73-40aa-8866-e396d0f5e096` at 100% traffic. |
+| Main      | [PR #200](https://github.com/paulbalaji/safu.biz/pull/200), `0dafcd2e8317baca9aad9988be5ee13e45283d5f`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #200](https://github.com/paulbalaji/safu.biz/pull/200), source `0dafcd2e8317baca9aad9988be5ee13e45283d5f`, Worker `08c45895-51aa-4cf0-82cd-b0014fd493ad` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #200 delivers the Contacts changes from PR #199 after a corrective History
+consumer passed all sixteen source and sixteen distinct merged-main checks.
+The App now prioritizes browsing, keeps Add contact collapsed, preserves drafts
+and errors on ordinary collapse, and opens the existing form for Edit. The full
+Contacts and AccountWorkspace campaigns produced 68 desktop/narrow captures in
+Chromium and WebKit; selected images were independently reviewed.
+
+The owned History consumer compares two complete actual Worker responses with
+the App's stored pages after one real Safe execution. Source evidence remains
+unverified separately from its checked receipt. The merged release reproduced
+qualified source and assets; Core, compiled backend and marketing were unchanged.
+All 140 exact-byte public asset reads and before/after protected, retained and
+disabled-route checks passed. Original retained bytes and expiry survived.
+The earlier PR #199 failures remain recorded below; native coordination stays off.
+
+The next Home change adds optional local search beside Your Safes, with the
+existing picker's name, network, chain and address matching. It preserves the
+complete inbox/export inputs and distinguishes no matches from no saved accounts.
+The original eight-context picker campaign passed separately in dark and light
+appearance with added Home cases: sixteen contexts, 64 captures and 112 controlled
+API requests; search, clear and close add none. Selected images were reviewed.
+Integrated checks, CI and release for this change remain separate gates; see
+[route acceptance](safe-route-parity/next-acceptance.md) for scope and earlier attempts.
 
 PR #198 adds Receive directly to Assets independently of balance availability.
 Clipboard feedback stays within the dialog or current account and navigation
@@ -33,7 +57,7 @@ output were unchanged. All 140 exact-byte public asset reads and before/after
 protected-settings, disabled-route and original retained-byte/expiry checks passed.
 Native coordination remains disabled in production.
 
-The next candidate makes Contacts browsing primary with a native disclosure that
+The Contacts implementation makes browsing primary with a native disclosure that
 keeps the existing form mounted. Ordinary collapse preserves drafts and errors;
 Edit opens the same fields, while explicit Cancel-edit retains its discard
 semantics. The exact idle import-finished notice is quietly announced on Contacts;
@@ -46,8 +70,8 @@ desktop/narrow captures across both engines. Selected images were reviewed;
 light-theme, complete-route and real-account acceptance are not inferred.
 PR #199 passed all sixteen source checks and merged, but its distinct main run
 failed the owned History consumer while awaiting Playwright's response-finished
-event after successful response headers. It was not deployed; PR #198 remains
-the verified production release. The first source attempt also failed the
+event after successful response headers. That failed main was not deployed; the corrective PR #200 release is described
+above. The first source attempt also failed the
 automatic-execution fixture; its bounded diagnostic correction passed the full
 28-case campaign and final source CI, without establishing the original cause.
 
@@ -59,7 +83,8 @@ locally with five source reads, ninety Worker RPC calls, one actual Safe executi
 nonce one and a recipient increase of 1,000 base units. Existing deadlines and
 execution, signature and source-evidence assertions remain unchanged. This does
 not explain the original missing transport event or qualify public indexing.
-Corrective CI and deployment remain separate gates.
+The subsequent corrective PR and distinct merged-main checks passed, followed by
+the verified PR #200 deployment described above.
 
 Hosted Contacts/Receive references include eight new captures, with narrow modal
 clipping retained as partial evidence. The original released-Safu counterpart

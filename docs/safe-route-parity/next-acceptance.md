@@ -112,9 +112,9 @@ Different QR encodings remain explicit. No clipboard write, independent QR decod
 light-theme comparison, complete workflow or authority gate is established here.
 The frozen atlas and gap counts remain unchanged.
 
-## Contacts candidate qualification
+## Contacts implementation and qualification
 
-The next candidate makes browsing primary with one Add contact disclosure. Its
+The Contacts implementation makes browsing primary with one Add contact disclosure. Its
 form stays mounted; collapse preserves draft and error state, Edit opens the same
 fields and explicit Cancel-edit keeps its original discard semantics. Storage and
 validation warnings remain visible outside the disclosure. The exact idle import
@@ -136,7 +136,8 @@ synthetic API/storage contexts, not genuine hosted Safe or real-account evidence
 Earlier pre-refinement passes and the failed new empty-after-repair oracle remain
 historical: repair intentionally preserves the current contact list, and the
 corrected consumer checks its four current-network contacts and other-network
-entry instead of changing that behavior. CI, merge and deployment remain pending.
+entry instead of changing that behavior. These captures preceded the release
+gates described below.
 
 The first candidate CI run failed in the existing automatic-execution fixture's
 manual-retry preparation pump. Its fifty twenty-millisecond virtual-clock turns
@@ -147,3 +148,47 @@ bounded failure diagnostics were added without changing those turns, request or
 wallet budgets, or assertions. The whole local fixture then passed all twenty-eight
 cases. Fresh exact-head CI remains required; that local pass does not erase or
 explain the original CI failure.
+
+The final PR #199 source passed all sixteen checks, but its merged-main History
+consumer timed out awaiting Playwright's response-finished event after successful
+headers. That main was not deployed. PR #200 instead checks complete actual
+Worker responses against the App's stored Pending and History pages, preserving
+its owned-chain execution assertions and budgets. Sixteen source and sixteen
+distinct merged-main checks passed. The App deployed as Worker
+`08c45895-51aa-4cf0-82cd-b0014fd493ad` at 100%; all 140 public asset reads and
+before/after protected, retained and disabled-route checks passed. The original
+transport-event cause remains unknown. Native coordination remains disabled.
+
+## Saved accounts and Data reference
+
+A separate genuine hosted Safe capture reached the populated account picker,
+its no-match search state, the Data export/import inventory and My accounts at
+1280 and 390 px: eight images. The displayed version was 1.104.1; its commit is
+unknown. The bounded GET-only run made 211 request attempts and observed
+10,315,265 response bytes. No wallet, file or transaction action occurred.
+
+Earlier attempts are retained as partial or failed evidence: role mismatches
+prevented opening the picker/Data tab, then a mismatched search placeholder left
+the picker overlay open and blocked Settings. The final capture used the observed
+native controls and closed the picker before continuing. Its narrow views still
+retain clipping, connection toasts and unsettled immediate focus/width readings;
+they establish the requested content, not mobile fit or keyboard acceptance.
+The frozen atlas and missing-reference counts remain unchanged.
+
+The next Safu slice adds local search to Your Safes using the existing picker's
+name, network, chain and full-address rules. A compact Search control reveals the
+field on request. No matches stays distinct from no accounts, and clearing or
+closing preserves keyboard focus. The inbox and export keep their full account
+inputs; the search adds no API or wallet work.
+
+The complete original 32-account picker campaign passed in Chromium and WebKit
+at 320, 390, 768 and 1280 px separately in dark and light appearance: sixteen
+contexts and 64 captures. Each eight-context run made 56 controlled API requests
+under its unchanged 256-request cap, with no wallet or external requests. The
+added Home cases cover matching, no matches, native clear, Escape, focus,
+border-only hover, storage updates and empty-list recovery while retaining all
+original picker scenarios. Selected Home images were personally reviewed in both
+palettes; this is local built-App synthetic evidence. An earlier new focus
+assertion ran before the scheduled paint; the corrected consumer waits for its
+existing two-paint helper before the same active-element assertion. Integrated
+checks, CI and release remain separate gates for this Home change.

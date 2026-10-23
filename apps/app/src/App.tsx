@@ -514,6 +514,11 @@ export function App() {
     "compose" | "contract" | "batch" | "import" | "activity" | "settings" | "cancellation"
   >("compose");
   const [savedSafes, setSavedSafes] = useState<SavedSafe[]>([]);
+  const [homeSafeQuery, setHomeSafeQuery] = useState("");
+  const [homeSafeSearchOpen, setHomeSafeSearchOpen] = useState(false);
+  const homeSafeSearch = useRef<HTMLInputElement>(null);
+  const homeSafeSearchControl = useRef<HTMLButtonElement>(null);
+  const homeSafeHeading = useRef<HTMLHeadingElement>(null);
   const [storageWarning, setStorageWarning] = useState<string>();
   const [restoredActivity] = useState(() => loadSafeActivity());
   const [activityAccounts, setActivityAccounts] = useState(restoredActivity.accounts);
@@ -4419,6 +4424,33 @@ export function App() {
   const activeBookmark = savedSafes.find((saved) => saved.id === activeId);
   const accountName = activeBookmark?.name ?? (safeName || "Safe account");
   const home = view === "home";
+  const homeSafeTerm = homeSafeQuery.trim().toLowerCase();
+  const homeSafeMatches = savedSafes.filter((saved) => {
+    const network =
+      chains.find((chain) => chain.chainId === saved.chainId)?.name ?? `Chain ${saved.chainId}`;
+    return (
+      saved.name.toLowerCase().includes(homeSafeTerm) ||
+      network.toLowerCase().includes(homeSafeTerm) ||
+      String(saved.chainId).includes(homeSafeTerm) ||
+      saved.safe.toLowerCase().includes(homeSafeTerm)
+    );
+  });
+  const homeSafeSearchAvailable =
+    savedSafes.length > 1 || homeSafeQuery !== "" || homeSafeSearchOpen;
+  const homeSafeSearchVisible = homeSafeSearchOpen || homeSafeQuery !== "";
+  function clearHomeSafeSearch() {
+    setHomeSafeQuery("");
+    if (savedSafes.length > 1) homeSafeSearch.current?.focus();
+    else {
+      setHomeSafeSearchOpen(false);
+      homeSafeHeading.current?.focus();
+    }
+  }
+  function closeHomeSafeSearch() {
+    setHomeSafeSearchOpen(false);
+    if (savedSafes.length > 1) homeSafeSearchControl.current?.focus();
+    else homeSafeHeading.current?.focus();
+  }
   const pickerVisible =
     view === "overview" ||
     view === "send" ||
@@ -5281,7 +5313,27 @@ export function App() {
               <div className="page-heading">
                 <div>
                   <p className="eyebrow">ACCOUNTS</p>
-                  <h1 tabIndex={-1}>Your Safes</h1>
+                  <div className="home-safe-heading">
+                    <h1 tabIndex={-1} ref={homeSafeHeading}>
+                      Your Safes
+                    </h1>
+                    {homeSafeSearchAvailable && (
+                      <button
+                        className="text-button home-safe-search-toggle"
+                        type="button"
+                        ref={homeSafeSearchControl}
+                        aria-label="Search saved Safes"
+                        aria-controls="home-safe-search-panel"
+                        aria-expanded={homeSafeSearchVisible}
+                        onClick={() => {
+                          setHomeSafeSearchOpen(true);
+                          requestAnimationFrame(() => homeSafeSearch.current?.focus());
+                        }}
+                      >
+                        Search
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="page-actions">
                   <button
@@ -5313,6 +5365,51 @@ export function App() {
                   )}
                 </div>
               </div>
+              {homeSafeSearchAvailable && (
+                <div
+                  id="home-safe-search-panel"
+                  className="home-safe-search"
+                  hidden={!homeSafeSearchVisible}
+                >
+                  <label htmlFor="home-safe-search">Search saved Safes</label>
+                  <div className="home-safe-search-controls">
+                    <input
+                      id="home-safe-search"
+                      ref={homeSafeSearch}
+                      type="search"
+                      maxLength={128}
+                      placeholder="Name, network or address"
+                      value={homeSafeQuery}
+                      aria-describedby="home-safe-search-help"
+                      onChange={(event) => setHomeSafeQuery(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Escape") return;
+                        event.preventDefault();
+                        if (homeSafeQuery !== "") clearHomeSafeSearch();
+                        else closeHomeSafeSearch();
+                      }}
+                    />
+                    {homeSafeQuery !== "" ? (
+                      <button type="button" className="text-button" onClick={clearHomeSafeSearch}>
+                        Clear search
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="icon-button home-safe-search-close"
+                        aria-label="Close saved Safe search"
+                        onClick={closeHomeSafeSearch}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    )}
+                  </div>
+                  <span id="home-safe-search-help" className="sr-only">
+                    Filters saved accounts only. Escape clears the search; press Escape again to
+                    close.
+                  </span>
+                </div>
+              )}
               {savedSafes.length === 0 ? (
                 <div className="onboarding">
                   <div className="safe-illustration" aria-hidden="true">
@@ -5345,8 +5442,17 @@ export function App() {
                 </div>
               ) : (
                 <>
+                  {homeSafeMatches.length === 0 && (
+                    <p
+                      className="home-safe-no-results"
+                      role="status"
+                      data-testid="home-safe-no-results"
+                    >
+                      No saved Safes match this search.
+                    </p>
+                  )}
                   <div className="saved-grid">
-                    {savedSafes.map((saved) => (
+                    {homeSafeMatches.map((saved) => (
                       <button
                         className="saved-safe-card"
                         data-testid="saved-safe-card"
