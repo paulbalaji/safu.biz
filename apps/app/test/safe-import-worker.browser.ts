@@ -198,6 +198,50 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       }
     }
   };
+  const postImportPattern = `${origin}/api/safe-import?*`;
+  const postImportBodies: { page: z.infer<typeof safeImportPageSchema>; bytes: number }[] = [];
+  const postImportKinds = new Set<string>();
+  let postImportActive = false;
+  let postImportCaptureFailure: unknown;
+  const capturePostImport = async (route: Route) => {
+    try {
+      const request = route.request();
+      const url = new URL(request.url());
+      const kind = url.searchParams.get("kind");
+      assert.equal(request.method(), "GET");
+      assert.ok(kind === "pending" || kind === "history");
+      assert.equal(postImportKinds.has(kind), false, "One actual Worker response per kind");
+      assert.ok(postImportKinds.size < 2);
+      assert.deepEqual([...url.searchParams.entries()].sort(), [
+        ["chainId", "31337"],
+        ["kind", kind],
+        ["offset", "0"],
+        ["safe", input.safe],
+      ]);
+      postImportKinds.add(kind);
+      const response = await route.fetch({ maxRetries: 0, maxRedirects: 0, timeout: 10000 });
+      const bytes = await withinActionDeadline(response.body(), "Post-execution Worker body");
+      assert.equal(response.status(), 200);
+      assert.ok(bytes.byteLength <= 16_384);
+      const received = safeImportPageSchema.parse(JSON.parse(bytes.toString("utf8")));
+      assert.equal(received.chainId, input.proposal.chainId);
+      assert.equal(received.safe, input.safe);
+      assert.equal(received.kind, kind);
+      assert.equal(received.offset, 0);
+      assert.equal(received.status, "ok");
+      postImportBodies.push({ page: received, bytes: bytes.byteLength });
+      input.phase?.(`post-execution-${kind}-worker-body`);
+      // Actual Worker bytes, as in the existing token/detail captures; no synthetic response.
+      await route.fulfill({ response, body: bytes });
+    } catch (failure) {
+      postImportCaptureFailure ??= failure;
+      try {
+        await route.abort();
+      } catch (abortFailure) {
+        postImportCaptureFailure ??= abortFailure;
+      }
+    }
+  };
   const tokenConsoleErrors: string[] = [];
   let transactionHash: Hex | undefined;
   let reviewedFees: { gas: bigint; gasPrice: bigint } | undefined;
@@ -661,6 +705,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
           sourceReads: number;
           explicitClearAndImport: boolean;
           sourceProvenanceVerified: boolean;
+          producerBodies: { kind: string; bytes: number }[];
+          browserCompletionAtConsumption: { status: string; message?: string };
         }
       | undefined;
     if (input.publishMinedHistory) {
@@ -714,6 +760,8 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         3,
         "Clearing the local snapshot makes no source request",
       );
+      postImportActive = true;
+      await page.route(postImportPattern, capturePostImport);
       const loaded = page.waitForResponse((response) => {
         const url = new URL(response.url());
         return (
@@ -728,11 +776,74 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       const pendingResponse = await loaded;
       assert.equal(pendingResponse.status(), 200);
       input.phase?.("empty-pending-response-headers");
-      assert.equal(
-        await withinActionDeadline(pendingResponse.finished(), "Empty Pending response completion"),
-        null,
+      const completion: { status: "not-observed" | "complete" | "error"; message?: string } = {
+        status: "not-observed",
+      };
+      void pendingResponse.finished().then(
+        (settlement: unknown) => {
+          if (settlement === null) completion.status = "complete";
+          else {
+            completion.status = "error";
+            completion.message = (
+              settlement instanceof Error ? settlement.message : String(settlement)
+            ).slice(0, 160);
+          }
+        },
+        (failure: unknown) => {
+          completion.status = "error";
+          completion.message = (failure instanceof Error ? failure.message : String(failure)).slice(
+            0,
+            160,
+          );
+        },
       );
-      input.phase?.("empty-pending-response-finished");
+      await withinActionDeadline(
+        page.waitForFunction((expectedHash) => {
+          const raw = localStorage.getItem("safu.safe-activity.v1");
+          if (!raw) return false;
+          let storedSnapshot: unknown;
+          try {
+            storedSnapshot = JSON.parse(raw);
+          } catch {
+            return false;
+          }
+          if (!storedSnapshot || typeof storedSnapshot !== "object") return false;
+          const entries: unknown = Reflect.get(storedSnapshot, "entries");
+          if (!Array.isArray(entries)) return false;
+          let pendingConsumed = false,
+            historyConsumed = false;
+          entries.forEach((candidate: unknown) => {
+            if (!candidate || typeof candidate !== "object") return;
+            const pageValue: unknown = Reflect.get(candidate, "page");
+            if (
+              !pageValue ||
+              typeof pageValue !== "object" ||
+              Reflect.get(pageValue, "status") !== "ok"
+            )
+              return;
+            const rows: unknown = Reflect.get(pageValue, "rows");
+            if (!Array.isArray(rows)) return;
+            if (Reflect.get(pageValue, "kind") === "pending")
+              pendingConsumed = rows.length === 0 && Reflect.get(pageValue, "hasMore") === false;
+            if (Reflect.get(pageValue, "kind") === "history")
+              historyConsumed = rows.some((candidateRow: unknown) => {
+                if (!candidateRow || typeof candidateRow !== "object") return false;
+                const original: unknown = Reflect.get(candidateRow, "proposal");
+                return (
+                  !!original &&
+                  typeof original === "object" &&
+                  Reflect.get(original, "safeTxHash") === expectedHash
+                );
+              });
+          });
+          return pendingConsumed && historyConsumed;
+        }, input.proposal.safeTxHash),
+        "Actual App Pending/History consumption",
+      );
+      const browserCompletionAtConsumption = { ...completion };
+      if (postImportCaptureFailure) throw postImportCaptureFailure;
+      assert.equal(postImportBodies.length, 2);
+      input.phase?.("post-execution-pages-consumed");
       await page.getByTestId("continue-safe-activity-pending").waitFor({ state: "detached" });
       const executedRow = page.locator(
         `[data-testid="safe-activity-history"] [data-testid="safe-activity-row"][data-proposal-hash="${input.proposal.safeTxHash}"]`,
@@ -759,6 +870,14 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
       assert.equal(pendingPage.rows.length, 0);
       assert.equal(pendingPage.hasMore, false);
       assert.equal(historyPage.hasMore, false);
+      assert.deepEqual(
+        pendingPage,
+        postImportBodies.find((entry) => entry.page.kind === "pending")?.page,
+      );
+      assert.deepEqual(
+        historyPage,
+        postImportBodies.find((entry) => entry.page.kind === "history")?.page,
+      );
       await executedRow.getByTestId("toggle-activity-details").click();
       await executedRow.getByText("Source details", { exact: true }).click();
       assert.match(
@@ -792,6 +911,11 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
         sourceReads: 5,
         explicitClearAndImport: true,
         sourceProvenanceVerified: false,
+        producerBodies: postImportBodies.map((entry) => ({
+          kind: entry.page.kind,
+          bytes: entry.bytes,
+        })),
+        browserCompletionAtConsumption,
       };
     }
     assert.deepEqual(errors, []);
@@ -822,6 +946,60 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     input.phase?.("browser-failure-artifacts");
     const page = context.pages()[0];
     if (page) {
+      if (input.publishMinedHistory) {
+        let consumerDiagnostic: unknown;
+        try {
+          const rawFailureStore = await withinActionDeadline(
+            page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+            "History failure store observation",
+          );
+          const failureStore = rawFailureStore
+            ? storeSchema.safeParse(JSON.parse(rawFailureStore))
+            : undefined;
+          consumerDiagnostic = failureStore?.success
+            ? {
+                status: "parsed",
+                pages: failureStore.data.entries.map((entry) => ({
+                  kind: entry.page.kind,
+                  status: entry.page.status,
+                  rows: entry.page.rows.length,
+                  hasMore: entry.page.hasMore,
+                })),
+              }
+            : {
+                status: "not-ready",
+                issues: failureStore?.error.issues
+                  .slice(0, 4)
+                  .map((issue) => ({ code: issue.code, path: issue.path })),
+              };
+        } catch (diagnosticFailure) {
+          consumerDiagnostic = {
+            status: "unavailable",
+            reason:
+              diagnosticFailure instanceof Error
+                ? diagnosticFailure.name
+                : typeof diagnosticFailure,
+          };
+        }
+        console.error(
+          JSON.stringify({
+            profile: "post-execution-history",
+            phase: "browser-consumer-failure",
+            producerBodies: postImportBodies.map((entry) => ({
+              kind: entry.page.kind,
+              bytes: entry.bytes,
+              rows: entry.page.rows.length,
+            })),
+            producerCaptureFailure:
+              postImportCaptureFailure instanceof Error
+                ? postImportCaptureFailure.message.slice(0, 240)
+                : postImportCaptureFailure === undefined
+                  ? null
+                  : typeof postImportCaptureFailure,
+            consumer: consumerDiagnostic,
+          }),
+        );
+      }
       const sourceCalls = input.sourceCalls();
       const rpcCalls = input.rpcCalls();
       const rpcEvidence: ReturnType<Input["rpcCalls"]>[number][] = [];
@@ -863,6 +1041,7 @@ export async function runSafeImportWorkerBrowser(browser: Browser, input: Input)
     input.phase?.("browser-context-closing");
     const page = context.pages()[0];
     if (page) {
+      if (postImportActive) await page.unroute(postImportPattern, capturePostImport);
       await page.unroute(detailPattern, captureReviewDetail);
       await page.unroute(tokenPattern, captureTokenRefusal);
     }
