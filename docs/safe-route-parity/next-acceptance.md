@@ -137,3 +137,13 @@ Earlier pre-refinement passes and the failed new empty-after-repair oracle remai
 historical: repair intentionally preserves the current contact list, and the
 corrected consumer checks its four current-network contacts and other-network
 entry instead of changing that behavior. CI, merge and deployment remain pending.
+
+The first candidate CI run failed in the existing automatic-execution fixture's
+manual-retry preparation pump. Its fifty twenty-millisecond virtual-clock turns
+ended without the summary; the log did not record the case or HTTP stage, and the
+failed job exported no artifacts. Execution, wallet and recovery sources were
+unchanged from release #198, so no product cause is established. Passive,
+bounded failure diagnostics were added without changing those turns, request or
+wallet budgets, or assertions. The whole local fixture then passed all twenty-eight
+cases. Fresh exact-head CI remains required; that local pass does not erase or
+explain the original CI failure.
