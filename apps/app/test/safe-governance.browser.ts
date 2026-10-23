@@ -21,14 +21,19 @@ import {
   unsupportedTokenDiscoveryFixture,
 } from "./safe-import-fixture.js";
 import { unavailableSafeExtensionsFixture } from "./safe-extensions-fixture.js";
+import {
+  parseProposalApprovalHandoff,
+  verifyProposalApprovalHandoff,
+} from "../src/proposal-approval-handoff.js";
 
 // Built-app lifecycle witness with controlled account reads and real local EOA signatures.
 // Foundry independently proves the same calls against every pinned Safe/SafeL2 release.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(project, "apps/app/dist");
-const output = process.env.SAFU_GOVERNANCE_SCREENSHOTS;
-if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
+const outputPath = process.env.SAFU_GOVERNANCE_SCREENSHOTS;
+if (!outputPath || !isAbsolute(outputPath) || !relative(project, outputPath).startsWith(".."))
   throw new Error("Set SAFU_GOVERNANCE_SCREENSHOTS to an absolute scratch directory");
+const output = outputPath;
 await mkdir(output, { recursive: true });
 const engineName = process.env.SAFU_GOVERNANCE_BROWSER ?? "chromium";
 if (engineName !== "chromium" && engineName !== "webkit")
@@ -385,6 +390,132 @@ async function importApprovals(page: Page) {
   await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
 }
 
+async function recoverChangedPolicy(
+  page: Page,
+  control: Control,
+  scenario: string,
+  protectedApprovals?: boolean,
+) {
+  await page.getByTestId("governance-policy-changed").waitFor();
+  assert.equal(
+    await page
+      .getByText("Owner policy changed; return to Settings and prepare this request again.", {
+        exact: true,
+      })
+      .count(),
+    1,
+    `${scenario}: the corrective warning is shown once`,
+  );
+  const before = control.walletCalls.slice();
+  assert.equal(await page.getByTestId("approval-message").count(), 0);
+  const hash = await page.getByTestId("proposal-hash").textContent();
+  await Promise.all(
+    ["sign-proposal", "execution-connect-wallet", "simulate-execution", "execute-transaction"].map(
+      async (testId) => {
+        assert.equal(
+          await page.getByTestId(testId).count(),
+          0,
+          `${scenario}: no obsolete wallet action`,
+        );
+      },
+    ),
+  );
+  assert.match(
+    (await page.getByTestId("approval-count").getAttribute("aria-label")) ?? "",
+    /Retained approvals/,
+  );
+  const recover = page.getByTestId("governance-return-settings");
+  assert.equal(await recover.isEnabled(), true, `${scenario}: corrective action is available`);
+  await page.screenshot({
+    path: resolve(output, `${engineName}-${scenario}-recovery.png`),
+    fullPage: true,
+  });
+  await recover.click();
+  const guarded = await page.getByTestId("review-exit-dialog").isVisible();
+  if (protectedApprovals !== undefined)
+    assert.equal(guarded, protectedApprovals, `${scenario}: undownloaded approvals stay protected`);
+  if (guarded) {
+    await page.getByTestId("stay-on-review").click();
+    assert.equal(await page.getByTestId("proposal-hash").textContent(), hash);
+    assert.equal(await recover.evaluate((element) => element === document.activeElement), true);
+    const backup = page.getByTestId("export-saved-approvals");
+    assert.equal(await backup.isEnabled(), true);
+    const reads = legacyCallCount(control);
+    if (scenario === "disconnected-collected") {
+      await page.evaluate(() => {
+        const original = HTMLAnchorElement.prototype.click;
+        Reflect.set(window, "governanceOriginalDownloadClick", original);
+        HTMLAnchorElement.prototype.click = function () {
+          if (this.download.startsWith("safu-saved-approvals-"))
+            throw new Error("Controlled backup download refusal");
+          return original.call(this);
+        };
+      });
+      try {
+        await backup.click();
+        await page
+          .getByTestId("approval-error")
+          .filter({ hasText: "Saved approvals were kept" })
+          .waitFor();
+        await recover.click();
+        await page.getByTestId("review-exit-dialog").waitFor();
+        await page.getByTestId("stay-on-review").click();
+        assert.equal(await page.getByTestId("proposal-hash").textContent(), hash);
+      } finally {
+        await page.evaluate(() => {
+          const original: unknown = Reflect.get(window, "governanceOriginalDownloadClick");
+          if (typeof original !== "function") throw new Error("Missing original download action");
+          HTMLAnchorElement.prototype.click = function () {
+            original.call(this);
+          };
+          Reflect.deleteProperty(window, "governanceOriginalDownloadClick");
+        });
+      }
+    }
+    const [download] = await Promise.all([page.waitForEvent("download"), backup.click()]);
+    const path = await download.path();
+    assert.ok(path);
+    const handoff = parseProposalApprovalHandoff(JSON.parse(await readFile(path, "utf8")));
+    assert.deepEqual(handoff.proposal, governance.proposal);
+    assert.deepEqual(
+      [...handoff.approvals].sort((a, b) => a.owner.localeCompare(b.owner)),
+      [...(protectedApprovals ? approvals : approvals.slice(0, 1))].sort((a, b) =>
+        a.owner.localeCompare(b.owner),
+      ),
+    );
+    await assert.rejects(
+      verifyProposalApprovalHandoff(handoff.proposal, handoff.approvals, {
+        ...basis,
+        blockNumber: "124",
+        owners: [carol.address, payer.address],
+        contractHash: governance.proposal.safeTxHash,
+        nonceMatches: true,
+      }),
+      /owner/i,
+      "A retained backup does not grant authority after the owner set changes",
+    );
+    assert.equal(
+      legacyCallCount(control),
+      reads,
+      "Backup and its refusal perform no account reads",
+    );
+    assert.equal(await page.getByTestId("approval-error").count(), 0);
+    assert.equal(
+      await page
+        .getByTestId("app-error")
+        .filter({ hasText: "Could not download this backup" })
+        .count(),
+      0,
+    );
+    await recover.click();
+    assert.equal(await page.getByTestId("review-exit-dialog").count(), 0);
+  }
+  await page.getByRole("heading", { name: "Settings", level: 1, exact: true }).waitFor();
+  assert.equal(new URL(page.url()).pathname, `/safes/31337/${safe}/settings`);
+  assert.equal(await page.getByTestId("transaction-review").count(), 0);
+  assert.deepEqual(control.walletCalls, before, `${scenario}: returning makes no wallet request`);
+}
+
 const browser = await engine.launch();
 try {
   {
@@ -459,7 +590,7 @@ try {
       await page.getByTestId("sign-proposal").click();
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.filter((method) => /sign/i.test(method)).length, before);
-      assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+      await recoverChangedPolicy(page, control, "before-sign");
       results.push({ scenario: "before-sign", calls: legacyCallCount(control) });
     } finally {
       await context.close();
@@ -484,6 +615,7 @@ try {
         await page.getByRole("heading", { name: /Owner signature verified/ }).count(),
         0,
       );
+      await recoverChangedPolicy(page, control, "after-sign");
       results.push({ scenario: "after-sign", calls: legacyCallCount(control) });
     } finally {
       await context.close();
@@ -504,6 +636,7 @@ try {
       gate.release();
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.includes("eth_sendTransaction"), false);
+      await recoverChangedPolicy(page, control, "first-preparation", true);
       results.push({ scenario: "first-preparation", calls: legacyCallCount(control) });
     } finally {
       await context.close();
@@ -526,11 +659,30 @@ try {
       gate.release();
       await page.getByTestId("governance-policy-changed").waitFor();
       assert.equal(control.walletCalls.includes("eth_sendTransaction"), false);
+      await recoverChangedPolicy(page, control, "second-preparation", true);
       results.push({ scenario: "second-preparation", calls: legacyCallCount(control) });
     } finally {
       await context.close();
     }
   }
+  await [false, true].reduce<Promise<void>>(async (previous, collected) => {
+    await previous;
+    const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
+    try {
+      const { page, control } = await start(context, payer.address);
+      await reviewCurrent(page);
+      if (collected) await importApprovals(page);
+      assert.deepEqual(control.walletCalls, [], "Disconnected review starts no wallet request");
+      control.mode = "order-drift";
+      await page.getByRole("button", { name: "Refresh account check", exact: true }).click();
+      const scenario = `disconnected-${collected ? "collected" : "unsigned"}`;
+      await recoverChangedPolicy(page, control, scenario, collected);
+      assert.deepEqual(control.walletCalls, [], "Disconnected recovery never connects a wallet");
+      results.push({ scenario, calls: legacyCallCount(control) });
+    } finally {
+      await context.close();
+    }
+  }, Promise.resolve());
   {
     const context = await browser.newContext({ viewport: { width: 390, height: 900 } });
     try {

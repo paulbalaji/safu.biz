@@ -211,6 +211,11 @@ import {
   type TokenReadCache,
 } from "./components/TrackedTokens.js";
 
+const governancePolicyChangedMessage =
+  "Owner policy changed; return to Settings and prepare this request again.";
+const reviewedTransactionMessage =
+  "Transaction checked against the Safe. Review all fields before approval.";
+
 type View =
   | "home"
   | "manage"
@@ -599,6 +604,7 @@ export function App() {
       ? balanceObservation.snapshot
       : undefined;
   const [balanceRevision, setBalanceRevision] = useState(0);
+  const [staleSafeSnapshot, setStaleSafeSnapshot] = useState<SafeStateSnapshot>();
   const balanceState =
     balanceScope !== undefined && balanceObservation.scope === balanceScope
       ? balanceObservation.revision === balanceRevision
@@ -941,9 +947,7 @@ export function App() {
     } catch (failure) {
       if (failure instanceof SafeGovernanceBasisError) {
         markGovernanceDrift(plan);
-        throw new AppError(
-          "Owner policy changed; return to Settings and prepare this request again.",
-        );
+        throw new AppError(governancePolicyChangedMessage);
       }
       throw failure;
     }
@@ -2591,7 +2595,7 @@ export function App() {
         setAddress(next.safe);
         setFeedback(
           nonceRelation === "current"
-            ? "Transaction checked against the Safe. Review all fields before approval."
+            ? reviewedTransactionMessage
             : nonceRelation === "queued"
               ? `Queued transaction checked: proposal nonce ${next.transaction.nonce}, current Safe ${state.nonce}. Review the queued assumptions before approval.`
               : `Nonce consumed: proposal ${next.transaction.nonce}, current Safe ${state.nonce}. Safu will not request another approval or execute it.`,
@@ -3382,14 +3386,23 @@ export function App() {
         transaction.gas !== plan.simulation.gas ||
         transaction.gasPrice !== plan.simulation.gasPrice;
       let policyReadback = "";
-      if (outcome.status === "included" && governance) {
+      if (
+        (outcome.status === "included" || outcome.status === "inner-failure") &&
+        (governance ||
+          (policyScope === scopeRevision.current &&
+            safe?.chainId === reference.chainId &&
+            safe.safe === reference.safe))
+      ) {
         try {
           const observed = await api.safe(reference.chainId, reference.safe, signal);
           signal.throwIfAborted();
           if (!current()) throw new AppError("Submission context changed.");
           if (observed.chainId !== reference.chainId || observed.safe !== reference.safe)
             throw new AppError("The owner-policy read returned a different Safe.");
-          policyReadback = ` Fresh policy observed at block ${observed.blockNumber}: threshold ${observed.threshold} of ${observed.owners.length}.`;
+          if (BigInt(observed.blockNumber) < BigInt(transaction.blockNumber))
+            throw new AppError("The account observation predates the included transaction.");
+          if (governance)
+            policyReadback = ` Fresh policy observed at block ${observed.blockNumber}: threshold ${observed.threshold} of ${observed.owners.length}.`;
           // Submission checks survive navigation; optional account updates belong
           // only to the same selected account generation that started this check.
           if (
@@ -3397,13 +3410,25 @@ export function App() {
             safe?.chainId === observed.chainId &&
             safe.safe === observed.safe
           ) {
+            if (!acceptsActivityState(safeDisplayRef.current, observed))
+              throw new AppError("A newer account observation is already displayed.");
+            safeDisplayRef.current = observed;
             setSafe(observed);
-            setInspection(undefined);
+            setStaleSafeSnapshot(undefined);
+            if (governance) setInspection(undefined);
           }
         } catch (failure) {
           if (!current()) throw failure;
+          if (
+            policyScope === scopeRevision.current &&
+            safe?.chainId === reference.chainId &&
+            safe.safe === reference.safe
+          )
+            setStaleSafeSnapshot(safe);
           policyReadback =
-            " ExecutionSuccess was checked, but the current owner policy could not be refreshed.";
+            governance && outcome.status === "included"
+              ? " ExecutionSuccess was checked, but the current owner policy could not be refreshed."
+              : " The Safe outcome was checked, but account details could not be refreshed. Check status again to refresh them.";
         }
       }
       update({
@@ -3773,15 +3798,15 @@ export function App() {
     ? "Review a proposal first."
     : (browserExecutionPolicyReason(proposal) ??
       (governancePolicyChanged
-        ? "Owner policy changed; return to Settings and prepare this request again."
+        ? governancePolicyChangedMessage
         : submission
           ? "Resolve or acknowledge the previous submission reference before preparing another attempt."
-          : !provider || !wallet
-            ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
-            : wallet.chainId !== proposal.chainId
-              ? "Connect your wallet on the proposal network."
-              : executionNonceReason
-                ? executionNonceReason
+          : executionNonceReason
+            ? executionNonceReason
+            : !provider || !wallet
+              ? "Connect a wallet to pay network fees. It does not need to be a Safe owner."
+              : wallet.chainId !== proposal.chainId
+                ? "Connect your wallet on the proposal network."
                 : !matchingInspection
                   ? "Refresh the account check before simulating execution."
                   : executionSignatures.length < matchingInspection.threshold
@@ -4396,6 +4421,7 @@ export function App() {
     safe.safe === displayedAccount.safe
       ? safe
       : undefined;
+  const accountSnapshotStale = accountSafe !== undefined && staleSafeSnapshot === accountSafe;
   const accountNameControl = (
     <>
       <span className="safe-picker-desktop-name">{accountName}</span>
@@ -4586,16 +4612,14 @@ export function App() {
     <ApprovalCollection
       key={proposal.safeTxHash}
       proposal={proposal}
-      inspection={inspection}
+      inspection={governancePolicyChanged ? undefined : inspection}
       ownSignature={signature}
       connectedOwner={wallet?.account}
       entries={peerEntries}
       onEntriesChange={changeApprovals}
       disabled={pending !== undefined || walletBusy}
       onBusyChange={setCollectingApprovals}
-      onMessage={setFeedback}
       onExport={recordApprovalExport}
-      onError={setError}
       compact
     />
   ) : null;
@@ -4614,7 +4638,10 @@ export function App() {
           : undefined
       }
       onConnectWallet={
-        quorumCollected && !submission && !browserExecutionPolicyReason(proposal)
+        quorumCollected &&
+        !governancePolicyChanged &&
+        !submission &&
+        !browserExecutionPolicyReason(proposal)
           ? connectWallet
           : undefined
       }
@@ -4959,7 +4986,11 @@ export function App() {
                   <span className="safe-context-policy-separator" aria-hidden="true">
                     ·
                   </span>
-                  {accountSafe ? (
+                  {accountSnapshotStale ? (
+                    <span className="safe-context-threshold" data-testid="safe-state-stale">
+                      Account details need refresh
+                    </span>
+                  ) : accountSafe ? (
                     <span
                       className="safe-context-threshold"
                       title={`Current account snapshot at block ${accountSafe.blockNumber}`}
@@ -4978,18 +5009,20 @@ export function App() {
                       )}
                     </span>
                   )}
-                  <span className="safe-context-nonce">
-                    <span className="safe-context-policy-separator" aria-hidden="true">
-                      ·
+                  {!accountSnapshotStale && (
+                    <span className="safe-context-nonce">
+                      <span className="safe-context-policy-separator" aria-hidden="true">
+                        ·
+                      </span>
+                      Nonce{" "}
+                      <code
+                        data-testid={accountSafe ? "safe-nonce" : undefined}
+                        title={accountSafe?.nonce}
+                      >
+                        {accountSafe?.nonce ?? "—"}
+                      </code>
                     </span>
-                    Nonce{" "}
-                    <code
-                      data-testid={accountSafe ? "safe-nonce" : undefined}
-                      title={accountSafe?.nonce}
-                    >
-                      {accountSafe?.nonce ?? "—"}
-                    </code>
-                  </span>
+                  )}
                 </div>
               </div>
               <button
@@ -5009,13 +5042,23 @@ export function App() {
               </button>
             </div>
           )}
-          {(chainsError || error) && (
-            <div className="message error-message" role="alert" data-testid="app-error">
-              {chainsError ?? error}
-            </div>
-          )}
+          {(chainsError || error) &&
+            !(
+              view === "review" &&
+              governancePolicyChanged &&
+              !chainsError &&
+              error === governancePolicyChangedMessage
+            ) && (
+              <div className="message error-message" role="alert" data-testid="app-error">
+                {chainsError ?? error}
+              </div>
+            )}
           <div
-            className="status-message"
+            className={
+              view === "review" && !pending && feedback === reviewedTransactionMessage
+                ? "status-message sr-only"
+                : "status-message"
+            }
             role="status"
             aria-live="polite"
             data-testid="status-message"
@@ -6678,15 +6721,6 @@ export function App() {
                   {activeGovernanceReview && (
                     <SafeGovernanceReview plan={activeGovernanceReview.plan} />
                   )}
-                  {governancePolicyChanged && (
-                    <p
-                      className="inline-error"
-                      role="alert"
-                      data-testid="governance-policy-changed"
-                    >
-                      Owner policy changed; return to Settings and prepare this request again.
-                    </p>
-                  )}
                   {transactionAnalysis &&
                     intentAnalysis?.actions[0]?.kind === "batch" &&
                     nativeBatchReview?.hash !== proposal.safeTxHash && (
@@ -6893,20 +6927,50 @@ export function App() {
                         role="group"
                         data-testid="approval-count"
                         aria-label={
-                          matchingInspection
-                            ? `Collected current-owner approvals: ${executionSignatures.length}; required: ${matchingInspection.threshold}`
-                            : "Current owner approvals and threshold unknown"
+                          governancePolicyChanged
+                            ? `Retained approvals for the previous Settings request: ${retainedApprovals.length}`
+                            : matchingInspection
+                              ? `Collected current-owner approvals: ${executionSignatures.length}; required: ${matchingInspection.threshold}`
+                              : "Current owner approvals and threshold unknown"
                         }
                       >
-                        {matchingInspection
-                          ? `${executionSignatures.length} / ${matchingInspection.threshold}`
-                          : "Unknown"}
+                        {governancePolicyChanged
+                          ? `${retainedApprovals.length} retained`
+                          : matchingInspection
+                            ? `${executionSignatures.length} / ${matchingInspection.threshold}`
+                            : "Unknown"}
                       </span>
                     </div>
-                    <p className="review-approval-status" data-testid="review-approval-status">
-                      {reviewReadiness}
-                    </p>
-                    {quorumCollected ? executionPanel : ownerPanel}
+                    {governancePolicyChanged ? (
+                      <>
+                        <p
+                          className="inline-error"
+                          role="alert"
+                          data-testid="governance-policy-changed"
+                        >
+                          {governancePolicyChangedMessage}
+                        </p>
+                        <button
+                          className="button button-dark full-width"
+                          type="button"
+                          data-testid="governance-return-settings"
+                          disabled={busy || walletBusy || collectingApprovals}
+                          onClick={(event) => {
+                            event.currentTarget.focus();
+                            requestReviewExit({ kind: "account", section: "settings" });
+                          }}
+                        >
+                          Back to Settings <Icon name="arrowRight" />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p className="review-approval-status" data-testid="review-approval-status">
+                          {reviewReadiness}
+                        </p>
+                        {quorumCollected ? executionPanel : ownerPanel}
+                      </>
+                    )}
                   </section>
                   {collectionPanel}
                   <TransactionTimeline
@@ -6922,18 +6986,18 @@ export function App() {
                     }}
                   />
                   {!quorumCollected ? recoveryPanel : null}
-                  {quorumCollected ? ownerPanel : null}
+                  {quorumCollected && !governancePolicyChanged ? ownerPanel : null}
                 </aside>
                 <section
                   className="review-secondary"
                   aria-label="Approval files and sharing"
                   data-testid="review-secondary"
                 >
-                  {!quorumCollected ? executionPanel : null}
+                  {!quorumCollected && !governancePolicyChanged ? executionPanel : null}
                   {publications.controls}
                 </section>
-                <div className="review-preview">
-                  {matchingInspection && (
+                {matchingInspection && (
+                  <div className="review-preview">
                     <DraftSimulation
                       key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}:${matchingInspection.blockNumber}:${matchingInspection.threshold}:${matchingInspection.nonce}:${matchingInspection.owners.join(":")}`}
                       proposal={proposal}
@@ -6942,8 +7006,8 @@ export function App() {
                       busy={busy}
                       secondary
                     />
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </section>
           ) : null}

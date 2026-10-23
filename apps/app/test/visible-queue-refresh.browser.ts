@@ -79,6 +79,19 @@ const pageZero = (fresh = false): SafeImportPage =>
     nextOffset: null,
   });
 const history = { ...pageZero(), kind: "history", rows: [], examined: 0 };
+const switchedScope = { ...scope, safe: "0x3333333333333333333333333333333333333333" as const };
+const switchedProposal = createProposal({
+  ...switchedScope,
+  transaction: { ...proposal.transaction, value: "2" },
+});
+const switchedInitial = safeImportPageSchema.parse({
+  ...pageZero(),
+  ...switchedScope,
+  rows: [{ ...row, proposal: switchedProposal }],
+});
+const switchedNext = { ...switchedInitial, retrievedAt: new Date(now).toISOString() };
+const switchedHistory = safeImportPageSchema.parse({ ...history, ...switchedScope });
+const switchedNextHistory = { ...switchedHistory, retrievedAt: switchedNext.retrievedAt };
 const server = createServer(async (request, response) => {
   try {
     const path = new URL(request.url ?? "/", "http://localhost").pathname;
@@ -144,6 +157,8 @@ const modes = [
   "jobs-failure",
   "review-isolation",
   "regular-sync",
+  "jobs-duplicate",
+  "account-switch",
 ] as const;
 // Existing account boot plus one admitted Safe observation and each allowed page-zero read.
 const expectedReads = {
@@ -168,6 +183,8 @@ const expectedReads = {
   "jobs-failure": 7,
   "review-isolation": 5,
   "regular-sync": 29,
+  "jobs-duplicate": 11,
+  "account-switch": 12,
 };
 async function settle(page: Page) {
   await page.evaluate(
@@ -1717,6 +1734,11 @@ try {
         const overviewQueueChecks: { state: string; count: string; sourcePreserved: boolean }[] =
           [];
         const reviewRefreshReads: string[] = [];
+        const scopeSwitchChecks: {
+          oldHeadPreserved: boolean;
+          currentHeadPreserved: boolean;
+          lateResponse: string;
+        }[] = [];
         const errors: string[] = [],
           external: string[] = [],
           wallet: unknown[] = [];
@@ -1756,7 +1778,11 @@ try {
           mode === "wallet-dialog" ||
           mode === "regular-sync";
         const initial = pageZero(fresh);
-        const jobs = mode === "jobs" || mode === "jobs-failure" || mode === "regular-sync";
+        const jobs =
+          mode === "jobs" ||
+          mode === "jobs-failure" ||
+          mode === "regular-sync" ||
+          mode === "jobs-duplicate";
         // The two-tab scenario isolates its original pending lock ownership;
         // regular-sync below covers both categories in one serial cycle.
         const initialHistory = {
@@ -1766,18 +1792,27 @@ try {
         const next = safeImportPageSchema.parse({
           ...(mode === "rate-limited"
             ? { ...pageZero(true), status: "rate_limited", rows: [], examined: 0 }
-            : mode === "partial"
-              ? { ...pageZero(true), rows: [], examined: 1, rejected: 1 }
-              : {
+            : mode === "jobs-duplicate"
+              ? {
                   ...pageZero(true),
-                  retrievedAt: new Date(
-                    mode === "foreground" || mode === "dialog" || mode === "wallet-dialog"
-                      ? now + 900000
-                      : now,
-                  ).toISOString(),
                   rows: [],
-                  examined: 0,
-                }),
+                  examined: 2,
+                  duplicates: 2,
+                  hasMore: true,
+                  nextOffset: 2,
+                }
+              : mode === "partial"
+                ? { ...pageZero(true), rows: [], examined: 1, rejected: 1 }
+                : {
+                    ...pageZero(true),
+                    retrievedAt: new Date(
+                      mode === "foreground" || mode === "dialog" || mode === "wallet-dialog"
+                        ? now + 900000
+                        : now,
+                    ).toISOString(),
+                    rows: [],
+                    examined: 0,
+                  }),
           ...(jobs ? { nonceFloor: "7" } : {}),
         });
         const nextHistory = safeImportPageSchema.parse({
@@ -1838,7 +1873,7 @@ try {
           throw new Error("No wallet");
         });
         await context.addInitScript(
-          ({ key, snapshot, account, fixtureOrigin, forcedVisibility }) => {
+          ({ key, snapshot, account, additionalAccounts, fixtureOrigin, forcedVisibility }) => {
             if (location.origin !== fixtureOrigin) return;
             if (forcedVisibility)
               Object.defineProperty(document, "visibilityState", {
@@ -1853,7 +1888,7 @@ try {
                 "safu.saved-safes.v1",
                 JSON.stringify({
                   schemaVersion: "safu.saved-safes.v1",
-                  safes: [{ ...account, name: "Treasury" }],
+                  safes: [{ ...account, name: "Treasury" }, ...additionalAccounts],
                 }),
               );
             }
@@ -1871,9 +1906,15 @@ try {
               schemaVersion: "safu.safe-activity.v3",
               generation: "legacy",
               scopes: [],
-              pages: [initial, initialHistory],
+              pages: [
+                initial,
+                initialHistory,
+                ...(mode === "account-switch" ? [switchedInitial, switchedHistory] : []),
+              ],
             },
             account: scope,
+            additionalAccounts:
+              mode === "account-switch" ? [{ ...switchedScope, name: "Second Safe" }] : [],
             fixtureOrigin: origin,
             forcedVisibility:
               mode === "hidden"
@@ -1930,8 +1971,12 @@ try {
                 ],
               },
             });
+          const requestedScope =
+            mode === "account-switch" && url.searchParams.get("address") === switchedScope.safe
+              ? switchedScope
+              : scope;
           const state = {
-            ...scope,
+            ...requestedScope,
             version: "1.5.0",
             blockNumber: mode === "regular-sync" ? observedNonce : "1",
             owners: [owner],
@@ -1942,7 +1987,7 @@ try {
             assert.equal(request.method(), "GET");
             assert.deepEqual(Object.fromEntries(url.searchParams), {
               chainId: "1",
-              address: scope.safe,
+              address: requestedScope.safe,
             });
             safeReads++;
             return route.fulfill({ json: state });
@@ -1952,7 +1997,7 @@ try {
             return route.fulfill({ json: unavailableSafeExtensionsFixture(url) });
           }
           if (url.pathname === "/api/balance")
-            return route.fulfill({ json: { ...scope, blockNumber: "1", balance: "100" } });
+            return route.fulfill({ json: { ...requestedScope, blockNumber: "1", balance: "100" } });
           if (url.pathname === "/api/token-discovery")
             return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
           if (url.pathname === "/api/proposal/inspect") {
@@ -2055,16 +2100,22 @@ try {
             assert.equal(request.method(), "GET");
             const kind = url.searchParams.get("kind");
             assert.ok(kind === "pending" || kind === "history");
+            const sourceScope =
+              mode === "account-switch" && url.searchParams.get("safe") === switchedScope.safe
+                ? switchedScope
+                : scope;
             assert.deepEqual(Object.fromEntries(url.searchParams), {
               chainId: "1",
-              safe: scope.safe,
+              safe: sourceScope.safe,
               kind,
               offset: "0",
             });
             refreshKinds.push(kind);
             if (kind === "history") {
               historyReads++;
-              return route.fulfill({ json: nextHistory });
+              return route.fulfill({
+                json: sourceScope === switchedScope ? switchedNextHistory : nextHistory,
+              });
             }
             const requestPage = pageRoles.get(request.frame().page());
             assert.ok(requestPage, `${engine}/${mode}: refresh belongs to a controlled page`);
@@ -2075,7 +2126,8 @@ try {
                 "held-wallet-dialog",
                 "peer-replace",
                 "two-tabs",
-              ].includes(mode)
+              ].includes(mode) ||
+              (mode === "account-switch" && sourceScope === scope)
             ) {
               if (mode === "two-tabs") {
                 assert.equal(held, undefined, `${engine}/${mode}: a second held refresh entered`);
@@ -2087,7 +2139,7 @@ try {
               return;
             }
             refreshReads++;
-            return route.fulfill({ json: next });
+            return route.fulfill({ json: sourceScope === switchedScope ? switchedNext : next });
           }
           errors.push(`Unexpected ${url.pathname}`);
           return route.fulfill({ status: 404 });
@@ -2467,6 +2519,70 @@ try {
             assert.equal(await tab.getByTestId("transaction-review").innerText(), before);
             assert.equal(refreshReads, 0);
           }
+        } else if (mode === "account-switch") {
+          if (!held)
+            await tab.waitForRequest(
+              (request) => new URL(request.url()).pathname === "/api/safe-import",
+            );
+          await settle(tab);
+          assert.ok(held);
+          const cancelled = tab.waitForEvent("requestfailed", (request) => {
+            const url = new URL(request.url());
+            return (
+              url.pathname === "/api/safe-import" && url.searchParams.get("safe") === scope.safe
+            );
+          });
+          await tab.getByTestId("account-switcher").click();
+          await cancelled;
+          const switchedTokens = tab.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              url.pathname === "/api/token-discovery" &&
+              url.searchParams.get("safe") === switchedScope.safe
+            );
+          });
+          await tab.getByTestId("safe-picker-option").filter({ hasText: "Second Safe" }).click();
+          await tab.waitForURL(`${origin}/safes/1/${switchedScope.safe}`);
+          await waitForStoredPage(tab, switchedNext);
+          await waitForStoredPage(tab, switchedNextHistory);
+          await switchedTokens;
+          await tab.getByTestId("token-discovery-error").waitFor();
+          await tab
+            .locator(`.overview-pending-row[href*="${switchedProposal.safeTxHash}"]`)
+            .waitFor();
+          assert.match(await tab.getByTestId("safe-context").innerText(), /Second Safe/);
+          const admitted = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+          let lateResponse = "fulfilled";
+          try {
+            await held.fulfill({ json: next });
+          } catch {
+            lateResponse = "cancelled";
+          }
+          await settle(tab);
+          assert.equal(
+            await tab.evaluate((key) => localStorage.getItem(key), activityKey),
+            admitted,
+          );
+          const entries = await readStoredEntries(tab, true);
+          assert.deepEqual(
+            entries.filter(({ page }) => page.safe === scope.safe).map(({ page }) => page),
+            [initial, initialHistory],
+          );
+          assert.deepEqual(
+            entries.filter(({ page }) => page.safe === switchedScope.safe),
+            [
+              { role: "ordinary", page: switchedHistory },
+              { role: "ordinary", page: switchedNext },
+              { role: "latest-history-head", page: switchedNextHistory },
+            ],
+          );
+          assert.equal(refreshReads, 2);
+          assert.ok(aborted >= 1);
+          scopeSwitchChecks.push({
+            oldHeadPreserved: true,
+            currentHeadPreserved: true,
+            lateResponse,
+          });
         } else if (
           [
             "held-navigation",
@@ -2665,17 +2781,25 @@ try {
           const retained = await readPage(tab);
           assert.deepEqual(
             retained,
-            mode === "rate-limited" || mode === "partial" || mode === "jobs-failure"
+            mode === "rate-limited" ||
+              mode === "partial" ||
+              mode === "jobs-failure" ||
+              mode === "jobs-duplicate"
               ? initial
               : next,
           );
-          if (mode === "rate-limited" || mode === "jobs-failure") {
+          if (mode === "rate-limited" || mode === "jobs-failure" || mode === "jobs-duplicate") {
             const retainedCount = await tab.locator("#overview-pending-heading .badge").innerText();
             assert.equal(retainedCount, "1", "A failed refresh preserves the observed Queue count");
             const coverage = tab.getByTestId("overview-pending-coverage");
             await coverage
               .filter({
-                hasText: mode === "rate-limited" ? "Refresh rate limited" : "Refresh unavailable",
+                hasText:
+                  mode === "rate-limited"
+                    ? "Refresh rate limited"
+                    : mode === "jobs-duplicate"
+                      ? "Refresh incomplete"
+                      : "Refresh unavailable",
               })
               .waitFor();
             assert.equal(
@@ -2687,11 +2811,33 @@ try {
               count: retainedCount,
               sourcePreserved: true,
             });
-            if (screenshots)
+            if (screenshots && mode !== "jobs-duplicate")
               await tab.screenshot({
                 path: resolve(screenshots, `overview-queue-${engine}-${mode}.png`),
                 fullPage: true,
               });
+          }
+          if (mode === "jobs-duplicate") {
+            const raw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+            assert.ok(raw);
+            const persisted = loadSafeActivity({
+              getItem: (key) => (key === activityKey ? raw : null),
+              setItem() {
+                throw new Error("Read-only source inspection");
+              },
+            });
+            assert.equal(persisted.warning, undefined);
+            assert.equal(
+              persisted.scopes?.find((state) => state.safe === scope.safe)?.pendingRefresh?.outcome,
+              "partial",
+            );
+            assert.deepEqual(
+              persisted.accounts[0]?.entries.filter(({ page }) => page.kind === "pending"),
+              [{ role: "ordinary", page: initial }],
+            );
+            assert.deepEqual(retained.rows[0]?.proposal, proposal);
+            assert.equal(activeHandles.size, 0);
+            assert.deepEqual(requestedFloors, ["7"]);
           }
           const before = refreshReads;
           await tab.getByTestId("account-transactions-nav").click();
@@ -2737,13 +2883,27 @@ try {
         ].includes(mode);
         assert.equal(
           safeReads,
-          mode === "regular-sync" ? 5 : mode === "two-tabs" ? 3 : noRefresh ? 1 : 2,
+          mode === "regular-sync"
+            ? 5
+            : mode === "account-switch"
+              ? 4
+              : mode === "two-tabs"
+                ? 3
+                : noRefresh
+                  ? 1
+                  : 2,
         );
         assert.equal(historyReads, mode === "regular-sync" ? 3 : noRefresh || pendingOnly ? 0 : 1);
         if (mode !== "regular-sync")
           assert.deepEqual(
             refreshKinds,
-            noRefresh ? [] : pendingOnly ? ["pending"] : ["pending", "history"],
+            noRefresh
+              ? []
+              : mode === "account-switch"
+                ? ["pending", "pending", "history"]
+                : pendingOnly
+                  ? ["pending"]
+                  : ["pending", "history"],
           );
         const expectedLedger: string[] = [];
         const add = (path: string, count: number, method = "GET") => {
@@ -2753,12 +2913,23 @@ try {
           "/api/chains",
           ["peer-replace", "two-tabs", "review-isolation", "regular-sync"].includes(mode) ? 2 : 1,
         );
-        add("/api/safe", mode === "regular-sync" ? 5 : mode === "two-tabs" ? 3 : noRefresh ? 1 : 2);
+        add(
+          "/api/safe",
+          mode === "regular-sync"
+            ? 5
+            : mode === "account-switch"
+              ? 4
+              : mode === "two-tabs"
+                ? 3
+                : noRefresh
+                  ? 1
+                  : 2,
+        );
         add(
           "/api/balance",
           mode === "regular-sync"
             ? 3
-            : ["foreground", "dialog", "wallet-dialog", "two-tabs"].includes(mode)
+            : ["foreground", "dialog", "wallet-dialog", "two-tabs", "account-switch"].includes(mode)
               ? 2
               : 1,
         );
@@ -2766,7 +2937,7 @@ try {
           "/api/token-discovery",
           ["queue", "history", "details", "settings", "hidden", "review-isolation"].includes(mode)
             ? 0
-            : ["foreground", "dialog", "wallet-dialog", "two-tabs"].includes(mode)
+            : ["foreground", "dialog", "wallet-dialog", "two-tabs", "account-switch"].includes(mode)
               ? 2
               : 1,
         );
@@ -2781,7 +2952,8 @@ try {
               add(`/api/import-jobs/${id}/pages`, 1);
               add(`/api/import-jobs/${id}`, 1, "DELETE");
             }
-        } else if (!noRefresh) add("/api/safe-import", pendingOnly ? 1 : 2);
+        } else if (!noRefresh)
+          add("/api/safe-import", mode === "account-switch" ? 3 : pendingOnly ? 1 : 2);
         assert.deepEqual(
           ledger.map((entry) => `${entry.method} ${entry.path}`).sort(),
           expectedLedger.sort(),
@@ -2801,6 +2973,7 @@ try {
           aborted,
           ...(regularChecks.length ? { regularChecks } : {}),
           ...(overviewQueueChecks.length ? { overviewQueueChecks } : {}),
+          ...(scopeSwitchChecks.length ? { scopeSwitchChecks } : {}),
         });
         await memoryObservation.mark(`${engine}/${mode}:end`);
         await context.close();

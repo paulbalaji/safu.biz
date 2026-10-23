@@ -997,6 +997,7 @@ async function saveActivityObservations(
           page.offset !== 0 ||
           page.status !== "ok" ||
           page.rejected !== 0 ||
+          page.duplicates !== 0 ||
           retrieved > Date.now() ||
           retrieved <= Date.parse(previous.retrievedAt)
         )

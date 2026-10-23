@@ -684,7 +684,9 @@ export function TransactionExplanation({
         observedTokenAmount={observedTokenAmount}
       />
       {!activity && !recognizedRootTransfer(call) && (
-        <p className="explanation-footnote">
+        <p
+          className={`explanation-footnote${compact && call.operation === 0 && call.data === "0x" && call.value !== "0" ? " sr-only" : ""}`}
+        >
           This explains the calldata, not an execution result. The exact signed fields follow below.
         </p>
       )}

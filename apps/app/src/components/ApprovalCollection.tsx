@@ -9,7 +9,11 @@ import {
 import type { Address } from "viem";
 import { Icon } from "../Icon.js";
 import { downloadJson } from "../proposals.js";
-import { createProposalApprovalHandoff } from "../proposal-approval-handoff.js";
+import {
+  createProposalApprovalHandoff,
+  parseProposalApprovalHandoff,
+  PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION,
+} from "../proposal-approval-handoff.js";
 import { AppError } from "../api.js";
 import { mergeApprovalEntries, verifyApprovalFiles, type ApprovalFile } from "./approval-files.js";
 import "./ApprovalCollection.css";
@@ -24,9 +28,7 @@ export interface ApprovalCollectionProps {
   disabled?: boolean | undefined;
   compact?: boolean | undefined;
   onBusyChange?: (busy: boolean) => void;
-  onMessage?: (message: string) => void;
   onExport?: (entries: readonly OwnerSignature[]) => void;
-  onError?: (message: string) => void;
 }
 
 function snapshotFor(proposal: SafeProposal, inspection: ProposalInspectionSnapshot | undefined) {
@@ -76,11 +78,9 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   }
   function tellError(value: string) {
     setError(value);
-    live.current.onError?.(value);
   }
   function tellMessage(value: string) {
     setMessage(value);
-    live.current.onMessage?.(value);
   }
 
   useLayoutEffect(() => {
@@ -96,6 +96,9 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     setBusy(false);
     live.current.onBusyChange?.(false);
   }, [proposal.safeTxHash, snapshotKey, disabled]);
+  useLayoutEffect(() => {
+    setMessage(undefined);
+  }, [proposal.safeTxHash, snapshotKey]);
   async function importFiles(files: readonly ApprovalFile[]) {
     if (files.length === 0 || disabled || !current) return;
     const token = ++revision.current;
@@ -190,6 +193,28 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     }
   }
 
+  function exportSavedBackup() {
+    if (disabled || busy || combined.length === 0) return;
+    setError(undefined);
+    try {
+      // This is retained evidence, not the checked current-owner export above.
+      // Opening the existing handoff format still requires fresh owner validation.
+      const backup = parseProposalApprovalHandoff({
+        schemaVersion: PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION,
+        proposal,
+        approvals: combined,
+      });
+      downloadJson(`safu-saved-approvals-${proposal.safeTxHash.slice(2, 10)}.json`, backup);
+    } catch {
+      setError("Could not download this backup. Saved approvals were kept in this review.");
+      return;
+    }
+    live.current.onExport?.(combined);
+    tellMessage(
+      "Saved approval backup downloaded. Current owner eligibility must be checked again.",
+    );
+  }
+
   function drop(event: DragEvent<HTMLElement>) {
     event.preventDefault();
     setDragging(false);
@@ -274,8 +299,9 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         <Icon name="arrowDown" />
       </button>
       <p>
-        Includes this transaction and checked current-owner approvals. Download before leaving;
-        ownership can change.
+        {current
+          ? `Includes the transaction and approvals checked at block ${current.blockNumber}. Download before leaving; ownership can change.`
+          : "Saved approvals remain in this tab. Current ownership is unknown."}
       </p>
     </div>
   );
@@ -356,6 +382,22 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             ? `Current owners checked at block ${current.blockNumber}. Threshold: ${current.threshold} of ${current.owners.length}.`
             : "Account state is unavailable. Saved signatures are kept; current ownership and threshold are unknown."}
         </p>
+      )}
+      {combined.length > included.length && (
+        <div className="collection-backup">
+          <button
+            className="button button-light"
+            data-testid="export-saved-approvals"
+            type="button"
+            disabled={disabled || busy}
+            onClick={exportSavedBackup}
+          >
+            Download saved approval backup <Icon name="arrowDown" />
+          </button>
+          <p className="field-note">
+            Includes this transaction and retained signatures. Current ownership is unverified.
+          </p>
+        </div>
       )}
       {busy && (
         <p className="collection-context" role="status">

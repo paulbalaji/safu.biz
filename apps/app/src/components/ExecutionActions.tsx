@@ -56,12 +56,30 @@ export function ExecutionActions({
     (!deferred || material) &&
     (!needsWallet || checking || error !== undefined || executionChecked);
   const quietDeferred = compact && deferred && !material && !busy;
-  const mustOpen = !deferred || material;
+  const mustOpen = material || (!deferred && !needsWallet);
   const [detailsOpen, setDetailsOpen] = useState(mustOpen);
 
   useEffect(() => {
     if (mustOpen) setDetailsOpen(true);
   }, [mustOpen]);
+
+  const connectionAction = onConnectWallet ? (
+    <button
+      className={
+        needsWallet ? "button button-dark execution-connect" : "text-button execution-connect"
+      }
+      data-testid="execution-connect-wallet"
+      type="button"
+      onClick={(event) => {
+        event.currentTarget.focus();
+        onConnectWallet();
+      }}
+      disabled={busy || checking || waiting}
+    >
+      {needsWallet ? "Connect wallet for fees" : "Change wallet"}
+      {needsWallet && <Icon name="arrowUpRight" />}
+    </button>
+  ) : null;
 
   return (
     <section
@@ -70,7 +88,9 @@ export function ExecutionActions({
       aria-labelledby="execution-heading"
       aria-busy={busy || checking || waiting}
     >
-      <div className={`execution-heading${quietDeferred ? " sr-only" : ""}`}>
+      <div
+        className={`execution-heading${quietDeferred || (compact && needsWallet) ? " sr-only" : ""}`}
+      >
         <h2 id="execution-heading">Execute with collected approvals</h2>
         {!compact && (
           <span className="execution-step">
@@ -100,6 +120,7 @@ export function ExecutionActions({
           {error}
         </p>
       )}
+      {needsWallet && connectionAction}
       <details
         className="disclosure execution-details"
         data-testid="execution-details"
@@ -186,25 +207,7 @@ export function ExecutionActions({
               </p>
             </div>
           )}
-          {onConnectWallet && (
-            <button
-              className={
-                needsWallet
-                  ? "button button-dark execution-connect"
-                  : "text-button execution-connect"
-              }
-              data-testid="execution-connect-wallet"
-              type="button"
-              onClick={(event) => {
-                event.currentTarget.focus();
-                onConnectWallet();
-              }}
-              disabled={busy || checking || waiting}
-            >
-              {needsWallet ? "Connect wallet for fees" : "Change wallet"}
-              {needsWallet && <Icon name="arrowUpRight" />}
-            </button>
-          )}
+          {!needsWallet && connectionAction}
           <div className="execution-buttons" hidden={needsWallet}>
             <button
               type="button"

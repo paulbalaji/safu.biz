@@ -78,6 +78,10 @@
 .execution-connect {
   max-width: 100%;
 }
+.execution-actions-compact > .execution-connect.button {
+  width: 100%;
+  justify-content: space-between;
+}
 .execution-connect.text-button {
   min-height: var(--target);
 }

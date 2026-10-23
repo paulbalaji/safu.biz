@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-10-22. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-23. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -31,6 +31,17 @@ cost gates remain ahead of broader feature expansion.
       were reviewed; no universal uniqueness claim follows from these samples.
 
 Existing pending items keep their scope.
+
+- [ ] Finish transaction-journey acceptance: duplicate Pending refresh refusal,
+      guarded owner-policy recovery, retained-approval backup and current account
+      metadata after checked execution. Preserve current-owner checks, exact
+      signed fields, normal leave protection and source/receipt distinctions.
+      Local owned-chain execution-to-History and external unfinished-body HTTP
+      consumers have passed; final integrated browser, exact-head CI and release
+      verification remain required. The live RTU observation refreshed Pending
+      and History after a real cadence, but its later incoming job was cancelled
+      by capture navigation. Preserve that failed whole-window result; hosted
+      connectivity errors also leave complete paired-atlas acceptance open.
 
 - [x] Deliver bounded activity-decoding recovery and the paired-reference
       transaction presentation. PR #154/#155 passed all sixteen PR/exact-main

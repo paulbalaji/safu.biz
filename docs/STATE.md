@@ -10,10 +10,34 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #195](https://github.com/paulbalaji/safu.biz/pull/195), `7aca61cdb9c552c573437ff867ae0f2ce031e0ef`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #195](https://github.com/paulbalaji/safu.biz/pull/195), source `7aca61cdb9c552c573437ff867ae0f2ce031e0ef`, Worker `0c2c7744-4e9e-465e-875c-04d319d244a8` at 100% traffic. |
+| Main      | [PR #196](https://github.com/paulbalaji/safu.biz/pull/196), `b9d12b76e1a39217e5ec69427f0c480089922bce`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #196](https://github.com/paulbalaji/safu.biz/pull/196), source `b9d12b76e1a39217e5ec69427f0c480089922bce`, Worker `cb722d79-4a13-40ac-97bb-a9443f226feb` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #196 updated compatible public dependencies without changing the accepted
+application behavior. All sixteen PR and sixteen distinct main checks passed.
+The immutable release passed all 140 exact-byte asset reads and before-and-after
+protected, retained and disabled-route checks. Original retained bytes and expiry
+were preserved; marketing assets were unchanged.
+
+The current transaction-journey candidate refuses duplicate Pending refresh
+windows while retaining ordinary source evidence. Changed Settings owner policy
+has a guarded return action and a downloadable, explicitly unverified backup of
+retained approvals. Nonce blockers take precedence over fee-wallet advice; the
+fee action stays beside the approval decision. Checked nonce-consuming outcomes
+refresh the selected account snapshot once, without inventing its next nonce or
+owner policy. A failed read preserves the checked outcome and labels account
+details unavailable until a fresh read succeeds.
+
+The owned browser/Worker/Anvil consumer now follows a real Safe execution into
+freshly imported History, after downloading and comparing the recovered approval
+handoff. The source observation remains distinct from the checked receipt.
+The local external ingress consumers qualify unfinished HTTP body deadlines and
+settlement; see [their limits](native-external-ingress-qualification.md).
+Production native coordination, compatibility and diagnostics remain disabled.
+Local fixtures, CI, deployment, device acceptance and public-chain execution are
+separate gates; this candidate description does not claim a deployed release.
 
 PR #195 hides an unavailable zero Queue count while retaining observed empty and
 cached positive counts. Recovery pages show one actionable storage warning with

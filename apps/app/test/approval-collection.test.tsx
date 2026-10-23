@@ -121,7 +121,7 @@ describe("current-owner approval checklist", () => {
       expect(markup).toContain("Download transaction");
       expect(markup).toContain('class="text-button" data-testid="export-signature" type="button"');
       expect(markup).toContain("Approval files only");
-      expect(markup).toContain("Includes this transaction and checked current-owner approvals");
+      expect(markup).toContain("Includes the transaction and approvals checked at block 123");
       expect(fetcher).not.toHaveBeenCalled();
     } finally {
       fetcher.mockRestore();
@@ -345,6 +345,11 @@ describe("compact Review approval tools", () => {
     expect(markup.indexOf('data-testid="retained-approvals"')).toBeLessThan(manage);
     expect(markup).toContain("current ownership and threshold are unknown");
     expect(markup).toContain("Ownership unknown");
+    expect(markup).toContain("Saved approvals remain in this tab. Current ownership is unknown.");
+    expect(markup).not.toContain("Includes the transaction and approvals checked at block");
     expect(markup).not.toContain("0 / 2");
+    expect(markup.indexOf('data-testid="export-saved-approvals"')).toBeLessThan(manage);
+    expect(markup).not.toContain('data-testid="export-saved-approvals" type="button" disabled');
+    expect(markup).toContain("Current ownership is unverified.");
   });
 });

@@ -82,7 +82,7 @@ function start(command: string, args: string[], env = process.env) {
   };
 }
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
+  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
   const pid = child.pid;
   const signal = (kind: NodeJS.Signals) => {
     try {
@@ -112,6 +112,25 @@ async function eventually(check: () => Promise<void>, deadline: number): Promise
 async function main() {
   assert.equal(process.versions.node, "26.12.1");
   const reportPath = process.env.SAFU_SAFE_IMPORT_REPORT;
+  const historyProfile = process.env.SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY;
+  assert.ok(historyProfile === undefined || historyProfile === "1");
+  const postExecutionHistory = historyProfile === "1";
+  let phaseCount = 0;
+  let previousPhase: string | undefined;
+  const phase = (stage: string) => {
+    if (!postExecutionHistory) return;
+    assert.ok(++phaseCount <= 64, "Finite journey phase diagnostics");
+    console.log(
+      JSON.stringify({
+        profile: "post-execution-history",
+        phase: stage,
+        previousPhase,
+        sourceCalls: sourceLedger.length,
+        workerRpcCalls: rpcLedger.length,
+      }),
+    );
+    previousPhase = stage;
+  };
   if (
     reportPath &&
     (!isAbsolute(reportPath) || !relative(resolve(), reportPath).startsWith(`..${sep}`))
@@ -214,6 +233,7 @@ async function main() {
   let anvil: ReturnType<typeof start> | undefined, worker: ReturnType<typeof start> | undefined;
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    phase("anvil-start");
     anvil = start("anvil", [
       "--host",
       "127.0.0.1",
@@ -240,6 +260,7 @@ async function main() {
       runningAnvil.healthy();
       assert.equal(await client.getChainId(), 31337);
     }, Date.now() + 10_000);
+    phase("anvil-ready");
     const setup: { hash: Hex; gasUsed: string; label: string }[] = [];
     async function mined(hash: Hex, label: string) {
       const receipt = await client.waitForTransactionReceipt({ hash });
@@ -299,6 +320,7 @@ async function main() {
       "2of3 setup",
     );
     await mined(await wallet.sendTransaction({ to: safe, value: 10n ** 16n }), "fund owned Safe");
+    phase("safe-deployed-and-funded");
     const recipient = mnemonicToAccount(mnemonic, { addressIndex: 4 }).address;
     assert.equal(
       owners.some((owner) => owner.address === payer.address),
@@ -448,12 +470,39 @@ async function main() {
       environment,
     );
     const runningWorker = worker;
+    phase("worker-start");
     await eventually(async () => {
       runningWorker.healthy();
       assert.equal((await fetch(`${origin}/api/health`)).status, 200);
     }, Date.now() + 30_000);
+    phase("worker-ready");
     browser = await chromium.launch({ headless: true });
+    phase("browser-launched");
     const beforeRecipient = await client.getBalance({ address: recipient });
+    async function verifyExecution(hash: Hex) {
+      phase("owned-receipt-wait");
+      const receipt = await client.waitForTransactionReceipt({ hash });
+      assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
+      assert.equal(
+        await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+        1n,
+      );
+      assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
+      phase("owned-receipt-and-effect-verified");
+      return receipt;
+    }
+    let verified: ReturnType<typeof verifyExecution> | undefined;
+    let verifiedHash: Hex | undefined;
+    function verifiedOnce(hash: Hex) {
+      if (verified) {
+        assert.equal(hash, verifiedHash);
+        return verified;
+      }
+      verifiedHash = hash;
+      verified = verifyExecution(hash);
+      return verified;
+    }
+    let executedIndexRow: ReturnType<typeof row> | undefined;
     const browserResult = await runSafeImportWorkerBrowser(browser, {
       origin,
       safe,
@@ -472,21 +521,62 @@ async function main() {
       },
       submit: (transaction) =>
         wallet.sendTransaction({ to: safe, value: 0n, type: "legacy", ...transaction }),
+      ...(postExecutionHistory ? { phase } : {}),
+      ...(postExecutionHistory
+        ? {
+            publishMinedHistory: async (transactionHash: Hex) => {
+              assert.equal(sourceAvailable, false);
+              assert.equal(sourceLedger.length, 3);
+              assert.equal(executedIndexRow, undefined, "Publish the mined index observation once");
+              const receipt = await verifiedOnce(transactionHash);
+              assert.ok(receipt.blockNumber <= BigInt(Number.MAX_SAFE_INTEGER));
+              executedIndexRow = {
+                ...row(proposal, true),
+                transactionHash: receipt.transactionHash,
+                blockNumber: Number(receipt.blockNumber),
+                executionDate: null,
+              };
+              sources = {
+                path: sources.path,
+                detailPath: sources.detailPath,
+                pending: { count: 0, next: null, results: [] },
+                history: { count: 1, next: null, results: [executedIndexRow] },
+              };
+              sourceAvailable = true;
+              return {
+                transactionHash: receipt.transactionHash,
+                blockNumber: receipt.blockNumber.toString(),
+                blockHash: receipt.blockHash,
+              };
+            },
+          }
+        : {}),
     });
-    const receipt = await client.waitForTransactionReceipt({ hash: browserResult.transactionHash });
-    assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
-    assert.equal(
-      await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
-      1n,
-    );
-    assert.equal(await client.getBalance({ address: recipient }), beforeRecipient + 1000n);
+    phase("browser-assertions-complete");
+    const receipt = await verifiedOnce(browserResult.transactionHash);
     assert.equal(
       sourceLedger.length,
-      3,
-      "Exactly pending/history pages plus one explicit Review detail read",
+      postExecutionHistory ? 5 : 3,
+      "Original pending/history and exact-hash Review; opt-in adds mined History and empty Pending",
     );
     assert.equal(sourceLedger.filter((call) => !call.available).length, 1);
     assert.equal(new URL(sourceLedger[2]?.url ?? "").pathname, sources.detailPath);
+    if (postExecutionHistory) {
+      assert.deepEqual(
+        sourceLedger.slice(3).map((call) => ({
+          executed: new URL(call.url).searchParams.get("executed"),
+          offset: new URL(call.url).searchParams.get("offset"),
+          available: call.available,
+        })),
+        [
+          { executed: "true", offset: "0", available: true },
+          { executed: "false", offset: "0", available: true },
+        ],
+      );
+      assert.ok(executedIndexRow);
+      assert.equal(executedIndexRow.safeTxHash, proposal.safeTxHash);
+      assert.equal(executedIndexRow.transactionHash, receipt.transactionHash);
+    }
     const report = {
       qualification:
         "Owned local Osaka Anvil, pristine official Safe1.5 singleton/proxy, genuine mixed typed/native2of3 devEOA approvals and unrelated payer, actual workerd/default bounded RPC/browser. ONLY Safe source fetcher injected; source executed/success/transaction/block history values are synthetic unverified claims, not inclusion. Source removed before reload/open/simulation/one send; original native signature bytes retained. No public provider/transaction/deployment, physical wallet, source entitlement or edge CPU proof.",
@@ -503,11 +593,21 @@ async function main() {
       },
       source: sourceLedger,
       rpc: rpcLedger,
+      ...(postExecutionHistory
+        ? {
+            profile: "post-execution-history",
+            executedIndexRow,
+            sourceLimit: 5,
+            qualificationBoundary:
+              "Owned index-consumer witness derived only after the actual verified Anvil receipt. Fresh History remains a source claim, not a checked receipt or upstream-index guarantee.",
+          }
+        : {}),
     };
     if (reportPath) {
       await mkdir(dirname(reportPath), { recursive: true });
       await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n", { flag: "wx" });
     }
+    phase("report-written");
     console.log(
       JSON.stringify({
         status: "passed",
@@ -518,23 +618,42 @@ async function main() {
         reportPath,
       }),
     );
+  } catch (error) {
+    phase("campaign-failed-before-cleanup");
+    if (postExecutionHistory)
+      console.error(
+        JSON.stringify({
+          profile: "post-execution-history",
+          failureKind: error instanceof Error ? error.name : typeof error,
+        }),
+      );
+    throw error;
   } finally {
     try {
+      phase("browser-closing");
       await browser?.close();
+      phase("browser-closed");
     } finally {
       try {
+        phase("worker-stopping");
         if (worker) await stop(worker.child);
+        phase("worker-stopped");
       } finally {
         try {
+          phase("anvil-stopping");
           if (anvil) await stop(anvil.child);
+          phase("anvil-stopped");
         } finally {
+          phase("bridge-closing");
           if (bridge.listening) {
             bridge.closeAllConnections();
             await new Promise<void>((done, reject) =>
               bridge.close((error) => (error ? reject(error) : done())),
             );
           }
+          phase("bridge-closed");
           await rm(directory, { recursive: true, force: true });
+          phase("temporary-directory-removed");
         }
       }
     }

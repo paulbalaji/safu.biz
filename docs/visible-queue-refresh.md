@@ -88,6 +88,10 @@ storage generation, account epoch, ordinary window, checkpoint and exact head
 identity. Only a strictly newer fully parsed `ok` window without rejected rows can
 replace its matching latest Pending window. A failed or incomplete capture cannot
 partially replace that window or advance freshness.
+The same rule applies to a one-page Pending capture and a cached head: duplicate
+source rows cannot be treated as a successful refresh or clear a prior refusal.
+Ordinary imports may still retain those exact partial source observations; they
+do not become fresh filtered-window evidence.
 
 Ordinary Pending observations and the latest filtered Pending window have
 distinct query identities. The v7 envelope stores the latest window separately
