@@ -626,16 +626,18 @@ async function queueCountPresentation(page: Page, expected?: number) {
   assert.equal(await tab.and(page.getByRole("tab", { name: "Queue", exact: true })).count(), 1);
   const description = await tab.evaluate((node) => {
     const id = node.getAttribute("aria-describedby"),
-      description = id ? document.getElementById(id) : null;
-    const box = description?.getBoundingClientRect(),
-      style = description ? getComputedStyle(description) : null;
+      descriptionNode = id ? document.getElementById(id) : null;
+    const box = descriptionNode?.getBoundingClientRect(),
+      style = descriptionNode ? getComputedStyle(descriptionNode) : null;
     return {
       unique:
         !!id &&
         [...document.querySelectorAll("[id]")].filter((element) => element.id === id).length === 1,
       sibling:
-        !!description && !node.contains(description) && !description.closest('[role="tablist"]'),
-      text: description?.textContent?.trim(),
+        !!descriptionNode &&
+        !node.contains(descriptionNode) &&
+        !descriptionNode.closest('[role="tablist"]'),
+      text: descriptionNode?.textContent?.trim(),
       position: style?.position,
       width: box?.width,
       height: box?.height,
