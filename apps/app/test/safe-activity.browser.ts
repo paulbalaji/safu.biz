@@ -4877,8 +4877,16 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         if (stop === "cancel" || stop === "rate")
           await importFeedbackPresentation(page.getByTestId("activity-import-progress"), false);
         if (stop === "quota") {
-          await page.getByTestId("safe-activity-warning").waitFor();
-          await importFeedbackPresentation(page.getByTestId("safe-activity-warning"), false);
+          const recovery = page.getByTestId("activity-recovery");
+          await recovery.waitFor();
+          await importFeedbackPresentation(recovery, false);
+          assert.equal(await page.getByTestId("safe-activity-warning").count(), 0);
+          const recoveryText = await recovery.innerText();
+          assert.equal(await recovery.getAttribute("role"), "status");
+          assert.match(recoveryText, /Storage could not be updated/);
+          assert.match(recoveryText, new RegExp(safe));
+          assert.match(recoveryText, /Local fixture/);
+          assert.equal(await recovery.getByTestId("download-activity-recovery").isEnabled(), true);
           assert.equal(
             await page.evaluate((key) => localStorage.getItem(key), activityKey),
             before,
