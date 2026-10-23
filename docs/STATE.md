@@ -44,7 +44,22 @@ passed with successful edit-to-review labels and storage repair preservation.
 The eight-context AccountWorkspace campaign also passed, yielding 68 fresh
 desktop/narrow captures across both engines. Selected images were reviewed;
 light-theme, complete-route and real-account acceptance are not inferred.
-Integrated checks, CI and deployment remain separate.
+PR #199 passed all sixteen source checks and merged, but its distinct main run
+failed the owned History consumer while awaiting Playwright's response-finished
+event after successful response headers. It was not deployed; PR #198 remains
+the verified production release. The first source attempt also failed the
+automatic-execution fixture; its bounded diagnostic correction passed the full
+28-case campaign and final source CI, without establishing the original cause.
+
+The corrective History fixture captures the two actual Worker response bodies
+and requires the App's persisted Pending and History pages to equal those bytes
+after shared-schema parsing. Browser transport completion remains a passive,
+explicitly classified observation. The owned execution-to-History campaign passed
+locally with five source reads, ninety Worker RPC calls, one actual Safe execution,
+nonce one and a recipient increase of 1,000 base units. Existing deadlines and
+execution, signature and source-evidence assertions remain unchanged. This does
+not explain the original missing transport event or qualify public indexing.
+Corrective CI and deployment remain separate gates.
 
 Hosted Contacts/Receive references include eight new captures, with narrow modal
 clipping retained as partial evidence. The original released-Safu counterpart
