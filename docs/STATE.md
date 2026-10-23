@@ -10,10 +10,25 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #194](https://github.com/paulbalaji/safu.biz/pull/194), `c542e2e7bece005fc25d1873e41647c12fed5602`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #194](https://github.com/paulbalaji/safu.biz/pull/194), source `c542e2e7bece005fc25d1873e41647c12fed5602`, Worker `7d40bfa3-a82e-4003-8c90-308b8099b08a` at 100% traffic. |
+| Main      | [PR #195](https://github.com/paulbalaji/safu.biz/pull/195), `7aca61cdb9c552c573437ff867ae0f2ce031e0ef`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #195](https://github.com/paulbalaji/safu.biz/pull/195), source `7aca61cdb9c552c573437ff867ae0f2ce031e0ef`, Worker `0c2c7744-4e9e-465e-875c-04d319d244a8` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #195 hides an unavailable zero Queue count while retaining observed empty and
+cached positive counts. Recovery pages show one actionable storage warning with
+the Safe, network and download control; distinct progress and ordinary errors
+remain visible. Required checks, 139 focused tests and the full build passed.
+The complete Chromium and WebKit campaigns passed 102 state records and 88
+captures; independent review checked all artifact hashes and selected images.
+All sixteen PR and sixteen distinct main checks passed. The immutable release
+matched the qualified source and assets, preserved Core and compiled backend
+bytes, and passed all 140 exact-byte asset reads plus before-and-after protected,
+retained and disabled-route checks. Original retained bytes and expiry were
+unchanged. The earlier lint, private guard and stale quota-fixture failures remain
+recorded; the corrected full campaigns passed. Marketing assets matched the
+released PR #184 output. Physical-wallet and complete workflow acceptance remain
+separate gates.
 
 PR #194 simplifies raw Batch rows with compact, unbroken target addresses and
 calldata sizes in the interface font. Exact targets and literal zero native values
