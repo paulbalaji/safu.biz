@@ -175,7 +175,7 @@ retain clipping, connection toasts and unsettled immediate focus/width readings;
 they establish the requested content, not mobile fit or keyboard acceptance.
 The frozen atlas and missing-reference counts remain unchanged.
 
-The next Safu slice adds local search to Your Safes using the existing picker's
+PR #201 adds local search to Your Safes using the existing picker's
 name, network, chain and full-address rules. A compact Search control reveals the
 field on request. No matches stays distinct from no accounts, and clearing or
 closing preserves keyboard focus. The inbox and export keep their full account
@@ -191,4 +191,9 @@ original picker scenarios. Selected Home images were personally reviewed in both
 palettes; this is local built-App synthetic evidence. An earlier new focus
 assertion ran before the scheduled paint; the corrected consumer waits for its
 existing two-paint helper before the same active-element assertion. Integrated
-checks, CI and release remain separate gates for this Home change.
+checks, tests and build passed, followed by sixteen source and sixteen distinct
+merged-main checks. The App deployed as Worker
+`6e95cada-f918-4857-bc50-8c13ae17ec34` at 100%; all 140 exact public asset reads
+and before/after protected, retained and disabled-route checks passed. Original
+retained bytes and expiry were preserved. Full route, device and public-chain
+acceptance remain separate.

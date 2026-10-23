@@ -10,10 +10,32 @@ for supported commands.
 
 | Surface   | Current verified state                                                                                                                                                        |
 | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #200](https://github.com/paulbalaji/safu.biz/pull/200), `0dafcd2e8317baca9aad9988be5ee13e45283d5f`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #200](https://github.com/paulbalaji/safu.biz/pull/200), source `0dafcd2e8317baca9aad9988be5ee13e45283d5f`, Worker `08c45895-51aa-4cf0-82cd-b0014fd493ad` at 100% traffic. |
+| Main      | [PR #201](https://github.com/paulbalaji/safu.biz/pull/201), `1172e3d5e91c68d5618bed64ed9ee348600e044a`; all sixteen PR and exact-main checks passed.                          |
+| App       | [PR #201](https://github.com/paulbalaji/safu.biz/pull/201), source `1172e3d5e91c68d5618bed64ed9ee348600e044a`, Worker `6e95cada-f918-4857-bc50-8c13ae17ec34` at 100% traffic. |
 | Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
 | Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #201 adds optional local search beside Your Safes, using the existing picker's
+name, network, chain and address matching. No matches stays distinct from no
+saved accounts; native clear, Escape and storage changes retain keyboard focus.
+The pending inbox and exports retain their complete account inputs. The original
+eight-context picker campaign passed separately in dark and light appearance
+with added Home cases: sixteen contexts, 64 captures and 112 controlled API
+requests; local search actions add none. Selected images were independently
+reviewed. Required checks, workspace tests and build passed, followed by sixteen
+source and sixteen distinct main checks. The merged release reproduced qualified
+source and output. Core, compiled backend and marketing bytes were unchanged.
+All 140 exact public asset reads and before/after protected, retained and disabled
+route checks passed. Original retained bytes and expiry were preserved.
+
+The additional completed-body ingress consumer distinguishes prompt cancellation
+from bounded deadline recovery. The original no-flag baseline and an explicit
+local `enable_request_signal` run both recovered within their bounds, but neither
+observed prompt Worker/object abort and capacity recovery. This remains an open
+qualification gate, not a cancellation success or production behavior change.
+The consumer preserves the existing default and authority boundaries; see
+[the measured limits](native-external-ingress-qualification.md). Native coordination
+and compatibility remain disabled in production.
 
 PR #200 delivers the Contacts changes from PR #199 after a corrective History
 consumer passed all sixteen source and sixteen distinct merged-main checks.
@@ -29,15 +51,6 @@ qualified source and assets; Core, compiled backend and marketing were unchanged
 All 140 exact-byte public asset reads and before/after protected, retained and
 disabled-route checks passed. Original retained bytes and expiry survived.
 The earlier PR #199 failures remain recorded below; native coordination stays off.
-
-The next Home change adds optional local search beside Your Safes, with the
-existing picker's name, network, chain and address matching. It preserves the
-complete inbox/export inputs and distinguishes no matches from no saved accounts.
-The original eight-context picker campaign passed separately in dark and light
-appearance with added Home cases: sixteen contexts, 64 captures and 112 controlled
-API requests; search, clear and close add none. Selected images were reviewed.
-Integrated checks, CI and release for this change remain separate gates; see
-[route acceptance](safe-route-parity/next-acceptance.md) for scope and earlier attempts.
 
 PR #198 adds Receive directly to Assets independently of balance availability.
 Clipboard feedback stays within the dialog or current account and navigation
