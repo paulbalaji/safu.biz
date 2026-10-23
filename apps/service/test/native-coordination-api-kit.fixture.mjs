@@ -40,7 +40,15 @@ assert.ok(
   process.env.SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT === undefined || rateLimitProfile,
   "Only the named gateway rate-limit profile is supported",
 );
-assert.ok(!(safeScopeProfile && rateLimitProfile), "SDK profiles are mutually exclusive");
+const currentOwnerProfile = process.env.SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER === "1";
+assert.ok(
+  process.env.SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER === undefined || currentOwnerProfile,
+  "Only the named current-owner profile is supported",
+);
+assert.ok(
+  [safeScopeProfile, rateLimitProfile, currentOwnerProfile].filter(Boolean).length <= 1,
+  "SDK profiles are mutually exclusive",
+);
 assert.ok(
   reportPath && isAbsolute(reportPath) && !resolve(reportPath).startsWith(`${process.cwd()}/`),
   "Supply a fresh absolute report outside the repository",
@@ -92,13 +100,21 @@ const bindings = {
   ),
   NATIVE_COORDINATION: { getByName },
 };
+let currentOwnerAddresses;
+const currentOwnerInspections = [];
 const createController = () =>
   new NativeCoordinationController(database, bindings, {
     now: () => time.now,
     equal: timingSafeEqual,
     inspect: async (proposal) => {
       inspectionCount++;
-      return coordinationInspection(proposal);
+      const inspected = coordinationInspection(proposal);
+      if (!currentOwnerProfile) return inspected;
+      const current = currentOwnerAddresses
+        ? { ...inspected, owners: currentOwnerAddresses }
+        : inspected;
+      currentOwnerInspections.push(current);
+      return current;
     },
     alarms: {
       get: async () => alarm,
@@ -122,10 +138,13 @@ const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 let missingCredentialRead = false;
 let scopeRequestPlan = [];
 let rateRequestPlan = [];
+let ownerRequestPlan = [];
 async function transport(input, init) {
   signal.throwIfAborted();
   assert.ok(captures.length < 32, "Fixture request budget exceeded");
   if (safeScopeProfile) assert.ok(captures.length < 4, "Configured-Safe profile has four requests");
+  if (currentOwnerProfile)
+    assert.ok(captures.length < 4, "Current-owner profile has four requests");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
@@ -139,6 +158,13 @@ async function transport(input, init) {
   if (rateLimitProfile) {
     const expectedRequest = rateRequestPlan[captures.length];
     assert.ok(expectedRequest, "No request outside the rate-limit sequence");
+    assert.equal(request.method, expectedRequest.method);
+    assert.equal(url.pathname, expectedRequest.path);
+    assert.equal(url.search, "");
+  }
+  if (currentOwnerProfile) {
+    const expectedRequest = ownerRequestPlan[captures.length];
+    assert.ok(expectedRequest, "No request outside the current-owner sequence");
     assert.equal(request.method, expectedRequest.method);
     assert.equal(url.pathname, expectedRequest.path);
     assert.equal(url.search, "");
@@ -183,7 +209,7 @@ async function transport(input, init) {
     bindings,
   );
   capture.status = response.status;
-  if (rateLimitProfile) {
+  if (rateLimitProfile || currentOwnerProfile) {
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(response.redirected, false);
   }
@@ -588,6 +614,173 @@ async function runGatewayRateLimit(sdk) {
   console.log("API Kit4.2 gateway-rate profile passed:32 injected requests, zero network calls");
 }
 
+async function runCurrentOwner(sdk) {
+  const proposal = coordinationProposal();
+  const first = await coordinationSubmission(proposal, 0);
+  const proposalPath = `${new URL(ownerBase).pathname}/v2/safes/${scope.safe}/multisig-transactions/`;
+  const detailPath = `${new URL(nativeBase).pathname}/${proposal.safeTxHash}`;
+  const confirmationPath = `${new URL(ownerBase).pathname}/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`;
+  ownerRequestPlan = [
+    { method: "POST", path: proposalPath },
+    { method: "GET", path: detailPath },
+    { method: "POST", path: confirmationPath },
+    { method: "GET", path: detailPath },
+  ];
+  await sdk.proposeTransaction({
+    safeAddress: proposal.safe,
+    safeTransactionData: { ...proposal.transaction, nonce: Number(proposal.transaction.nonce) },
+    safeTxHash: proposal.safeTxHash,
+    senderAddress: first.confirmation.owner,
+    senderSignature: first.confirmation.signature,
+  });
+  assert.equal(captures.length, 1);
+  assert.equal(captures[0].status, 201);
+  assert.deepEqual(
+    captures[0].fields,
+    [...Object.keys(proposal.transaction), "contractTransactionHash", "sender", "signature"].sort(),
+  );
+  const beforeResponse = await nativeCall(`${nativeBase}/${proposal.safeTxHash}`);
+  assert.equal(beforeResponse.status, 200);
+  const beforeText = await beforeResponse.text();
+  assert.ok(Buffer.byteLength(beforeText) <= NATIVE_COORDINATION_LIMITS.recordBytes);
+  const originalRecord = nativeCoordinationRecordSchema.parse(JSON.parse(beforeText));
+  assert.deepEqual(originalRecord.proposal, proposal);
+  assert.deepEqual(
+    originalRecord.confirmations.map(({ owner, signature }) => ({ owner, signature })),
+    [first.confirmation],
+  );
+  assert.equal(inspectionCount, 1);
+  assert.deepEqual(currentOwnerInspections, [coordinationInspection(proposal)]);
+
+  // Direct postcondition SELECTs are separate from transport and sql.exec counters.
+  let verificationSqlReads = 0;
+  function retainedState() {
+    const rate = database.connection
+      .prepare("SELECT start,count FROM native_http_rate WHERE id=1")
+      .get();
+    verificationSqlReads++;
+    assert.ok(rate && Number.isSafeInteger(rate.start) && Number.isSafeInteger(rate.count));
+    const rows = database.connection
+      .prepare("SELECT hash,record FROM native_coordination_proposals LIMIT 2")
+      .all();
+    verificationSqlReads++;
+    assert.equal(rows.length, 1);
+    const row = rows[0];
+    assert.ok(row && typeof row.record === "string");
+    assert.equal(row.hash, proposal.safeTxHash);
+    assert.deepEqual(nativeCoordinationRecordSchema.parse(JSON.parse(row.record)), originalRecord);
+    return { rate: { start: rate.start, count: rate.count }, recordText: row.record };
+  }
+  const beforeRetained = retainedState();
+  assert.deepEqual(beforeRetained.rate, { start: time.now, count: 2 });
+  assert.ok(typeof alarm === "number" && alarm > time.now, "Retained record has a cleanup alarm");
+  const beforeRefusal = { inspections: inspectionCount, bindings: bindingCount, alarm };
+  // Only trusted synthetic inspection changes. No client-supplied owners or quorum.
+  currentOwnerAddresses = coordinationOwners
+    .map(({ address }) => address)
+    .filter((address) => address !== first.confirmation.owner);
+  const expectedInspection = { ...coordinationInspection(proposal), owners: currentOwnerAddresses };
+  assert.equal(currentOwnerAddresses.includes(first.confirmation.owner), false);
+  assert.equal(new Set(currentOwnerAddresses).size, currentOwnerAddresses.length);
+  assert.equal(expectedInspection.threshold, 2);
+  assert.ok(currentOwnerAddresses.length >= expectedInspection.threshold);
+  time.now += 1000;
+  await assert.rejects(
+    () => sdk.confirmTransaction(proposal.safeTxHash, first.confirmation.signature),
+    (error) => {
+      assert.equal(error.name, "HttpError");
+      assert.equal(error.statusCode, 422);
+      assert.deepEqual(error.data, {
+        code: "native_confirmation_invalid",
+        detail: "Native owner API request failed.",
+      });
+      assert.equal(error.message, error.data.detail);
+      return true;
+    },
+  );
+  assert.equal(captures.length, 3, "Owner refusal must not retry or fall back");
+  assert.equal(inspectionCount, beforeRefusal.inspections + 1, "Exact retry needs fresh owners");
+  assert.equal(bindingCount, beforeRefusal.bindings + 1);
+  assert.equal(alarm, beforeRefusal.alarm, "Refusal cannot renew the retained expiry alarm");
+  assert.deepEqual(currentOwnerInspections, [coordinationInspection(proposal), expectedInspection]);
+  const confirmationBody = JSON.stringify({ signature: first.confirmation.signature });
+  assert.deepEqual(captures[2], {
+    method: "POST",
+    path: confirmationPath,
+    queryKeys: [],
+    query: {},
+    bytes: Buffer.byteLength(confirmationBody),
+    bodySha256: digest(confirmationBody),
+    fields: ["signature"],
+    authorizationPresent: true,
+    status: 422,
+  });
+  const refusedRetained = retainedState();
+  assert.deepEqual(refusedRetained.rate, { start: beforeRetained.rate.start, count: 3 });
+  assert.equal(refusedRetained.recordText, beforeRetained.recordText);
+  const afterResponse = await nativeCall(`${nativeBase}/${proposal.safeTxHash}`);
+  assert.equal(afterResponse.status, 200);
+  assert.equal(
+    await afterResponse.text(),
+    beforeText,
+    "Canonical record and all evidence remain exact",
+  );
+  const finalRetained = retainedState();
+  assert.deepEqual(finalRetained.rate, { start: beforeRetained.rate.start, count: 4 });
+  assert.equal(finalRetained.recordText, beforeRetained.recordText);
+  assert.equal(verificationSqlReads, 6);
+  assert.equal(captures.length, 4);
+  assert.equal(inspectionCount, 2);
+  assert.equal(alarm, beforeRefusal.alarm);
+  assert.equal(captures.filter((entry) => entry.authorizationPresent).length, 4);
+  signal.throwIfAborted();
+  await writeFile(
+    reportPath,
+    `${JSON.stringify(
+      {
+        profile: "current-owner-refusal",
+        scope:
+          "Local unmodified API Kit4.2 exact retained-signature retry after a trusted synthetic owner-set change through actual app/controller/SQLite. Injected transport only, not a real owner transition, Worker, network, activation, quorum or execution proof.",
+        pins,
+        originalRecord,
+        originalRecordSha256: digest(beforeText),
+        trustedInspections: currentOwnerInspections,
+        wallMs: performance.now() - started,
+        requests: captures,
+        beforeRefusal,
+        beforeRetained,
+        refusedRetained,
+        finalRetained,
+        assertions: {
+          actualProductionTranslator: true,
+          sdkStructured422: true,
+          exactRetainedSignatureOnlyBody: true,
+          freshInspectionExcludesFormerOwner: true,
+          remainingOwnerSetSupportsThreshold: true,
+          noAutomaticRetryOrFallback: true,
+          originalRecordSignaturesObservationAndExpiryUnchanged: true,
+          expiryAlarmUnchanged: true,
+          normalAttemptCharges: 4,
+          inspections: 2,
+          verificationSqlReads,
+          sqlCounterScope:
+            "Controller sql.exec counters; six bounded direct SQLite postcondition SELECTs are separate. Authorized refusal retains its normal attempt charge.",
+          externalRequests: 0,
+          authorizationHeaders: 4,
+          credentialValuesRecorded: false,
+          requestLimit: 4,
+          unchangedDefaultRequestLimit: 32,
+          deadlineMs: 20000,
+        },
+      },
+      null,
+      2,
+    )}\n`,
+    { flag: "wx", mode: 0o600 },
+  );
+  console.log("API Kit4.2 current-owner profile passed:4 injected requests, zero network calls");
+}
+
 async function runDefaultSdk(sdk) {
   const expected = [];
   await [0, 1].reduce(async (previous, operation) => {
@@ -922,6 +1115,7 @@ try {
   const sdk = new SafeApiKit({ chainId: 31337n, txServiceUrl: ownerBase, apiKey: key });
   if (safeScopeProfile) await runConfiguredSafeScope(sdk);
   else if (rateLimitProfile) await runGatewayRateLimit(sdk);
+  else if (currentOwnerProfile) await runCurrentOwner(sdk);
   else await runDefaultSdk(sdk);
 } finally {
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);

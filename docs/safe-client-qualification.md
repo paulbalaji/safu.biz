@@ -130,7 +130,7 @@ SAFU_NATIVE_COORDINATION_API_KIT_RATE_LIMIT=1 \
   pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 ```
 
-The two opt-in profiles are mutually exclusive. This profile requires exactly
+The opt-in profiles are mutually exclusive. This profile requires exactly
 32 transport requests within the existing 20-second cooperative deadline: one
 SDK proposal, 29 sequential native detail reads, one SDK confirmation refused
 with structured 429, then one caller-initiated exact-signature retry after the
@@ -150,6 +150,38 @@ These results use injected transport; they do not establish Worker, socket,
 public-provider, activation, complete Transaction Service or execution acceptance.
 The original 32-request default and four-request configured-Safe profiles keep
 their original bodies and bounds.
+
+### Current-owner refusal profile
+
+The separate opt-in profile passed local injected-transport qualification with
+exactly four requests and two fresh inspections. The original default,
+configured-Safe and gateway-rate profiles also passed again with their unchanged
+32-, four- and 32-request bounds. All 49 focused HTTP/store tests passed. CI, actual
+Worker transport and production activation remain separate gates. Run this profile
+with a fresh report path:
+
+```sh
+SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$CURRENT_OWNER_REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+```
+
+All three opt-in profiles are mutually exclusive. This profile requires exactly
+four requests within the unchanged 20-second deadline: an SDK proposal, a native
+baseline read, an SDK confirmation refused with structured 422, and a native
+postcondition read. Only the trusted synthetic inspection changes its current
+owners after the baseline; the remaining owner set still supports its threshold.
+The SDK submits the exact previously retained signature to check that an explicit
+idempotent retry still requires fresh current-owner admission. The refusal must
+not trigger automatic retries or a hosted fallback. The canonical record,
+signatures, original observation, expiry and alarm must remain unchanged.
+
+The authorized refusal retains its normal rate charge; this is not a zero-SQL
+refusal. Six bounded direct SQLite postcondition SELECTs are declared separately
+from HTTP and controller counters. This profile does not prove a real on-chain
+owner transition, signing quorum, Worker transport or production activation.
+The original default, configured-Safe and gateway-rate profiles keep their bodies
+and 32-, four- and 32-request bounds.
 
 ### Default and configured-Safe profiles
 
