@@ -21,6 +21,7 @@ import {
   saveHistoryDiscoveryPages,
   savePendingWindowPages,
   type ActivityAccess,
+  type ActivityFence,
   type ActivityGeneration,
   type ActivityScopeState,
   type SafeActivityWriteResult,
@@ -80,6 +81,8 @@ export class VisibleQueueRefresh {
       monotonic?: () => number;
       kind?: SafeImportQuery["kind"];
       recurrent?: boolean;
+      /** Called synchronously under the refresh lock with the missing kind's exact current fence. */
+      initialFailure?: (query: SafeImportQuery, fence: ActivityFence) => boolean;
       loadedPending?: boolean;
       onAdmitted?: (signal: AbortSignal) => Promise<string | void>;
     },
@@ -117,11 +120,16 @@ export class VisibleQueueRefresh {
           const account = stored.accounts.find(
             (item) => activityScope(item) === activityScope(scope),
           );
-          // Initial missing-category work always gets priority.
+          if (!state.automatic || !page) return undefined;
+          // Initial missing-category work keeps priority until its actual automatic read
+          // has failed at this exact fence. Its retained sibling may then stay current;
+          // no absent category is acquired or retried here.
           if (
-            !state.automatic ||
-            !page ||
-            !activityPages(account).some((item) => item.kind !== kind)
+            !activityPages(account).some((item) => item.kind !== kind) &&
+            options.initialFailure?.(
+              { ...scope, kind: kind === "pending" ? "history" : "pending", offset: 0 },
+              { generation: stored.generation, scopeEpoch: state.epoch },
+            ) !== true
           )
             return undefined;
           const lastFailure = kind === "pending" ? state.pendingRefresh : state.historyRefresh;

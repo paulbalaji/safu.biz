@@ -1,6 +1,7 @@
 import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
+import { openActivityCategory } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, resolve, relative } from "node:path";
@@ -135,6 +136,334 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
+// A thrown explicit import must pause both bootstrap categories in the current fence.
+async function runExplicitImportFailure(browser: Browser, engine: string) {
+  const context = await browser.newContext();
+  await context.clock.install({ time: now });
+  const retained = safeImportPageSchema.parse({ ...pageZero(), nonceFloor: "7" });
+  const otherEntries = [switchedNext, switchedNextHistory].map((page) =>
+    safeActivityEntrySchema.parse({ role: "ordinary", page }),
+  );
+  const initialEntries = [
+    safeActivityEntrySchema.parse({ role: "latest-pending-window", page: retained }),
+    ...otherEntries,
+  ];
+  const bookmarks = {
+    schemaVersion: "safu.saved-safes.v1",
+    safes: [
+      { ...scope, name: "Treasury" },
+      { ...switchedScope, name: "Second Safe" },
+    ],
+  };
+  const ledger: { path: string; method: string }[] = [];
+  const sourceReads: { safe: string; kind: string; offset: string }[] = [];
+  const errors: string[] = [],
+    external: string[] = [],
+    wallet: unknown[] = [];
+  let held: Route | undefined;
+  let sourceTime = now;
+  let pendingReads = 0;
+  const recoveredPending = () =>
+    safeImportPageSchema.parse({
+      ...pageZero(true),
+      retrievedAt: new Date(sourceTime).toISOString(),
+    });
+  const recoveredHistory = () =>
+    safeImportPageSchema.parse({
+      ...history,
+      retrievedAt: new Date(sourceTime).toISOString(),
+    });
+  await context.exposeFunction("unexpectedExplicitImportWallet", (value: unknown) => {
+    wallet.push(value);
+    throw new Error("No wallet");
+  });
+  await context.addInitScript(
+    ({ key, entries, scopes, saved, fixtureOrigin }) => {
+      if (location.origin !== fixtureOrigin) return;
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v7",
+          generation: "legacy",
+          scopes,
+          entries,
+        }),
+      );
+      localStorage.setItem("safu.saved-safes.v1", JSON.stringify(saved));
+      Reflect.set(window, "ethereum", {
+        async request(value: unknown) {
+          const tripwire = Reflect.get(window, "unexpectedExplicitImportWallet");
+          if (typeof tripwire === "function") return tripwire(value);
+          throw new Error("Missing wallet control");
+        },
+      });
+    },
+    {
+      key: activityKey,
+      entries: initialEntries,
+      scopes: [scope, switchedScope].map((account) => ({
+        ...account,
+        epoch: "legacy",
+        automatic: false,
+      })),
+      saved: bookmarks,
+      fixtureOrigin: origin,
+    },
+  );
+  context.on("page", (page) => {
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => {
+      if (new URL(request.url()).origin !== origin) external.push(request.url());
+    });
+  });
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    ledger.push({ path: url.pathname, method: request.method() });
+    assert.ok(ledger.length <= 21, `${engine}/explicit-import-failure: bounded API reads`);
+    assert.equal(request.method(), "GET");
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        headers: { "X-Safu-Background-Imports": "0" },
+        json: {
+          chains: [
+            {
+              chainId: 1,
+              name: "Fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/safe-import") {
+      const query = Object.fromEntries(url.searchParams);
+      assert.deepEqual(query, { chainId: "1", safe: scope.safe, kind: query.kind, offset: "0" });
+      assert.ok(query.kind === "pending" || query.kind === "history");
+      sourceReads.push({ safe: scope.safe, kind: query.kind, offset: "0" });
+      if (query.kind === "pending" && ++pendingReads === 1) {
+        held = route;
+        return;
+      }
+      return route.fulfill({
+        json: query.kind === "pending" ? recoveredPending() : recoveredHistory(),
+      });
+    }
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    assert.ok(
+      url.pathname === "/api/safe" || url.pathname === "/api/balance",
+      `Unexpected read: ${url.pathname}`,
+    );
+    const account = url.searchParams.get("address") === switchedScope.safe ? switchedScope : scope;
+    assert.deepEqual(Object.fromEntries(url.searchParams), { chainId: "1", address: account.safe });
+    return route.fulfill({
+      json:
+        url.pathname === "/api/safe"
+          ? {
+              ...account,
+              version: "1.5.0",
+              blockNumber: "1",
+              owners: [owner],
+              threshold: 1,
+              nonce: "7",
+            }
+          : { ...account, blockNumber: "1", balance: "100" },
+    });
+  });
+  const tab = await context.newPage();
+  try {
+    const balance = tab.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/balance",
+    );
+    await tab.goto(origin + base + "/transactions/queue");
+    await (await balance).finished();
+    await tab.getByTestId("safe-context").waitFor();
+    await settle(tab);
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    assert.deepEqual(sourceReads, []);
+    const originalBookmarks = await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1"));
+    assert.ok(originalBookmarks);
+    const started = tab.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/safe-import",
+    );
+    await tab.getByTestId("continue-safe-activity-pending").click();
+    await tab.getByTestId("cancel-activity-import").waitFor();
+    await context.clock.runFor(650);
+    await started;
+    assert.ok(held);
+    const admitted = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    assert.ok(admitted);
+    const admittedStore = loadSafeActivity({
+      getItem: (key) => (key === activityKey ? admitted : null),
+      setItem() {
+        throw new Error("Read-only fence inspection");
+      },
+    });
+    assert.equal(admittedStore.warning, undefined);
+    assert.equal(
+      admittedStore.scopes?.find((account) => account.safe === scope.safe)?.automatic,
+      true,
+    );
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    const failureSettled = tab
+      .waitForFunction(
+        () =>
+          document
+            .querySelector('[data-testid="activity-import-progress"] p')
+            ?.textContent?.includes("Controlled Pending import unavailable.") &&
+          !document.querySelector('[data-testid="cancel-activity-import"]'),
+      )
+      .then(
+        () => "failure-settled",
+        () => "observation-closed",
+      );
+    const unwantedHistory = tab
+      .waitForRequest((request) => {
+        const url = new URL(request.url());
+        return url.pathname === "/api/safe-import" && url.searchParams.get("kind") === "history";
+      })
+      .then(
+        () => "automatic-history",
+        () => "observation-closed",
+      );
+    await held.fulfill({
+      status: 503,
+      json: {
+        error: {
+          code: "sync_fixture_unavailable",
+          message: "Controlled Pending import unavailable.",
+        },
+      },
+    });
+    assert.equal(
+      await Promise.race([failureSettled, unwantedHistory]),
+      "failure-settled",
+      "A failed explicit Pending import must not start automatic History work",
+    );
+    await context.clock.runFor(650);
+    await context.clock.fastForward(60001);
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await settle(tab);
+    assert.deepEqual(
+      sourceReads,
+      [{ safe: scope.safe, kind: "pending", offset: "0" }],
+      "Thrown explicit Pending must not bootstrap missing History or retry Pending",
+    );
+    assert.equal(
+      await tab.evaluate((key) => localStorage.getItem(key), activityKey),
+      admitted,
+      "Thrown source read preserves the admitted envelope byte for byte",
+    );
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    sourceTime = await tab.evaluate(() => Date.now());
+    const expectedPending = recoveredPending();
+    await tab.getByTestId("continue-activity-import").click();
+    await context.clock.runFor(650);
+    await waitForStoredPage(tab, expectedPending);
+    await tab.getByTestId("cancel-activity-import").waitFor({ state: "hidden" });
+    await settle(tab);
+    assert.deepEqual(
+      sourceReads.map(({ kind }) => kind),
+      ["pending", "pending"],
+      "Only explicit Continue retries the failed read",
+    );
+    const afterRetry = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    await (
+      [
+        [switchedScope, "Second Safe"],
+        [scope, "Treasury"],
+      ] as const
+    ).reduce(async (previous, [account, name]) => {
+      await previous;
+      await tab.getByTestId("account-switcher").click();
+      const tokens = tab.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/token-discovery" && url.searchParams.get("safe") === account.safe
+        );
+      });
+      await tab.getByTestId("safe-picker-option").filter({ hasText: name }).click();
+      await tab.waitForURL(`${origin}/safes/1/${account.safe}`);
+      await (await tokens).finished();
+      await tab.getByTestId("token-discovery-error").waitFor();
+      await settle(tab);
+      assert.match(await tab.getByTestId("safe-context").innerText(), new RegExp(name));
+      assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), afterRetry);
+      assert.equal(
+        sourceReads.length,
+        2,
+        "Account changes do not re-enable the failed scope's missing History",
+      );
+    }, Promise.resolve());
+    await openActivityCategory(tab, "history");
+    sourceTime = await tab.evaluate(() => Date.now());
+    const expectedHistory = recoveredHistory();
+    await tab.getByTestId("continue-safe-activity-history").click();
+    await context.clock.runFor(650);
+    await waitForStoredPage(tab, expectedHistory);
+    await tab.getByTestId("cancel-activity-import").waitFor({ state: "hidden" });
+    await settle(tab);
+    assert.deepEqual(
+      sourceReads,
+      ["pending", "pending", "history"].map((kind) => ({ safe: scope.safe, kind, offset: "0" })),
+      "Manual History recovery remains available without cross-account reads",
+    );
+    const entries = await readStoredEntries(tab, true);
+    assert.deepEqual(
+      entries.filter(({ page }) => page.safe === switchedScope.safe),
+      otherEntries,
+    );
+    assert.ok(
+      entries.some(
+        ({ role, page }) =>
+          role === "ordinary" && JSON.stringify(page) === JSON.stringify(expectedPending),
+      ),
+    );
+    assert.ok(
+      entries.some(
+        ({ role, page }) =>
+          role === "ordinary" && JSON.stringify(page) === JSON.stringify(expectedHistory),
+      ),
+    );
+    assert.ok(entries.some(({ page }) => JSON.stringify(page) === JSON.stringify(retained)));
+    assert.equal(
+      await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      originalBookmarks,
+    );
+    assert.deepEqual(JSON.parse(originalBookmarks), bookmarks);
+    assert.deepEqual(wallet, []);
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
+    reports.push({
+      engine,
+      mode: "explicit-import-failure",
+      ledger,
+      sourceReads,
+      pausedAfterThrow: true,
+      manualRetry: true,
+      accountSwitchPreserved: true,
+    });
+  } catch (failure) {
+    console.error(
+      JSON.stringify({
+        engine,
+        mode: "explicit-import-failure",
+        ledger,
+        sourceReads,
+        errors,
+        external,
+        wallet,
+      }),
+    );
+    throw failure;
+  } finally {
+    await context.close();
+  }
+}
+
 const modes = [
   "overview",
   "queue",
@@ -1704,6 +2033,450 @@ async function runLoadedQueueWindow(browser: Browser, engine: string, catchUp = 
   }
 }
 
+// A missing History exception must not permanently starve an already observed Queue.
+async function runFailedBootstrapSibling(browser: Browser, engine: string) {
+  const context = await browser.newContext();
+  await context.clock.install({ time: now });
+  const original = pageZero();
+  const otherEntries = [switchedNext, switchedNextHistory].map((page) =>
+    safeActivityEntrySchema.parse({ role: "ordinary", page }),
+  );
+  const initialEntries = [
+    safeActivityEntrySchema.parse({ role: "ordinary", page: original }),
+    ...otherEntries,
+  ];
+  const bookmarks = {
+    schemaVersion: "safu.saved-safes.v1",
+    safes: [
+      { ...scope, name: "Treasury" },
+      { ...switchedScope, name: "Second Safe" },
+    ],
+  };
+  const ledger: { path: string; method: string }[] = [];
+  const sourceReads: string[] = [];
+  const errors: string[] = [],
+    external: string[] = [],
+    wallet: unknown[] = [];
+  let heldHistory: Route | undefined,
+    firstHeldPending: Route | undefined,
+    secondHeldPending: Route | undefined,
+    manualHeldHistory: Route | undefined;
+  let historyReads = 0,
+    pendingReads = 0;
+  let manualHistory: SafeImportPage | undefined;
+  const heldRoutes = new EventEmitter();
+  const scheduledCycles: { pathname: string; serial: number }[] = [];
+  await context.exposeFunction("unexpectedBootstrapWallet", (value: unknown) => {
+    wallet.push(value);
+    throw new Error("No wallet");
+  });
+  await context.addInitScript(
+    ({ key, entries, saved, other, fixtureOrigin }) => {
+      if (location.origin !== fixtureOrigin) return;
+      // Observe the existing clock-installed APIs; never replace their callbacks,
+      // receiver, arguments, delay or return value. Only this case uses the observer.
+      const refreshTimers: {
+        serial: number;
+        active: { id: number; serial: number; pathname: string; at: number; perf: number }[];
+        cleared: number[];
+        overflow: boolean;
+        unsupported: boolean;
+      } = { serial: 0, active: [], cleared: [], overflow: false, unsupported: false };
+      Reflect.set(window, "__safuBootstrapRefreshTimers", refreshTimers);
+      window.setTimeout = new Proxy(window.setTimeout, {
+        apply(nativeTimer, receiver: unknown, argumentsList: unknown[]) {
+          const id: unknown = Reflect.apply(nativeTimer, receiver, argumentsList);
+          if (argumentsList[1] === 60000) {
+            if (typeof id !== "number") refreshTimers.unsupported = true;
+            else if (refreshTimers.active.length >= 16) refreshTimers.overflow = true;
+            else
+              refreshTimers.active.push({
+                id,
+                serial: ++refreshTimers.serial,
+                pathname: location.pathname,
+                at: Date.now(),
+                perf: performance.now(),
+              });
+          }
+          return id;
+        },
+      });
+      window.clearTimeout = new Proxy(window.clearTimeout, {
+        apply(nativeTimer, receiver: unknown, argumentsList: unknown[]) {
+          const result: unknown = Reflect.apply(nativeTimer, receiver, argumentsList);
+          const id = argumentsList[0];
+          if (typeof id === "number") {
+            const previousTimer = refreshTimers.active.find((timer) => timer.id === id);
+            if (previousTimer) {
+              refreshTimers.active = refreshTimers.active.filter((timer) => timer.id !== id);
+              refreshTimers.cleared.push(previousTimer.serial);
+              if (refreshTimers.cleared.length > 16) refreshTimers.cleared.shift();
+            }
+          }
+          return result;
+        },
+      });
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v7",
+          generation: "legacy",
+          entries,
+          scopes: [{ ...other, epoch: "legacy", automatic: false }],
+        }),
+      );
+      localStorage.setItem("safu.saved-safes.v1", JSON.stringify(saved));
+      Reflect.set(window, "ethereum", {
+        async request(value: unknown) {
+          const tripwire = Reflect.get(window, "unexpectedBootstrapWallet");
+          if (typeof tripwire === "function") return tripwire(value);
+          throw new Error("Missing wallet control");
+        },
+      });
+    },
+    {
+      key: activityKey,
+      entries: initialEntries,
+      saved: bookmarks,
+      other: switchedScope,
+      fixtureOrigin: origin,
+    },
+  );
+  context.on("page", (page) => {
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => {
+      if (new URL(request.url()).origin !== origin) external.push(request.url());
+    });
+  });
+  await context.route("**/*", async (route) => {
+    const request = route.request(),
+      url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    ledger.push({ path: url.pathname, method: request.method() });
+    assert.ok(ledger.length <= 21, `${engine}/failed-bootstrap-sibling: bounded reads`);
+    assert.equal(request.method(), "GET");
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        headers: { "X-Safu-Background-Imports": "0" },
+        json: {
+          chains: [
+            {
+              chainId: 1,
+              name: "Fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/safe-import") {
+      const query = Object.fromEntries(url.searchParams);
+      assert.deepEqual(query, { chainId: "1", safe: scope.safe, kind: query.kind, offset: "0" });
+      assert.ok(query.kind === "pending" || query.kind === "history");
+      sourceReads.push(query.kind);
+      if (query.kind === "pending") {
+        if (++pendingReads === 1) firstHeldPending = route;
+        else {
+          assert.equal(pendingReads, 2);
+          secondHeldPending = route;
+        }
+        heldRoutes.emit(`pending-${pendingReads}`);
+        return;
+      }
+      if (++historyReads === 1) {
+        heldHistory = route;
+        heldRoutes.emit("history-held");
+        return;
+      }
+      assert.ok(manualHistory, "History can only resume at its explicit UI action");
+      assert.equal(historyReads, 2);
+      manualHeldHistory = route;
+      heldRoutes.emit("manual-history");
+      return;
+    }
+    if (url.pathname === "/api/token-discovery")
+      return route.fulfill({ status: 422, json: unsupportedTokenDiscoveryFixture(url) });
+    assert.ok(
+      url.pathname === "/api/safe" || url.pathname === "/api/balance",
+      `Unexpected read ${url.pathname}`,
+    );
+    const account = url.searchParams.get("address") === switchedScope.safe ? switchedScope : scope;
+    assert.deepEqual(Object.fromEntries(url.searchParams), { chainId: "1", address: account.safe });
+    return route.fulfill({
+      json:
+        url.pathname === "/api/safe"
+          ? {
+              ...account,
+              version: "1.5.0",
+              blockNumber: "1",
+              owners: [owner],
+              threshold: 1,
+              nonce: "7",
+            }
+          : { ...account, blockNumber: "1", balance: "100" },
+    });
+  });
+  const tab = await context.newPage();
+  async function waitForScheduledCycle(pathname: string, after?: number) {
+    const observed = await tab.waitForFunction(
+      ({ expected, previous }) => {
+        const state: unknown = Reflect.get(window, "__safuBootstrapRefreshTimers");
+        if (
+          state === null ||
+          typeof state !== "object" ||
+          !("active" in state) ||
+          !Array.isArray(state.active) ||
+          state.active.length !== 1 ||
+          !("cleared" in state) ||
+          !Array.isArray(state.cleared) ||
+          !("overflow" in state) ||
+          state.overflow !== false ||
+          !("unsupported" in state) ||
+          state.unsupported !== false ||
+          location.pathname !== expected
+        )
+          return false;
+        const timer: unknown = state.active[0];
+        if (
+          timer === null ||
+          typeof timer !== "object" ||
+          !("serial" in timer) ||
+          typeof timer.serial !== "number" ||
+          !("pathname" in timer) ||
+          timer.pathname !== expected
+        )
+          return false;
+        if (
+          previous !== undefined &&
+          (timer.serial <= previous || !state.cleared.includes(previous))
+        )
+          return false;
+        return timer.serial;
+      },
+      { expected: pathname, previous: after },
+      { polling: "raf", timeout: 10000 },
+    );
+    try {
+      const serial: unknown = await observed.jsonValue();
+      assert.ok(typeof serial === "number");
+      scheduledCycles.push({ pathname, serial });
+      return serial;
+    } finally {
+      await observed.dispose();
+    }
+  }
+  try {
+    const balance = tab.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/balance",
+      { timeout: 10000 },
+    );
+    const bootstrap = once(heldRoutes, "history-held", { signal: AbortSignal.timeout(10000) });
+    await Promise.all([
+      bootstrap,
+      (async () => {
+        await tab.goto(origin + base + "/transactions/queue");
+        await (await balance).finished();
+        await tab.getByTestId("safe-context").waitFor();
+        await settle(tab);
+        await context.clock.runFor(650);
+      })(),
+    ]);
+    assert.ok(heldHistory);
+    assert.deepEqual(
+      sourceReads,
+      ["history"],
+      "Missing History bootstrap keeps initial priority over refreshing Queue",
+    );
+    const beforeFailure = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    const beforeBookmarks = await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1"));
+    assert.ok(beforeBookmarks);
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    const firstRefresh = once(heldRoutes, "pending-1", { signal: AbortSignal.timeout(10000) });
+    const historyRoute = heldHistory;
+    await Promise.all([
+      firstRefresh,
+      (async () => {
+        await historyRoute.fulfill({
+          status: 503,
+          json: {
+            error: {
+              code: "sync_fixture_unavailable",
+              message: "Controlled History bootstrap unavailable.",
+            },
+          },
+        });
+        await tab.waitForFunction(
+          () =>
+            document
+              .querySelector('[data-testid="activity-import-progress"] p')
+              ?.textContent?.includes("Controlled History bootstrap unavailable.") &&
+            !document.querySelector('[data-testid="cancel-activity-import"]'),
+        );
+      })(),
+    ]);
+    await settle(tab);
+    assert.ok(firstHeldPending);
+    assert.equal(
+      await tab.evaluate((key) => localStorage.getItem(key), activityKey),
+      beforeFailure,
+      "Neither failed History nor merely starting Pending overwrites original source bytes",
+    );
+    const first = safeImportPageSchema.parse({
+      ...pageZero(true),
+      retrievedAt: new Date(await tab.evaluate(() => Date.now())).toISOString(),
+    });
+    await firstHeldPending.fulfill({ json: first });
+    await waitForStoredPage(tab, first);
+    const queueCycle = await waitForScheduledCycle(`${base}/transactions/queue`);
+    await openActivityCategory(tab, "history");
+    await settle(tab);
+    await waitForScheduledCycle(`${base}/transactions/history`, queueCycle);
+    assert.equal(
+      await tab.getByText("Multisig history not imported.", { exact: true }).isVisible(),
+      true,
+    );
+    assert.ok(
+      (await tab.getByTestId("activity-import-progress").innerText()).includes(
+        "Controlled History bootstrap unavailable.",
+      ),
+    );
+    assert.equal(historyReads, 1);
+    const secondRefresh = once(heldRoutes, "pending-2", { signal: AbortSignal.timeout(10000) });
+    await Promise.all([secondRefresh, context.clock.fastForward(60001)]);
+    await settle(tab);
+    assert.ok(secondHeldPending);
+    const second = safeImportPageSchema.parse({
+      ...pageZero(true),
+      retrievedAt: new Date(await tab.evaluate(() => Date.now())).toISOString(),
+    });
+    assert.ok(Date.parse(second.retrievedAt) > Date.parse(first.retrievedAt));
+    await secondHeldPending.fulfill({ json: second });
+    await waitForStoredPage(tab, second);
+    await settle(tab);
+    assert.deepEqual(
+      sourceReads,
+      ["history", "pending", "pending"],
+      "One settled cadence refreshes only the retained healthy category, never retrying failed History",
+    );
+    assert.equal(
+      (await readStoredEntries(tab, true)).some(
+        ({ page }) => page.safe === scope.safe && page.kind === "history",
+      ),
+      false,
+    );
+    const refreshedRaw = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    await (
+      [
+        [switchedScope, "Second Safe"],
+        [scope, "Treasury"],
+      ] as const
+    ).reduce<Promise<void>>(async (previous, [account, name]) => {
+      await previous;
+      await tab.getByTestId("account-switcher").click();
+      const tokens = tab.waitForResponse(
+        (response) => {
+          const url = new URL(response.url());
+          return (
+            url.pathname === "/api/token-discovery" && url.searchParams.get("safe") === account.safe
+          );
+        },
+        { timeout: 10000 },
+      );
+      await tab.getByTestId("safe-picker-option").filter({ hasText: name }).click();
+      await tab.waitForURL(`${origin}/safes/1/${account.safe}`);
+      await (await tokens).finished();
+      await tab.getByTestId("token-discovery-error").waitFor();
+      await settle(tab);
+      assert.equal(
+        await tab.evaluate((key) => localStorage.getItem(key), activityKey),
+        refreshedRaw,
+      );
+      assert.deepEqual(sourceReads, ["history", "pending", "pending"]);
+    }, Promise.resolve());
+    await openActivityCategory(tab, "history");
+    assert.equal(
+      await tab.getByText("Multisig history not imported.", { exact: true }).isVisible(),
+      true,
+    );
+    manualHistory = safeImportPageSchema.parse({
+      ...history,
+      retrievedAt: new Date(await tab.evaluate(() => Date.now())).toISOString(),
+    });
+    const manualRead = once(heldRoutes, "manual-history", { signal: AbortSignal.timeout(10000) });
+    await Promise.all([manualRead, tab.getByTestId("continue-safe-activity-history").click()]);
+    assert.ok(manualHeldHistory);
+    await tab.getByTestId("cancel-activity-import").waitFor();
+    await manualHeldHistory.fulfill({ json: manualHistory });
+    await context.clock.runFor(650);
+    await waitForStoredPage(tab, manualHistory);
+    await tab.getByTestId("cancel-activity-import").waitFor({ state: "hidden" });
+    await settle(tab);
+    assert.deepEqual(
+      sourceReads,
+      ["history", "pending", "pending", "history"],
+      "Only explicit Import retries failed History",
+    );
+    const entries = await readStoredEntries(tab, true);
+    assert.deepEqual(
+      entries.filter(({ page }) => page.safe === switchedScope.safe),
+      otherEntries,
+    );
+    assert.deepEqual(
+      entries.filter(({ page }) => page.safe === scope.safe).map(({ page }) => page),
+      [second, manualHistory],
+    );
+    assert.equal(
+      await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1")),
+      beforeBookmarks,
+    );
+    assert.deepEqual(wallet, []);
+    assert.deepEqual(external, []);
+    assert.deepEqual(errors, []);
+    reports.push({
+      engine,
+      mode: "failed-bootstrap-sibling",
+      ledger,
+      sourceReads,
+      initialPriority: true,
+      healthyCadence: true,
+      partialHistoryRetained: true,
+      manualRecovery: true,
+      accountSwitchPreserved: true,
+      scheduledCycles,
+    });
+  } catch (failure) {
+    let timerDiagnostic: unknown;
+    let diagnosticFailure: string | undefined;
+    try {
+      if (!tab.isClosed())
+        timerDiagnostic = await tab.evaluate(() =>
+          Reflect.get(window, "__safuBootstrapRefreshTimers"),
+        );
+    } catch (observationFailure) {
+      diagnosticFailure = String(observationFailure).slice(0, 200);
+    }
+    console.error(
+      JSON.stringify({
+        engine,
+        mode: "failed-bootstrap-sibling",
+        ledger,
+        sourceReads,
+        errors,
+        external,
+        wallet,
+        scheduledCycles,
+        timerDiagnostic,
+        diagnosticFailure,
+      }),
+    );
+    throw failure;
+  } finally {
+    heldRoutes.removeAllListeners();
+    await context.close();
+  }
+}
+
 const memoryObservation = startCiMemoryObservation();
 try {
   await memoryObservation.mark("fixture:start");
@@ -2979,6 +3752,8 @@ try {
         await context.close();
         await memoryObservation.mark(`${engine}/${mode}:context-closed`);
       }, Promise.resolve());
+      if (selectedModes.length) await runExplicitImportFailure(browser, engine);
+      if (selectedModes.length) await runFailedBootstrapSibling(browser, engine);
     } finally {
       await browser.close();
       await memoryObservation.mark(`${engine}:browser-closed`);
@@ -2990,7 +3765,7 @@ try {
       ? 2
       : discoveryCampaign === "1"
         ? 6
-        : modes.length * 2,
+        : (modes.length + 2) * 2,
   );
   const text = JSON.stringify(reports);
   assert.ok(

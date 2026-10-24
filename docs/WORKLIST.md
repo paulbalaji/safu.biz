@@ -243,6 +243,14 @@ production-completion claim.
 
 ## Findings from the current route audit
 
+- [x] Preserve activity recovery after a thrown source import. Explicit failure
+      suppresses automatic bootstrap; a failed automatic missing-category attempt
+      no longer blocks its retained sibling's normal refresh. Exact account and
+      storage fences, manual pause/retry and existing cadence/backoff remain.
+      The 99 focused tests and full 50-case two-engine browser campaign passed;
+      original 46 cases and optional discovery profiles remain intact. This is
+      local behavior evidence, separate from CI, deployment and a live user's
+      current cache or synchronization diagnosis.
 - [x] Preserve truthful portfolio coverage when visit-hidden discovery suggestions
       are excluded. PR #146 replaced the audited false `$0.00` with unavailable or
       partial coverage and an excluded-asset count. Paired local and installed-App
@@ -1979,11 +1987,13 @@ allows explicit vault accounting reads through existing RPC. Broad discovery nee
 a separately qualified provider, such as [Zerion complex positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions).
 Documented capability does not establish actual funded coverage or entitlement.
 
-- [ ] Clean Site output before cached restoration. An incremental warm build
+- [x] Clean Site output before cached restoration. An incremental warm build
       restored the current fourteen site files over an older output directory
       and left one unused stylesheet. Direct Site builds and strict release
       inventories remain correct; qualify a shared cleanup fix with direct,
       cold-cache and warm-cache sentinel checks before calling cache output
       clean. Local direct, cold-miss and warm-hit checks now pass with
       all fourteen output hashes unchanged. Thirteen refusal/cleanup tests and
-      workspace checks, tests and build pass; source/main CI and merge remain.
+      workspace checks, tests and build pass. PR #211 passed all sixteen source
+      and sixteen main checks; merged output matches the qualified live products
+      exactly, so no deployment was needed.

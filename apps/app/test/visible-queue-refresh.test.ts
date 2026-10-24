@@ -3,7 +3,11 @@ import { createProposal, safeTypedData, type SafeStateSnapshot } from "@safu/cor
 import { zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import type { ActivityRefreshPages } from "@safu/core/import-job";
-import { safeImportPageSchema, type SafeImportPage } from "@safu/core/safe-import";
+import {
+  safeImportPageSchema,
+  type SafeImportPage,
+  type SafeImportQuery,
+} from "@safu/core/safe-import";
 import {
   VisibleQueueRefresh,
   VISIBLE_QUEUE_FRESH_MS,
@@ -23,8 +27,9 @@ import {
   removeSafeActivity,
   saveSafeActivityPage,
   type ActivityAccess,
+  type ActivityFence,
 } from "../src/safe-activity.js";
-import { automaticContinuationQuery } from "../src/activity-automation.js";
+import { ActivityAutomation, automaticContinuationQuery } from "../src/activity-automation.js";
 import { createImportJobClient } from "../src/import-job-client.js";
 import { saveSavedSafes, upsertSavedSafe } from "../src/saved-safes.js";
 
@@ -731,6 +736,92 @@ describe("selected visible queue freshness", () => {
     expect(f.acquire).not.toHaveBeenCalled();
     expect(f.storage.setItem).not.toHaveBeenCalled();
   });
+  it("refreshes a retained Pending head after the missing History bootstrap fails, without retrying History", async () => {
+    const f = fixture();
+    f.data.set(
+      SAFE_ACTIVITY_KEY,
+      JSON.stringify({
+        schemaVersion: "safu.safe-activity.v3",
+        generation: "legacy",
+        scopes: [],
+        pages: [page()],
+      }),
+    );
+    const queue = new ActivityAutomation();
+    const initial = loadSafeActivity(f.storage);
+    queue.enqueueInitial([scope], initial);
+    const task = queue.take()[0];
+    if (!task) throw new Error("Missing History bootstrap");
+    expect(task.query.kind).toBe("history");
+    const initialFailure = vi.fn((query: SafeImportQuery, fence: ActivityFence) =>
+      queue.hasInitialFailure(query, fence),
+    );
+    const refresh = new VisibleQueueRefresh();
+    expect(
+      await refresh.run(scope, { ...f.options, recurrent: true, initialFailure }),
+    ).toBeUndefined();
+    expect(f.acquire).not.toHaveBeenCalled();
+    queue.recordInitialFailure(task.query, task.fence);
+    queue.settle(false);
+    const result = await refresh.run(scope, { ...f.options, recurrent: true, initialFailure });
+    expect(result?.kind).toBe("page");
+    expect(initialFailure).toHaveBeenLastCalledWith(
+      { ...scope, kind: "history", offset: 0 },
+      { generation: "legacy", scopeEpoch: "legacy" },
+    );
+    expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page("pending", now));
+    expect(activityPage(loadSafeActivity(f.storage), scope, "history")).toBeUndefined();
+    expect(f.acquire).toHaveBeenCalledOnce();
+    expect(
+      await refresh.run(scope, { ...f.options, recurrent: true, initialFailure }),
+    ).toBeUndefined();
+    expect(f.acquire).toHaveBeenCalledOnce();
+    queue.enqueueInitial([scope], loadSafeActivity(f.storage));
+    expect(queue.take()).toEqual([]);
+  });
+  it.each(["generation", "epoch", "manual", "cooldown"] as const)(
+    "does not let %s evidence bypass initial priority or the existing refusal cooldown",
+    async (mode) => {
+      const f = fixture();
+      f.data.set(
+        SAFE_ACTIVITY_KEY,
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v4",
+          generation: "legacy",
+          scopes: [
+            {
+              ...scope,
+              epoch: "legacy",
+              automatic: true,
+              ...(mode === "cooldown"
+                ? { pendingRefresh: { checkedAt: now, outcome: "unavailable" } }
+                : {}),
+            },
+          ],
+          pages: [page()],
+        }),
+      );
+      const queue = new ActivityAutomation();
+      queue.enqueueInitial([scope], loadSafeActivity(f.storage));
+      const task = queue.take()[0];
+      if (!task) throw new Error("Missing bootstrap");
+      if (mode === "manual") queue.pauseScope(scope, task.fence);
+      else
+        queue.recordInitialFailure(task.query, {
+          ...task.fence,
+          ...(mode === "generation" ? { generation: "other-generation" } : {}),
+          ...(mode === "epoch" ? { scopeEpoch: "other-epoch" } : {}),
+        });
+      queue.settle(false);
+      await new VisibleQueueRefresh().run(scope, {
+        ...f.options,
+        recurrent: true,
+        initialFailure: (query, fence) => queue.hasInitialFailure(query, fence),
+      });
+      expect(f.acquire).not.toHaveBeenCalled();
+      expect(pendingActivityPage(loadSafeActivity(f.storage), scope)).toEqual(page());
+    },
+  );
   it("future cooldown clocks grant no freshness and a non-newer response cannot replace the page", async () => {
     const f = fixture();
     const previous = page("pending", now + 1);
