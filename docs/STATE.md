@@ -10,10 +10,19 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #214](https://github.com/paulbalaji/safu.biz/pull/214), `8f0b1a2e8806ac14256c197e7b46f02c9ec5cb6c`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #214](https://github.com/paulbalaji/safu.biz/pull/214), main `8f0b1a2e8806ac14256c197e7b46f02c9ec5cb6c`, Worker `25d95040-cf24-45fe-9c06-32b2b047a57b` at 100% traffic. |
+| CI baseline | [PR #215](https://github.com/paulbalaji/safu.biz/pull/215), `7e5204f5dbc69b5ed9591eabb6fbd45303ca295c`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #215](https://github.com/paulbalaji/safu.biz/pull/215), main `7e5204f5dbc69b5ed9591eabb6fbd45303ca295c`, Worker `445d8280-5426-4e5f-8209-7451fb5fdbf8` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+
+PR #215 simplifies disconnected Review to its usable connection and file
+controls. Signing and its explanation appear after connection, with the existing
+owner, nonce, refusal and execution checks preserved. Both complete Quorum
+campaigns passed in Chromium and WebKit; selected desktop and mobile images were
+independently reviewed. Workspace checks, tests, build, all sixteen source and
+sixteen distinct main checks, the immutable build comparison and live 140-asset
+readback passed. Protected settings and original retained bytes and expiry
+survived the deployment. Native coordination and API compatibility remain disabled.
 
 PR #214 keeps the theme button background steady on hover and removes two
 unused hover tokens. The original ten-case theme campaign passed in Chromium
@@ -30,7 +39,8 @@ outputs, passed 140 exact public asset reads, and preserved protected settings,
 original retained bytes and expiry across before/after checks. No intermediate
 PR #213 deployment, source job or retention refresh was performed. Native
 coordination and API compatibility remain disabled. The previously deployed
-PR #210 checkout is retained for rollback.
+PR #210 supplied that rollout's rollback; the PR #214 checkout now provides
+rollback for PR #215.
 
 PR #209 leads the homepage workflow with current transaction review, wallet or
 file approvals, and checked execution or handoff. Its workflow headings use the

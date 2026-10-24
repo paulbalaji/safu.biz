@@ -2190,13 +2190,15 @@ describe("Activity action placement", () => {
       );
       const timeline = html.indexOf('data-testid="transaction-timeline"');
       const end = html.indexOf("</section>", timeline);
-      const footer = html.indexOf('class="safe-activity-row-actions"');
+      const actions = html.indexOf('class="safe-activity-row-actions"');
       expect(timeline).toBeGreaterThan(0);
-      expect(footer).toBeGreaterThan(end);
+      expect(actions).toBeGreaterThan(0);
+      if (kind === "history") expect(actions).toBeLessThan(timeline);
+      else expect(actions).toBeGreaterThan(end);
       expect(html.slice(timeline, end)).not.toContain('data-testid="send-again"');
       expect(html.slice(timeline, end)).not.toContain('data-testid="prepare-rejection"');
       if (action) {
-        expect(html.indexOf(`data-testid="${action}"`)).toBeGreaterThan(footer);
+        expect(html.indexOf(`data-testid="${action}"`)).toBeGreaterThan(actions);
         expect(html).toContain('aria-label="Transaction actions"');
         if (busy) expect(html).toMatch(/data-testid="prepare-rejection"[^>]*disabled=""/);
       } else {

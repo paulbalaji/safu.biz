@@ -412,6 +412,10 @@ try {
           await nativeRow.locator(".safe-activity-nonce").click();
           await page.waitForURL(`**/${native.safeTxHash}`);
           assert.equal(await nativeRow.getByTestId("send-again").count(), 1);
+          await page.screenshot({
+            path: resolve(output, `history-native-${engine}-${width}.png`),
+            fullPage: true,
+          });
           await nativeRow.getByTestId("send-again").click();
           assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
           assert.equal(
@@ -450,6 +454,10 @@ try {
           await page.waitForURL(/\/transactions\/history$/);
 
           await tokenRow.getByTestId("toggle-activity-details").click();
+          await page.screenshot({
+            path: resolve(output, `history-token-${engine}-${width}.png`),
+            fullPage: true,
+          });
           await tokenRow.getByTestId("send-again").click();
           assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
           assert.equal(await page.getByTestId("transaction-value").inputValue(), "1.234567");

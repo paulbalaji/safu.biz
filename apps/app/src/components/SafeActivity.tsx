@@ -1320,6 +1320,51 @@ function ScopedSafeActivity({
                     )}
                   </div>
                 );
+                const auditActions = expanded ? (
+                  <>
+                    <p
+                      className="transaction-candidate-note"
+                      title="Source-reported activity. Signatures and execution are unverified here."
+                    >
+                      Source-reported · unverified
+                    </p>
+                    <div
+                      className="safe-activity-row-actions"
+                      role="group"
+                      aria-label="Transaction actions"
+                    >
+                      {reviewAction}
+                      {sendAgain && (
+                        <button
+                          type="button"
+                          className="button button-light"
+                          data-testid="send-again"
+                          disabled={busy}
+                          onClick={() => onSendAgain?.(row, page)}
+                        >
+                          Send again
+                        </button>
+                      )}
+                      {kind === "pending" &&
+                        onReject &&
+                        !row.source.isExecuted &&
+                        currentNonce !== undefined &&
+                        BigInt(row.proposal.transaction.nonce) >= BigInt(currentNonce) &&
+                        !cancellationNonces.has(row.proposal.transaction.nonce) && (
+                          <button
+                            type="button"
+                            className="button button-light"
+                            data-testid="prepare-rejection"
+                            aria-label={`Prepare on-chain rejection for #${row.proposal.transaction.nonce}`}
+                            disabled={busy}
+                            onClick={() => onReject(row, page)}
+                          >
+                            Reject on-chain
+                          </button>
+                        )}
+                    </div>
+                  </>
+                ) : null;
                 const element = (
                   <li
                     key={row.proposal.safeTxHash}
@@ -1627,6 +1672,7 @@ function ScopedSafeActivity({
                           tokenSnapshots={tokenSnapshots}
                           audit={
                             <section className="transaction-approval-candidates">
+                              {kind === "history" && auditActions}
                               <TransactionTimeline
                                 input={{
                                   proposal: row.proposal,
@@ -1640,47 +1686,7 @@ function ScopedSafeActivity({
                                   now: dateNow,
                                 }}
                               />
-                              <p
-                                className="transaction-candidate-note"
-                                title="Source-reported activity. Signatures and execution are unverified here."
-                              >
-                                Source-reported · unverified
-                              </p>
-                              <div
-                                className="safe-activity-row-actions"
-                                role="group"
-                                aria-label="Transaction actions"
-                              >
-                                {reviewAction}
-                                {sendAgain && (
-                                  <button
-                                    type="button"
-                                    className="button button-light"
-                                    data-testid="send-again"
-                                    disabled={busy}
-                                    onClick={() => onSendAgain?.(row, page)}
-                                  >
-                                    Send again
-                                  </button>
-                                )}
-                                {kind === "pending" &&
-                                  onReject &&
-                                  !row.source.isExecuted &&
-                                  currentNonce !== undefined &&
-                                  BigInt(row.proposal.transaction.nonce) >= BigInt(currentNonce) &&
-                                  !cancellationNonces.has(row.proposal.transaction.nonce) && (
-                                    <button
-                                      type="button"
-                                      className="button button-light"
-                                      data-testid="prepare-rejection"
-                                      aria-label={`Prepare on-chain rejection for #${row.proposal.transaction.nonce}`}
-                                      disabled={busy}
-                                      onClick={() => onReject(row, page)}
-                                    >
-                                      Reject on-chain
-                                    </button>
-                                  )}
-                              </div>
+                              {kind !== "history" && auditActions}
                               {row.approvalCandidates.length > 0 && (
                                 <details
                                   className="disclosure transaction-candidate-details"

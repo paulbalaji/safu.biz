@@ -290,3 +290,36 @@ remain a separate four-image supplement to the frozen 501-image atlas; its
 26-page and 13-workflow gaps are unchanged. Existing Safu extension labels
 already follow the compact information hierarchy, so these references alone do
 not justify a new extension layout.
+
+## History transfer and wallet-gated menu — 24 October
+
+A fresh disconnected hosted Safe capture showed one expanded successful token
+transfer in History at 1280 and 390 px, with its full displayed amount, recipient
+and audit timeline. Both selected-row frames settled. Opening the row-owned menu
+showed Send again disabled, with a wallet-connection requirement. The item and its
+wrapper were not activated; no wallet was connected and no draft or Cancel
+sequence was reached.
+
+These four images are a selected-row and wallet-gate reference. The two menu
+frames did not meet the settlement condition, and retain the blockchain error
+toast and broken logos under the capture's restricted network policy. They do
+not qualify mobile fit, token-contract identity, signatures, execution, or a
+complete Send again workflow. The deployed upstream commit remains unknown.
+Earlier Queue-only and failed-navigation attempts remain separate evidence;
+this capture entered History directly and does not verify their navigation cause
+or the later native-anchor recovery path.
+
+The fresh Safu baseline uses released PR #215's exact product and styles, with
+two screenshot-only observations added to the existing Send again campaign.
+Its original four contexts, actions and refusal checks passed, making 11 or 13
+controlled API calls per context and no wallet or external requests. Eight
+additional History-row frames now complement the original eight form frames.
+Selected desktop and narrow baseline frames confirm that the existing local
+Send again action and source warning follow the whole audit timeline.
+
+The next candidate moves those same controls before the expanded History audit;
+Pending keeps its original order. Draft preparation remains separate from wallet
+approval and execution. Candidate rendering, keyboard/refusal behavior and
+release gates must be checked on its actual source and build. These observations
+do not replace the frozen 501-image atlas or change its 26-page/13-workflow gap
+counts, and earn no complete W28 workflow credit.
