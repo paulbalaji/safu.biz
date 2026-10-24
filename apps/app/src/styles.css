@@ -127,7 +127,6 @@
   --candidate-border: #516756;
   --candidate-accent: #8a7652;
   --candidate-text: #e6c993;
-  --header-control-hover: rgb(255 255 255 / 8%);
   --surface-card-hover: #1b2d25;
   --surface-conflict: #3b2d1d;
   --border-conflict: #936f42;
@@ -271,7 +270,6 @@
   --candidate-border: #ccd6bd;
   --candidate-accent: #c5b78d;
   --candidate-text: #6f603d;
-  --header-control-hover: rgb(255 255 255 / 8%);
   --surface-card-hover: #f4f7e9;
   --surface-conflict: #f2e5cf;
   --border-conflict: #d5bb92;
@@ -855,7 +853,7 @@ summary {
 }
 .theme-toggle:hover {
   border-color: var(--lime);
-  background: var(--header-control-hover);
+  background: transparent;
 }
 .wallet-button {
   flex-shrink: 0;
