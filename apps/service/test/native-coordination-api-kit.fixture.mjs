@@ -45,8 +45,14 @@ assert.ok(
   process.env.SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER === undefined || currentOwnerProfile,
   "Only the named current-owner profile is supported",
 );
+const pageRevisionProfile = process.env.SAFU_NATIVE_COORDINATION_API_KIT_PAGE_REVISION === "1";
 assert.ok(
-  [safeScopeProfile, rateLimitProfile, currentOwnerProfile].filter(Boolean).length <= 1,
+  process.env.SAFU_NATIVE_COORDINATION_API_KIT_PAGE_REVISION === undefined || pageRevisionProfile,
+  "Only the named pagination-revision profile is supported",
+);
+assert.ok(
+  [safeScopeProfile, rateLimitProfile, currentOwnerProfile, pageRevisionProfile].filter(Boolean)
+    .length <= 1,
   "SDK profiles are mutually exclusive",
 );
 assert.ok(
@@ -139,12 +145,15 @@ let missingCredentialRead = false;
 let scopeRequestPlan = [];
 let rateRequestPlan = [];
 let ownerRequestPlan = [];
+let pageRequestPlan = [];
 async function transport(input, init) {
   signal.throwIfAborted();
   assert.ok(captures.length < 32, "Fixture request budget exceeded");
   if (safeScopeProfile) assert.ok(captures.length < 4, "Configured-Safe profile has four requests");
   if (currentOwnerProfile)
     assert.ok(captures.length < 4, "Current-owner profile has four requests");
+  if (pageRevisionProfile)
+    assert.ok(captures.length < 15, "Pagination-revision profile has fifteen requests");
   const request = new Request(input, { ...init, signal });
   const url = new URL(request.url);
   assert.equal(url.origin, origin, "No external transport is permitted");
@@ -168,6 +177,13 @@ async function transport(input, init) {
     assert.equal(request.method, expectedRequest.method);
     assert.equal(url.pathname, expectedRequest.path);
     assert.equal(url.search, "");
+  }
+  if (pageRevisionProfile) {
+    const expectedRequest = pageRequestPlan[captures.length];
+    assert.ok(expectedRequest, "No request outside the pagination-revision sequence");
+    assert.equal(request.method, expectedRequest.method);
+    assert.equal(url.pathname, expectedRequest.path);
+    assert.equal(url.search, expectedRequest.search);
   }
   if (missingCredentialRead) {
     assert.equal(request.headers.get("authorization"), null);
@@ -209,7 +225,7 @@ async function transport(input, init) {
     bindings,
   );
   capture.status = response.status;
-  if (rateLimitProfile || currentOwnerProfile) {
+  if (rateLimitProfile || currentOwnerProfile || pageRevisionProfile) {
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(response.redirected, false);
   }
@@ -1109,6 +1125,255 @@ async function runDefaultSdk(sdk) {
   );
 }
 
+async function runPageRevision(sdk) {
+  const proposals = [coordinationProposal({ nonce: "7" }), coordinationProposal({ nonce: "8" })];
+  const first = await coordinationSubmission(proposals[0], 0);
+  const retained = await coordinationSubmission(proposals[1], 0);
+  const appended = await coordinationSubmission(proposals[1], 1);
+  const ownerPath = new URL(ownerBase).pathname;
+  const listPath = new URL(nativeBase).pathname;
+  const submitPath = `${ownerPath}/v2/safes/${scope.safe}/multisig-transactions/`;
+  const confirmPath = `${ownerPath}/v1/multisig-transactions/${proposals[1].safeTxHash}/confirmations/`;
+  const detailPath = `${listPath}/${proposals[1].safeTxHash}`;
+  pageRequestPlan = [
+    { method: "GET", path: `${ownerPath}/v1/safes/${scope.safe}/`, search: "" },
+    { method: "POST", path: submitPath, search: "" },
+    { method: "POST", path: submitPath, search: "" },
+    { method: "GET", path: detailPath, search: "" },
+    { method: "GET", path: listPath, search: "?limit=1" },
+    { method: "POST", path: confirmPath, search: "" },
+    { method: "GET", path: listPath, search: null },
+    { method: "POST", path: confirmPath, search: "" },
+    { method: "GET", path: listPath, search: null },
+    { method: "GET", path: listPath, search: "?limit=1" },
+    { method: "GET", path: listPath, search: null },
+    { method: "GET", path: detailPath, search: "" },
+    {
+      method: "GET",
+      path: `${ownerPath}/v2/multisig-transactions/${proposals[1].safeTxHash}/`,
+      search: "",
+    },
+    {
+      method: "GET",
+      path: submitPath,
+      search: "?executed=false&nonce__gte=7&limit=1&offset=1",
+    },
+    { method: "GET", path: confirmPath, search: "" },
+  ];
+  const controllerState = () => ({
+    bindings: bindingCount,
+    inspections: inspectionCount,
+    statements: database.statements,
+    returnedRows: database.returnedRows,
+    commits: database.commits,
+    rollbacks: database.rollbacks,
+    alarm,
+  });
+  async function unsupported(action) {
+    const before = controllerState();
+    const requests = captures.length;
+    await assert.rejects(action, (error) => {
+      assert.equal(error.name, "HttpError");
+      assert.equal(error.statusCode, 501);
+      assert.equal(error.data.code, "native_compat_unsupported");
+      assert.equal(error.message, error.data.detail);
+      return true;
+    });
+    assert.equal(captures.length, requests + 1, "Unsupported SDK read must not retry or fall back");
+    assert.deepEqual(
+      controllerState(),
+      before,
+      "Unsupported SDK read never reaches storage/inspection",
+    );
+  }
+  async function detail() {
+    const response = await nativeCall(`${origin}${detailPath}`);
+    assert.equal(response.status, 200);
+    return nativeCoordinationRecordSchema.parse(await response.json());
+  }
+  async function page(search) {
+    const response = await nativeCall(`${nativeBase}${search}`);
+    assert.equal(response.status, 200);
+    const result = nativeCoordinationListSchema.parse(await response.json());
+    assert.equal(result.coverage, "retained-native-records");
+    assert.deepEqual(result.scope, scope);
+    assert.equal(result.count, 2);
+    assert.equal(result.results.length, 1);
+    assert.ok(
+      result.results.every(
+        (entry) => !Object.hasOwn(entry, "proposal") && !Object.hasOwn(entry, "data"),
+      ),
+    );
+    return result;
+  }
+  async function confirm(signature) {
+    const requests = captures.length;
+    assert.deepEqual(await sdk.confirmTransaction(proposals[1].safeTxHash, signature), {
+      signature,
+    });
+    assert.equal(
+      captures.length,
+      requests + 1,
+      "Confirmation must remain one explicit SDK attempt",
+    );
+    const captured = captures.at(-1);
+    assert.equal(captured.status, 201);
+    assert.deepEqual(captured.fields, ["signature"]);
+    assert.equal(captured.bodySha256, digest(JSON.stringify({ signature })));
+  }
+  await unsupported(() => sdk.getSafeInfo(coordinationSafe));
+  await [first, retained].reduce(async (previous, submission) => {
+    await previous;
+    const transaction = {
+      ...submission.proposal.transaction,
+      nonce: Number(submission.proposal.transaction.nonce),
+    };
+    const requests = captures.length;
+    const proposed = await sdk.proposeTransaction({
+      safeAddress: submission.proposal.safe,
+      safeTransactionData: transaction,
+      safeTxHash: submission.proposal.safeTxHash,
+      senderAddress: submission.confirmation.owner,
+      senderSignature: submission.confirmation.signature,
+    });
+    assert.equal(proposed, undefined);
+    assert.equal(captures.length, requests + 1);
+    assert.equal(captures.at(-1).status, 201);
+    assert.equal(
+      captures.at(-1).bodySha256,
+      digest(
+        JSON.stringify({
+          ...transaction,
+          contractTransactionHash: submission.proposal.safeTxHash,
+          sender: submission.confirmation.owner,
+          signature: submission.confirmation.signature,
+        }),
+      ),
+    );
+  }, Promise.resolve());
+  const originalRecord = await detail();
+  assert.deepEqual(originalRecord.proposal, proposals[1]);
+  assert.equal(originalRecord.confirmations.length, 1);
+  assert.equal(originalRecord.confirmations[0].owner, retained.confirmation.owner);
+  assert.equal(originalRecord.confirmations[0].signature, retained.confirmation.signature);
+  const originalAlarm = alarm;
+  const originalPage = await page("?limit=1");
+  assert.equal(originalPage.revision, 2);
+  assert.deepEqual(
+    originalPage.results.map((entry) => entry.safeTxHash),
+    [proposals[1].safeTxHash],
+  );
+  assert.equal(originalPage.results[0].confirmations, 1);
+  assert.ok(originalPage.next);
+  const oldContinuation = `?limit=1&cursor=${encodeURIComponent(JSON.stringify(originalPage.next))}`;
+  pageRequestPlan[6].search = oldContinuation;
+  pageRequestPlan[8].search = oldContinuation;
+  time.now += 1000;
+  await confirm(retained.confirmation.signature);
+  const afterRetry = await page(oldContinuation);
+  assert.equal(afterRetry.revision, originalPage.revision);
+  assert.equal(afterRetry.next, null);
+  assert.deepEqual(
+    afterRetry.results.map((entry) => entry.safeTxHash),
+    [proposals[0].safeTxHash],
+  );
+  time.now += 1000;
+  await confirm(appended.confirmation.signature);
+  const stale = await nativeCall(`${nativeBase}${oldContinuation}`);
+  assert.equal(stale.status, 409);
+  assert.deepEqual(await stale.json(), {
+    error: { code: "native_cursor_stale", message: "Native coordination request failed." },
+  });
+  const refreshed = await page("?limit=1");
+  assert.equal(refreshed.revision, originalPage.revision + 1);
+  assert.deepEqual(
+    refreshed.results.map((entry) => entry.safeTxHash),
+    [proposals[1].safeTxHash],
+  );
+  assert.equal(refreshed.results[0].confirmations, 2);
+  assert.ok(refreshed.next);
+  const freshContinuation = `?limit=1&cursor=${encodeURIComponent(JSON.stringify(refreshed.next))}`;
+  pageRequestPlan[10].search = freshContinuation;
+  const finalPage = await page(freshContinuation);
+  assert.equal(finalPage.revision, refreshed.revision);
+  assert.equal(finalPage.next, null);
+  const hashes = [...refreshed.results, ...finalPage.results].map((entry) => entry.safeTxHash);
+  assert.equal(new Set(hashes).size, 2);
+  assert.deepEqual(hashes, [proposals[1].safeTxHash, proposals[0].safeTxHash]);
+  const finalRecord = await detail();
+  assert.deepEqual(finalRecord.proposal, originalRecord.proposal);
+  assert.equal(finalRecord.createdAt, originalRecord.createdAt);
+  assert.equal(finalRecord.expiresAt, originalRecord.expiresAt);
+  assert.equal(finalRecord.confirmations.length, 2);
+  assert.deepEqual(
+    finalRecord.confirmations.find((entry) => entry.owner === retained.confirmation.owner),
+    originalRecord.confirmations[0],
+  );
+  assert.deepEqual(
+    finalRecord.confirmations
+      .map(({ owner, signature }) => ({ owner, signature }))
+      .sort((left, right) => left.owner.localeCompare(right.owner)),
+    [retained.confirmation, appended.confirmation].sort((left, right) =>
+      left.owner.localeCompare(right.owner),
+    ),
+  );
+  assert.equal(alarm, originalAlarm);
+  await unsupported(() => sdk.getTransaction(proposals[1].safeTxHash));
+  await unsupported(() =>
+    sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7, limit: 1, offset: 1 }),
+  );
+  await unsupported(() => sdk.getTransactionConfirmations(proposals[1].safeTxHash));
+  assert.equal(captures.length, 15);
+  assert.deepEqual(
+    captures.map((entry) => entry.status),
+    [501, 201, 201, 200, 200, 201, 200, 201, 409, 200, 200, 200, 501, 501, 501],
+  );
+  assert.equal(inspectionCount, 4);
+  assert.equal(alarm, originalAlarm);
+  signal.throwIfAborted();
+  const report = {
+    profile: "pagination-revision",
+    scope:
+      "Actual API Kit4.2 SDK writes plus native retained-only pagination through injected app/controller/SQLite. No network, Worker, complete STS reads or activation proof.",
+    pins,
+    wallMs: performance.now() - started,
+    requests: captures,
+    originalRecord,
+    finalRecord,
+    pages: { originalPage, afterRetry, refreshed, finalPage },
+    assertions: {
+      exactMethodOriginChainSafeHashQueryBodyAndBearer: true,
+      exactRetryKeepsCursorValid: true,
+      newSignatureInvalidatesCursorWithoutChangingRecordCount: true,
+      staleNativeCursor409: true,
+      explicitFreshTraversalTwoHashesOnce: true,
+      retainedMetadataOnly: true,
+      proposalFirstEvidenceAndExpiryPreserved: true,
+      sdkReadsRemainStructured501: true,
+      unsupportedBeforeBindingInspectionSqlAndAlarm: true,
+      noAutomaticRetryOrFallback: true,
+      inspections: 4,
+      verificationSqlReads: 0,
+      syntheticClockAdvancesMs: [1000, 1000],
+      rateWindowNotReset: true,
+      durableRateCountNotSeparatelyMeasured: true,
+      authorizationHeaders: captures.filter((entry) => entry.authorizationPresent).length,
+      credentialValuesRecorded: false,
+      externalRequests: 0,
+      requestLimit: 15,
+      unchangedDefaultRequestLimit: 32,
+      deadlineMs: 20000,
+    },
+  };
+  assert.equal(report.assertions.authorizationHeaders, 15);
+  const bytes = `${JSON.stringify(report, null, 2)}\n`;
+  assert.ok(Buffer.byteLength(bytes) <= 65536, "Pagination profile report exceeds64KiB");
+  await writeFile(reportPath, bytes, { flag: "wx", mode: 0o600 });
+  console.log(
+    "API Kit4.2 pagination-revision profile passed:15 injected requests, zero network calls",
+  );
+}
+
 try {
   // API Kit's own documented browser transport branch; no socket/server/fetch fallback.
   Object.defineProperty(globalThis, "window", { configurable: true, value: { fetch: transport } });
@@ -1116,6 +1381,7 @@ try {
   if (safeScopeProfile) await runConfiguredSafeScope(sdk);
   else if (rateLimitProfile) await runGatewayRateLimit(sdk);
   else if (currentOwnerProfile) await runCurrentOwner(sdk);
+  else if (pageRevisionProfile) await runPageRevision(sdk);
   else await runDefaultSdk(sdk);
 } finally {
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
