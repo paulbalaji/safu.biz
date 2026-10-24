@@ -51,6 +51,20 @@ Only `checks` needs full history for the quality ratchet; the independent secret
 scan also retains full history. Every build job checks that manifests, locks and
 the quality baseline remained unchanged in its own checkout.
 
+App build output and the service's staged static assets are cleared before a
+Turbo cache restore as well as a fresh build. The uncached cleanup prerequisites
+use a shared static-target cleaner; they cannot select an arbitrary directory.
+Existing path components must be real directories rather than symlinks. Missing
+generated directories are allowed, while missing workspace roots refuse.
+
+The service build script also invokes its cleanup directly because recursive
+pnpm builds, including `deploy:app`, do not execute Turbo's prerequisites. Only
+`apps/service/.cloudflare/output/v0/workers/default/assets` is removed; Worker
+modules, generated configuration, local state and sibling files remain outside
+the target. The prebuilt deploy command retains its existing guard and does not
+remove the assets it is about to publish. This prevents older hashed chunks from
+surviving in a reused checkout or cache-restored staging directory.
+
 The `workspace`, `composition` and `transactions` jobs are small, strict
 aggregators. Each uses `needs` and `always()` and succeeds only when every shard in
 its family reports exactly `success`. The required `verify` job then waits for
