@@ -84,7 +84,10 @@ const cloneTask = (task: ActivityAutomationTask): ActivityAutomationTask => ({
 /** One finite browser-session run. The caller owns network, cancellation and foreground priority. */
 export class ActivityAutomation {
   private readonly queued = new Map<string, ActivityAutomationTask>();
-  private readonly attempted = new Map<string, ActivityAutomationTask>();
+  private readonly attempted = new Map<
+    string,
+    ActivityAutomationTask & { initialFailure?: true }
+  >();
   private active = false;
 
   enqueueInitial(scopes: readonly Scope[], stored: SafeActivityResult) {
@@ -198,6 +201,18 @@ export class ActivityAutomation {
     );
   }
 
+  /** Only the caller's thrown automatic bootstrap records this outcome. Manual pauses do not. */
+  recordInitialFailure(query: SafeImportQuery, fence: ActivityFence) {
+    if (query.offset !== 0 || !this.wasAttempted(query, fence)) return;
+    const task = { query: safeImportQuerySchema.parse(query), fence };
+    this.attempted.set(taskKey(task), { ...cloneTask(task), initialFailure: true });
+  }
+
+  hasInitialFailure(query: SafeImportQuery, fence: ActivityFence) {
+    const task = this.attempted.get(taskKey({ query, fence }));
+    return query.offset === 0 && task?.initialFailure === true && this.wasAttempted(query, fence);
+  }
+
   /** A failed manual read must not become a new automatic bootstrap or scroll retry. */
   pauseScope(scope: Scope, fence: ActivityFence) {
     for (const kind of kinds) {
@@ -209,6 +224,7 @@ export class ActivityAutomation {
         previous.fence.scopeEpoch !== fence.scopeEpoch
       )
         this.attempted.set(key, cloneTask({ query, fence }));
+      else if (previous?.initialFailure) this.attempted.set(key, cloneTask(previous));
       this.queued.delete(key);
     }
   }

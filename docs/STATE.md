@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), `375712d09e5aed4c380b497759c0ff41be14785f`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #211](https://github.com/paulbalaji/safu.biz/pull/211), `cf7420ab35d8740df79e673d25d9c1654bba39c8`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), main `375712d09e5aed4c380b497759c0ff41be14785f`, Worker `6fb724e7-085c-483d-99fd-53387b94b102` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
@@ -47,15 +47,17 @@ before/after protected, retained and disabled-route checks. Original retained
 bytes and expiry survived without source jobs or a TTL refresh. Native
 coordination and API compatibility remain disabled.
 
-A separate Site build fix has local qualification. The shared static-target
+PR #211 delivers the Site build cleanup fix. The shared static-target
 cleaner clears only Site output before direct builds and uncached Turbo
 restoration. Thirteen cleanup/refusal tests, a direct build and real cold-cache
 miss/warm-cache hit sentinel checks passed; all fourteen output files match the
 released marketing assets. Workspace checks, tests and build passed. The exact
 manifest-policy hash migration preserves the original scan scope, empty accepted
-findings, scanner rules, dependencies and native quality commands. Source/main
-CI and merge remain separate gates; no asset deployment is needed for this
-build-only fix.
+findings, scanner rules, dependencies and native quality commands. All sixteen
+source and sixteen distinct main checks passed. Fresh merged-main installation
+and build reproduced all qualified source and unchanged App, Site, Core and
+compiled backend output. No deployment or additional live request was needed
+for this build-only fix.
 
 PR #203 keeps transaction headers in place when rows expand or collapse and
 removes the unintended title underline on hover. Both browser engines, themes,
@@ -550,6 +552,17 @@ incoming transfers. Hidden views, Review, dialogs, wallet/application work and
 download protection pause acquisition. Cancellation fences late writes. No
 background scan of every saved Safe runs. See [background imports](background-imports.md)
 and [selected-account synchronization](visible-queue-refresh.md).
+
+A failed explicit import pauses automatic bootstrap for that account in the
+current browser session; an explicit retry can resume it. If an automatic missing-category import throws, its retained
+sibling can still refresh at the normal cadence. This exception requires the
+failed attempt's exact account, generation and scope epoch; it never retries the
+missing category or bypasses pause, storage or retention checks. Manual recovery
+clears that exception. The 99 focused scheduling/refresh tests and complete
+50-case Chromium/WebKit campaign passed, including failure, account switching,
+the next settled one-minute cycle and explicit recovery. Failed reads preserved
+stored pages and saved accounts. This synthetic qualification does not establish the
+cause of any particular user's stale browser state.
 
 Active Queue membership uses observed nonce floors and qualified complete-head
 absence within that source window. Consumed nonces leave the actionable count;

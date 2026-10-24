@@ -1,8 +1,8 @@
 # Next normal-flow acceptance — 23 October 2026
 
 The dated sections below preserve their original source and release identities.
-The Browser data section records the additional 24 October reference and released
-counterpart; it does not replace the frozen atlas or its gap counts.
+The Browser data and Settings sections record additional 24 October references
+and scoped counterparts; they do not replace the frozen atlas or its gap counts.
 
 This records a scoped hosted reference capture and its remaining comparison gates. The current Safu
 comparison baseline is released commit `63aeaf323259644a7548f6594705d1f144bbccee`.
@@ -271,3 +271,22 @@ All sixteen source and sixteen distinct main checks passed. The immutable build
 matched the qualified source and assets; App deployment passed 140 exact public
 asset reads and protected/retained/disabled-route readbacks. Physical-wallet and
 public-chain execution remain separate acceptance gates.
+
+## Modules and Appearance reference supplement — 24 October 2026
+
+A fresh anonymous hosted Safe observation captured Modules and Appearance at
+1280 and 390 px. The visible UI version was 1.104.1; the upstream commit is
+unknown. Modules showed separate module, guard and fallback-handler areas with
+material content at both widths. Appearance showed its theme control with the
+blockchain connection warning retained in both frames. No setting or owner
+action was performed, and RPC POST attempts remained blocked.
+
+All four images and the transport, tool hashes, process cleanup and exact
+disabled-source restoration were independently reviewed. The Appearance
+classifier retains its raw partial result because it counted the switch wrapper
+and input separately; manual review accepts only the visible reference content.
+These observations do not verify contract state or a complete workflow. They
+remain a separate four-image supplement to the frozen 501-image atlas; its
+26-page and 13-workflow gaps are unchanged. Existing Safu extension labels
+already follow the compact information hierarchy, so these references alone do
+not justify a new extension layout.

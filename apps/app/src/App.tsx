@@ -1513,9 +1513,13 @@ export function App() {
         );
     } catch (failure) {
       if (token === activityRevision.current) {
-        const fence = activeQuery ? fences.get(activityScope(activeQuery)) : undefined;
-        if (activeQuery && fence && !control.signal.aborted)
+        const fence = activeQuery ? fences.get(activityQueryKey(activeQuery)) : undefined;
+        if (activeQuery && fence && !control.signal.aborted) {
           activityAutomation.pauseScope(activeQuery, fence);
+          const failedKey = activityQueryKey(activeQuery);
+          if (automatic?.some((task) => activityQueryKey(task.query) === failedKey))
+            activityAutomation.recordInitialFailure(activeQuery, fence);
+        }
         const current = loadSafeActivity();
         setActivityUnreadable(current.unreadable);
         if (current.warning) setActivityWarning(current.warning);
@@ -4077,6 +4081,7 @@ export function App() {
             deadline,
             kind,
             recurrent: true,
+            initialFailure: (query, fence) => activityAutomation.hasInitialFailure(query, fence),
             loadedPending: accountSection === "transactions" && transactionKind !== "history",
             onAdmitted: observe,
             known: kind === "pending" ? api.knownPendingPage : async () => undefined,
@@ -4205,6 +4210,7 @@ export function App() {
     receiveOpen,
     safePickerOpen,
     visibleQueueRefresh,
+    activityAutomation,
     incomingReference,
   ]);
   const currentActivityStore = useMemo(
