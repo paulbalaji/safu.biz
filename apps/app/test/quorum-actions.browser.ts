@@ -90,6 +90,7 @@ const errors: string[] = [];
 const unexpected: string[] = [];
 const ledger: { path: string; method: string; body?: unknown; snapshotMode: string }[] = [];
 const walletCalls: string[] = [];
+const accountCheckPresentation: unknown[] = [];
 let account = payer.address;
 let chain = 31337;
 let rejectSignature = false;
@@ -491,6 +492,63 @@ async function connect(page: Page, execution: boolean, expected = true) {
       document.querySelector("[data-testid=execution-actions]")?.textContent?.includes("0x"),
   );
   await frames(page);
+}
+async function captureAccountCheck(page: Page, stage: string) {
+  const screenshotDirectory = output;
+  assert.ok(screenshotDirectory);
+  const originalViewport = page.viewportSize();
+  assert.ok(originalViewport);
+  const originalTheme = await page.locator("html").getAttribute("data-theme");
+  const before = { api: ledger.length, wallet: walletCalls.length };
+  await [1280, 390].reduce<Promise<void>>(async (previous, width) => {
+    await previous;
+    await page.setViewportSize({ width, height: 900 });
+    await ["dark", "light"].reduce<Promise<void>>(async (previousTheme, theme) => {
+      await previousTheme;
+      if ((await page.locator("html").getAttribute("data-theme")) !== theme)
+        await page.getByRole("button", { name: `Use ${theme} theme`, exact: true }).click();
+      await frames(page);
+      const refreshButton = page.getByRole("button", {
+        name: "Refresh account check",
+        exact: true,
+      });
+      const control = await refreshButton.evaluate((node) => ({
+        inApprovals: Boolean(node.closest(".review-approvals")),
+        label: node.textContent?.trim(),
+        disabled: node instanceof HTMLButtonElement && node.disabled,
+        ariaDisabled: node.getAttribute("aria-disabled"),
+        focused: node === document.activeElement,
+        height: node.getBoundingClientRect().height,
+      }));
+      assert.equal(await refreshButton.count(), 1);
+      assert.equal(
+        control.inApprovals,
+        true,
+        "The unique remedy is in the Approvals decision rail",
+      );
+      assert.ok(control.height >= 44);
+      if (stage !== "recovered")
+        assert.ok(
+          control.label?.includes(
+            stage === "loading" ? "Checking account" : "Refresh account check",
+          ),
+        );
+      accountCheckPresentation.push({ stage, width, theme, control });
+      await page.screenshot({
+        path: resolve(screenshotDirectory, `account-check-${stage}-${width}-${theme}.png`),
+        fullPage: true,
+      });
+    }, Promise.resolve());
+  }, Promise.resolve());
+  await page.setViewportSize(originalViewport);
+  if ((await page.locator("html").getAttribute("data-theme")) !== originalTheme)
+    await page.getByRole("button", { name: `Use ${originalTheme} theme`, exact: true }).click();
+  await frames(page);
+  assert.deepEqual(
+    { api: ledger.length, wallet: walletCalls.length },
+    before,
+    "Account-check presentation does not trigger transport or wallet requests",
+  );
 }
 async function refresh(page: Page) {
   const response = page.waitForResponse(
@@ -1375,6 +1433,7 @@ async function runChecks() {
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
       "export-proposal",
+      "review-account-refresh",
       "execution-connect-wallet",
       "execution-details-summary",
       "Add approval files or view owners",
@@ -1408,17 +1467,138 @@ async function runChecks() {
       expectedKeyboard,
       "Keyboard order reaches the approval decision, fee connection, file tools and both audit actors after signed fields",
     );
+    const refreshControl = page.getByRole("button", { name: "Refresh account check", exact: true });
+    assert.equal(await refreshControl.count(), 1);
+    const refreshNode = await refreshControl.elementHandle();
+    assert.ok(refreshNode);
+    const retainedBeforeRefresh = await page.getByTestId("signature-output").inputValue();
+    const hashBeforeRefresh = await page.getByTestId("proposal-hash").textContent();
+    const walletBeforeRefresh = walletCalls.slice();
+    const inspectBeforeRefresh = ledger.filter(
+      (entry) => entry.path === "/api/proposal/inspect",
+    ).length;
+    async function focusRefreshFromFields() {
+      await page.getByTestId("review-data").focus();
+      await page.keyboard.press(forwardTab);
+      if (await page.getByTestId("export-proposal").isEnabled()) {
+        assert.equal(
+          await page
+            .getByTestId("export-proposal")
+            .evaluate((node) => node === document.activeElement),
+          true,
+        );
+        await page.keyboard.press(forwardTab);
+      }
+      assert.equal(
+        await refreshControl.evaluate(
+          (node) => node === document.activeElement && node.matches(":focus-visible"),
+        ),
+        true,
+        "Signed fields precede the native keyboard account-check remedy",
+      );
+    }
+    async function retainedRefreshControl(disabled: boolean) {
+      assert.equal(await refreshControl.count(), 1);
+      assert.equal(
+        await refreshControl.evaluate(
+          (node, original) => node === original && node.isConnected,
+          refreshNode,
+        ),
+        true,
+      );
+      assert.equal(await refreshControl.getAttribute("aria-disabled"), String(disabled));
+      assert.equal(
+        await refreshControl.evaluate((node) => node instanceof HTMLButtonElement && node.disabled),
+        false,
+        "The busy read remains focusable while its handler refuses repeated activation",
+      );
+      assert.equal(
+        await refreshControl.evaluate(
+          (node) => node === document.activeElement && node.matches(":focus-visible"),
+        ),
+        true,
+      );
+      assert.deepEqual(
+        await refreshControl.evaluate((node) => {
+          const style = getComputedStyle(node);
+          return [style.outlineWidth, style.outlineOffset];
+        }),
+        ["2px", "2px"],
+      );
+    }
     mode = "unknown";
-    await refresh(page);
+    const refreshHold = inspectionHold();
+    heldInspection = refreshHold;
+    await focusRefreshFromFields();
+    const failedRefresh = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/proposal/inspect",
+    );
+    await page.keyboard.press("Enter");
+    await refreshHold.entered.promise;
+    await frames(page);
+    await retainedRefreshControl(true);
+    await page.keyboard.press("Enter");
+    await frames(page);
+    assert.equal(
+      ledger.filter((entry) => entry.path === "/api/proposal/inspect").length,
+      inspectBeforeRefresh + 1,
+      "A busy keyboard activation does not queue another account check",
+    );
+    await captureAccountCheck(page, "loading");
+    await focusRefreshFromFields();
+    refreshHold.release.resolve();
+    assert.equal((await failedRefresh).status(), 503);
+    await refreshHold.finished.promise;
+    heldInspection = undefined;
     await page.getByTestId("approval-snapshot").filter({ hasText: "unavailable" }).waitFor();
+    await frames(page);
+    await retainedRefreshControl(false);
+    assert.equal((await page.getByTestId("approval-count").textContent())?.trim(), "Unknown");
+    assert.equal(await page.getByTestId("signature-output").inputValue(), retainedBeforeRefresh);
+    assert.equal(await page.getByTestId("proposal-hash").textContent(), hashBeforeRefresh);
+    assert.equal(await page.getByTestId("export-saved-approvals").isVisible(), true);
+    assert.equal(await page.getByTestId("export-saved-approvals").isEnabled(), true);
+    await captureAccountCheck(page, "unavailable");
     assert.equal(
       await page.getByTestId("sign-proposal").isVisible(),
       true,
       "A collapsed optional owner action remains reachable after a failed refresh",
     );
     assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
+    assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+    assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
     mode = "current";
-    await refresh(page);
+    const recoveryRefresh = inspectionHold();
+    heldInspection = recoveryRefresh;
+    await focusRefreshFromFields();
+    const recoveredRefresh = page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/proposal/inspect",
+    );
+    await page.keyboard.press("Enter");
+    await recoveryRefresh.entered.promise;
+    await frames(page);
+    await retainedRefreshControl(true);
+    recoveryRefresh.release.resolve();
+    assert.equal((await recoveredRefresh).status(), 200);
+    await recoveryRefresh.finished.promise;
+    heldInspection = undefined;
+    await page.getByTestId("approval-count").filter({ hasText: "2 / 2" }).waitFor();
+    await frames(page);
+    await retainedRefreshControl(false);
+    assert.equal(await page.getByTestId("signature-output").inputValue(), retainedBeforeRefresh);
+    assert.equal(await page.getByTestId("proposal-hash").textContent(), hashBeforeRefresh);
+    assert.deepEqual(
+      walletCalls,
+      walletBeforeRefresh,
+      "Failed check and explicit retry never request a wallet, signature or submission",
+    );
+    assert.equal(
+      ledger.filter((entry) => entry.path === "/api/proposal/inspect").length,
+      inspectBeforeRefresh + 2,
+      "Failure and recovery each use exactly one existing explicit inspection",
+    );
+    await captureAccountCheck(page, "recovered");
+    await refreshNode.dispose();
     await geometry(page, true);
     await page.getByTestId("owner-approval-disclosure").locator("summary").click();
     assert.equal(await page.getByTestId("sign-proposal").isVisible(), false);
@@ -2061,15 +2241,22 @@ async function runChecks() {
         false,
     );
     await frames(page);
-    await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
+    const signedDataSummary = page
+      .getByTestId("transaction-data-disclosure")
+      .locator(":scope > summary");
+    await signedDataSummary.focus();
+    assert.equal(
+      await signedDataSummary.isVisible(),
+      true,
+      "Signed transaction data remains reachable before approval",
+    );
     await page.keyboard.press(forwardTab);
     assert.equal(
       await page
-        .getByTestId("transaction-data-disclosure")
-        .locator(":scope > summary")
-        .evaluate((node) => node === document.activeElement),
+        .getByRole("button", { name: "Refresh account check", exact: true })
+        .evaluate((node) => node === document.activeElement && node.matches(":focus-visible")),
       true,
-      "Keyboard can inspect transaction data before retrying approval",
+      "Keyboard reaches the rail account check after signed transaction data",
     );
     assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
     await page.keyboard.press(forwardTab);
@@ -2133,6 +2320,7 @@ try {
       {
         engine: engineName,
         measurements,
+        accountCheckPresentation,
         ledger,
         walletCalls,
         errors,

@@ -293,11 +293,13 @@
 }
 .review-approvals-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
 }
 .review-approvals-heading h2 {
+  flex: 1;
   margin: 0;
   font-size: var(--text-lg);
   line-height: var(--leading-tight);
@@ -311,4 +313,24 @@
 .review-page .review-actions > .approval-collection-compact,
 .review-page .review-secondary > .execution-actions-deferred {
   padding: 0;
+}
+
+.review-approvals-heading > .review-account-refresh[data-remedy="true"] {
+  flex-basis: 100%;
+  justify-content: space-between;
+}
+.review-account-refresh[aria-disabled="true"] {
+  opacity: 0.48;
+  cursor: wait;
+}
+
+.review-page .review-account-refresh.icon-button:hover {
+  background: transparent;
+}
+.review-page .review-account-refresh.button-dark:hover {
+  background: var(--action-bg);
+}
+.review-page .review-account-refresh:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
 }

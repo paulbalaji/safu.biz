@@ -4654,6 +4654,10 @@ export function App() {
               ? `Owner set checked at block ${matchingInspection.blockNumber}. The current threshold is reached.`
               : `Owner set checked at block ${matchingInspection.blockNumber}. ${matchingInspection.threshold - executionSignatures.length} more current-owner ${matchingInspection.threshold - executionSignatures.length === 1 ? "approval is" : "approvals are"} required.`
       : "Current owner approvals are not checked. Refresh the account check.";
+  const accountCheckNeedsAttention =
+    !governancePolicyChanged &&
+    (!matchingInspection ||
+      (approvalNonceRelation === "current" && !matchingInspection.nonceMatches));
   const collectionPanel = proposal ? (
     <ApprovalCollection
       key={proposal.safeTxHash}
@@ -6976,16 +6980,6 @@ export function App() {
                   <div className="proposal-hash">
                     <div className="proposal-hash-heading">
                       <span className="eyebrow">SAFE TRANSACTION HASH</span>
-                      <button
-                        className="icon-button"
-                        type="button"
-                        aria-label="Refresh account check"
-                        title="Refresh account check"
-                        disabled={busy}
-                        onClick={() => void inspect(proposal)}
-                      >
-                        <Icon name="refresh" />
-                      </button>
                     </div>
                     <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
                   </div>
@@ -7077,6 +7071,24 @@ export function App() {
                             ? `${executionSignatures.length} / ${matchingInspection.threshold}`
                             : "Unknown"}
                       </span>
+                      <button
+                        className={`${accountCheckNeedsAttention ? "button button-dark" : "icon-button"} review-account-refresh`}
+                        data-testid="review-account-refresh"
+                        data-remedy={accountCheckNeedsAttention}
+                        type="button"
+                        aria-label="Refresh account check"
+                        title="Refresh account check"
+                        aria-disabled={busy}
+                        aria-busy={pending === "inspection"}
+                        onClick={() => {
+                          if (!busy) void inspect(proposal);
+                        }}
+                      >
+                        <Icon name="refresh" />
+                        <span className={accountCheckNeedsAttention ? undefined : "sr-only"}>
+                          {pending === "inspection" ? "Checking account…" : "Refresh account check"}
+                        </span>
+                      </button>
                     </div>
                     {governancePolicyChanged ? (
                       <>
