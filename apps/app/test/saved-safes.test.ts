@@ -259,6 +259,7 @@ describe("Safe bookmarks", () => {
     expect(renamed[1]).toEqual(original[1]);
     expect(removeSavedSafe(renamed, id)).toEqual([original[1]]);
     expect(() => renameSavedSafe(original, "missing", "Name")).toThrow(/no longer exists/);
+    expect(() => renameSavedSafe(original, "missing", " ")).toThrow(/no longer exists/);
   });
 
   it.each([
@@ -271,6 +272,12 @@ describe("Safe bookmarks", () => {
     "Treasury\ud800Owner",
   ])("refuses unusable names %#", (name) => {
     expect(() => upsertSavedSafe([], { ...input, name })).toThrow();
+    const original = upsertSavedSafe([], input);
+    const before = JSON.stringify(original);
+    expect(() => renameSavedSafe(original, `1:${safe}`, name)).toThrow(
+      name.trim() ? /1 to 60 characters.*control or direction marks/ : /Enter an account name/,
+    );
+    expect(JSON.stringify(original)).toBe(before);
   });
 
   it("preserves ordinary international bookmark names", () => {

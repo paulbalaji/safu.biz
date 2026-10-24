@@ -268,6 +268,7 @@ SAFU_SEND_FEEDBACK_SCREENSHOTS=/tmp/safu-send-feedback pnpm app:send-feedback
 SAFU_SEND_AGAIN_REPORT=/tmp/safu-send-again pnpm exec tsx apps/app/test/send-again.browser.ts
 SAFU_SEND_MAX_SCREENSHOTS=/tmp/safu-send-max pnpm app:send-max
 SAFU_IMPORT_ALIAS_SCREENSHOTS=/tmp/safu-import-alias pnpm app:import-alias
+SAFU_IMPORT_ALIAS_MANAGE=candidate SAFU_IMPORT_ALIAS_SCREENSHOTS=/tmp/safu-manage-presentation pnpm app:import-alias
 SAFU_CONTRACT_FEEDBACK_SCREENSHOTS=/tmp/safu-contract-feedback pnpm app:contract-feedback
 SAFU_IMPLEMENTATION_ABI_SCREENSHOTS=/tmp/safu-implementation-abi pnpm app:implementation-abi
 SAFU_CLONE_AUTO_REPORT=/tmp/safu-clone-abi-automatic pnpm app:clone-abi-automatic

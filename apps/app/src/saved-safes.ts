@@ -92,7 +92,18 @@ export function renameSavedSafe(
   const existing = currentSafes(safes);
   const bookmark = existing.find((entry) => entry.id === id);
   if (!bookmark) throw new AppError("This saved Safe no longer exists. Choose another Safe.");
-  return upsertSavedSafe(existing, { chainId: bookmark.chainId, safe: bookmark.safe, name });
+  const parsedName = nameSchema.safeParse(name);
+  if (!parsedName.success)
+    throw new AppError(
+      name.trim()
+        ? "Use a name of 1 to 60 characters without hidden control or direction marks."
+        : "Enter an account name.",
+    );
+  return upsertSavedSafe(existing, {
+    chainId: bookmark.chainId,
+    safe: bookmark.safe,
+    name: parsedName.data,
+  });
 }
 
 export function removeSavedSafe(safes: readonly SavedSafe[], id: string): SavedSafe[] {
