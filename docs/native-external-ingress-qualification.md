@@ -218,3 +218,177 @@ request signals are generally unsupported. Production ingress,
 arbitrary-provider cancellation, maximum-state resource/cost qualification and
 post-commit uncertainty remain separate gates. Native coordination and
 compatibility remain disabled in production.
+
+## Direct user-worker ingress diagnostic
+
+A separate opt-in selects the same completed-body consumer through a real
+loopback TCP socket bound directly to the configured user Worker:
+
+```sh
+SAFU_NATIVE_EXTERNAL_HTTP_REPORT=/absolute/fresh/report-directory node apps/service/test/native-coordination.external-http.fixture.mjs --completed-body-direct-socket
+```
+
+The pinned Miniflare 5.20261019.1-beta normal listener first enters an internal
+entry Worker with compatibility date 2025-03-17 and no `enable_request_signal`
+flag, then forwards to the configured user Worker. The user Worker's opt-in
+does not change that separate entry Worker's flags. This is a concrete local
+transport-model hypothesis for the earlier zero Worker abort counters, not a
+proven cancellation failure cause.
+
+Only this diagnostic adds one owned loopback direct socket using the installed
+`dev.unsafeDirectSockets` and `unsafeGetDirectURL` APIs. Its port must differ
+from the normal entry socket, and the selected URL must be plain HTTP on
+`127.0.0.1` with no path, query, fragment or credentials. It sends actual Node
+HTTP requests; it does not use `dispatchFetch`, replace the gateway/object, or
+inject a request signal. The normal listener and original default/normal
+completed-body profiles remain unchanged.
+
+The same A-before-B body/RPC binding, exact occupied-slot refusal, both-signal
+requirement, A raw-close cutoff, B-held metadata probe and strict timeout
+fallback remain. The profile still has a 45-second wall, 32 total HTTP requests
+including owned RPC, 4-KiB response cells, 64-KiB aggregate responses and a
+128-KiB report. The process owner retains 60 seconds plus five-second TERM/reap
+bounds and 64-KiB output. No extra RPC method, provider or production flag is
+authorized.
+
+One direct-socket run completed in 6.827 seconds with 24 inbound requests and
+two owned RPCs (26 total), 12,918 response bytes and 94 RPC-input bytes. The
+selected direct socket used a different port from the normal entry socket.
+The result was again `not_observed_bounded_fallback`, with
+`cancellationPassed: false`. Worker and object abort counters remained zero.
+A's client socket closed 1,048 ms after its POST started, but its owned RPC
+transport closed 5,015 ms after that start, 15 ms after the conservative cutoff.
+Untouched B received the exact `503/native_inspection_unavailable` response.
+Canonical count/revision remained zero, records remained empty, the alarm
+remained null and metadata admission recovered. No later RPC method began.
+Bypassing the internal entry Worker therefore did not establish it as the
+cause of the missing prompt observation.
+
+All 52 extracted source controls and the input check passed before this run.
+The first private control attempt had stopped before consumer execution because
+its fake argv array came from a different VM realm. Constructing that array in
+the same realm repaired the adapter without changing a consumer predicate.
+That failure remains separate from the actual direct-socket result.
+
+The Node owner exited naturally with code zero in 7.102 seconds under the same
+supervisor bounds. Exact 159-row service/Core/entry and six-tool snapshots
+matched before and after. Its process group was gone and fresh checks found
+the owner and both recorded children absent. Workerd ended with Miniflare's
+SIGKILL; the compiler exit callback was not observed, so its exit status remains
+unknown. Both private runtime flags were restored to their exact disabled
+bytes. This is direct-ingress bounded-fallback evidence only; production
+cancellation and native activation remain unqualified.
+
+## Explicit TCP reset diagnostic
+
+A separate `--completed-body-direct-reset` profile retains the same direct
+user-Worker socket and A/B consumer, but A's abort calls Node's native
+`socket.resetAndDestroy()`. It requires the actual connected owned IPv4 loopback
+TCP socket and records the requested method. Node documents this API as sending
+a TCP RST. The earlier `socket.destroy()` result recorded local close events,
+not packet flags, so it is not relabelled as a proven FIN. See the
+[Node socket API](https://nodejs.org/api/net.html#socketresetanddestroy).
+
+Default, normal completed-body and direct-destroy profiles retain their previous
+transport operations. B remains untouched. Both Worker and object signals, A's
+owned RPC close before the conservative cutoff and metadata admission while B
+is still held remain required for prompt credit. A local close event or the
+chosen API alone cannot award that credit. The same 45-second/32-total-request
+and byte bounds, 60+5+5 process bound and teardown requirements apply. No
+passthrough flag, injected signal or production configuration changes are made.
+The first reset run recorded prompt cancellation during the A-only interval:
+both signals incremented, A's RPC closed before the cutoff and metadata returned
+200 while B was still held. Its shared abort helper also selected reset for B's
+later cleanup, after the successful probe. That actual result is preserved as
+pre-cleanup evidence, not whole-actor A-reset/B-destroy qualification. The
+current profile narrows reset to A and records B's ordinary destroy cleanup.
+All earlier negative results remain.
+
+One corrected run passed in 6.120 seconds with 17 inbound HTTP requests and two
+owned RPCs (19 total), 7,188 response bytes and 94 RPC-input bytes. A's owned RPC
+closed two milliseconds after its reset command; both Worker and object abort
+counters incremented by the observation two milliseconds after that command.
+The successful metadata probe carried a Worker observation timestamp five
+milliseconds after the command and completed before B's cleanup at six
+milliseconds. B's consumed RPC remained held before and after the probe; the
+existing cleanup then called B's ordinary `destroy()`. B's RPC remained held
+until its bounded inspection settled about 5.008 seconds after B's RPC start.
+The final abort counters were one each. The report recorded
+`prompt_observed`, `cancellationPassed: true` and `boundedFallbackPassed: false`.
+
+Recovered metadata retained exact zero count/revision and an empty result set.
+Canonical records remained empty, the alarm remained null and the table-name
+set was unchanged. These checks do not assert byte equality of rate-ledger rows.
+No later RPC method or retry began. The same 45-second/32-request and byte
+limits applied; no default or normal-listener consumer was substituted or
+repeated to obtain this result.
+
+Four syntax checks, 67 extracted source controls and the pinned input check
+passed before this corrected run. The nine new abort controls were initially
+found during source review to select an earlier upload helper; that unexecuted
+draft was preserved and extraction was scoped to the unique completed-body
+helper before the reset controls ran. Four additional controls then verified B's
+ordinary-destroy selection and refusal boundaries. The earlier first reset run
+with post-probe B reset cleanup remains a separate actual epoch.
+
+The Node owner exited naturally with code zero in 6.344 seconds, with no
+supervisor escalation, no live owned group and fresh absence checks for the
+owner and both recorded children. Exact 159-row service/Core/entry and six-tool
+snapshots matched before and after. Miniflare stopped workerd with SIGKILL;
+the compiler exit callback was not observed, so its exit status remains unknown.
+Both private runtime flags returned to their exact disabled bytes.
+
+This proves prompt propagation for the measured direct user-Worker socket and
+explicit native reset operation through the gateway/object/owned RPC boundary.
+It does not establish the packet type of prior `destroy()` calls, normal
+Miniflare entry forwarding, public-edge/proxy behavior or arbitrary-provider
+cancellation. The Node API was selected and observed; no packet capture was
+performed. Native coordination and compatibility remain disabled in production;
+resource/cost, security/configuration and separately reviewed activation gates
+remain.
+
+## Normal entry with explicit TCP reset
+
+The separate `--completed-body-entry-reset` profile fixes the client operation
+to the qualified A-only native reset while selecting the normal Miniflare entry
+listener. It omits direct-socket configuration and does not call the direct URL
+API. Its report identifies `normal-entry` and the selected origin. The existing
+default and three completed-body selectors retain their mappings; unknown or
+combined selectors refuse before starting the consumer.
+
+The actual A/B operation, both-signal/cutoff/metadata200 oracle, B ordinary
+destroy cleanup, canonical-state checks and all operational bounds are
+unchanged. Only the configured user Worker has the existing request-signal
+flag; Miniflare's internal entry configuration is not patched. This next
+comparison completed once in 6.157 seconds with 17 inbound requests and two
+owned RPCs (19 total), 7,188 response bytes and 94 RPC-input bytes. Its report
+recorded `normal-entry` with the selected origin equal to the entry origin,
+`prompt_observed`, `cancellationPassed: true` and `boundedFallbackPassed: false`.
+A's owned RPC closed two milliseconds after its reset command, and both abort
+counters had incremented at the observation three milliseconds after it. The
+successful metadata probe carried a Worker observation timestamp five
+milliseconds after the reset and completed before B's ordinary destroy cleanup
+at seven milliseconds. B's RPC was still held before and after the probe and
+settled about 5.005 seconds after B's RPC start. Final abort counters were one
+each; canonical count/revision remained zero, records remained empty and the
+alarm remained null. No later RPC method or retry began.
+
+Four syntax checks, 70 extracted source controls and the pinned input check
+passed first. The added entry-selector/config/URL control verifies this branch
+neither creates direct sockets nor calls the direct URL getter. All 159
+service/Core/entry and six-tool snapshot rows matched before and after the run.
+The Node owner exited naturally with code zero in 6.436 seconds, with no
+supervisor escalation; its group and the owner plus both recorded child PIDs
+were absent. Miniflare stopped workerd with SIGKILL, and the compiler exit
+callback remained unobserved/unknown. Both private runtime flags returned to
+their exact disabled bytes.
+
+These samples distinguish the selected client termination operation: explicit
+native reset produced prompt evidence through both measured entry paths, while
+the preserved ordinary-destroy samples did not. They do not establish previous
+packet flags, a general FIN-versus-RST claim or a Miniflare internal-entry defect.
+No entry Worker, gateway, object or RPC implementation was patched to obtain
+the result. This qualifies the configured local request-signal/reset path, not
+public ingress/proxies, arbitrary providers or production activation. Native
+coordination and compatibility remain disabled; maximum-workload and billed
+resource/cost, security/configuration and activation review remain separate.

@@ -8,12 +8,12 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #204](https://github.com/paulbalaji/safu.biz/pull/204), `4b40559448a22b31edb7a9e09a928da853a4fad8`; all sixteen PR and sixteen distinct main checks passed.               |
-| App         | [PR #203](https://github.com/paulbalaji/safu.biz/pull/203), source `2d7f81963c2c84771e4f2300077e6ecb1a73e568`, Worker `45ac0157-ef40-42c7-be8b-563af6fda2bf` at 100% traffic. |
-| Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
-| Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+| Surface     | Current verified state                                                                                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #206](https://github.com/paulbalaji/safu.biz/pull/206), `dce94e8399a3015228d36c37e2362f2fc391a168`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #205](https://github.com/paulbalaji/safu.biz/pull/205), main `0bc88c1535434a01406b709e831ada71c036daa2`, Worker `b1f5c2e2-65a4-47cd-ad27-bfccf53857c4` at 100% traffic. |
+| Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                              |
+| Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
 PR #203 keeps transaction headers in place when rows expand or collapse and
 removes the unintended title underline on hover. Both browser engines, themes,
@@ -23,8 +23,8 @@ checks passed. The immutable release matched the qualified source and assets,
 preserved Core, compiled backend, marketing and protected runtime settings, and
 passed the exact public asset and original retained-byte/expiry readbacks.
 
-The next Review changes have local qualification: the unique account-check
-refresh action is in the Approvals rail, visibly labelled when needed, and keeps
+PR #205 puts the unique account-check refresh action in the Approvals rail,
+visibly labelled when needed, and keeps
 native keyboard focus through loading, failure and recovery. Checked execution
 puts its actions, current fee payer and simulation non-guarantee before the exact
 technical conditions. Native Execution details can close without hiding actions,
@@ -37,9 +37,14 @@ remain below the original 512-request limit; seven background reads differ from
 one 319-read baseline in the unchanged late-wallet navigation case. New palette
 and disclosure interactions add no API, wallet or stored-state work. Both full
 Quorum campaigns also passed, preserving the first recovery change. Selected
-images and the full evidence were independently reviewed. Integrated checks, CI,
-merged-main reproduction and deployment are separate delivery gates; this local
-qualification does not establish physical-wallet or public-chain execution.
+images and the full evidence were independently reviewed. The first source CI
+exposed keyboard fixtures that assumed the previous refresh location; corrected
+Queue and Review consumers preserve the original focus, geometry and transport
+assertions. All sixteen source and sixteen distinct main checks passed. The
+immutable merged-main build reproduced all qualified source and output, and
+deployment passed all 140 exact public asset reads and before/after protected,
+retained and disabled-route checks. Original retained bytes and expiry survived.
+These controlled checks do not establish physical-wallet or public-chain execution.
 
 PR #201 adds optional local search beside Your Safes, using the existing picker's
 name, network, chain and address matching. No matches stays distinct from no
@@ -54,14 +59,26 @@ source and output. Core, compiled backend and marketing bytes were unchanged.
 All 140 exact public asset reads and before/after protected, retained and disabled
 route checks passed. Original retained bytes and expiry were preserved.
 
-The additional completed-body ingress consumer distinguishes prompt cancellation
-from bounded deadline recovery. The original no-flag baseline and an explicit
-local `enable_request_signal` run both recovered within their bounds, but neither
-observed prompt Worker/object abort and capacity recovery. This remains an open
-qualification gate, not a cancellation success or production behavior change.
-The consumer preserves the existing default and authority boundaries; see
-[the measured limits](native-external-ingress-qualification.md). Native coordination
-and compatibility remain disabled in production.
+The completed-body ingress consumer distinguishes prompt cancellation from
+bounded deadline recovery. The original no-flag and explicit local
+`enable_request_signal` runs recovered within their bounds after
+`Socket.destroy()` without observing prompt Worker/object abort. A direct-socket
+control had the same result; a local socket destroy does not prove a TCP reset.
+Separate A-only `Socket.resetAndDestroy()` controls on the normal Miniflare entry
+and direct socket observed both request-abort signals, actual upstream close and
+successful metadata admission while B remained physically held, before the
+unchanged five-second cutoff. B's later ordinary cleanup cannot supply that
+witness. The default unfinished-body consumer and all original request, response,
+RPC and wall limits remain intact. This qualifies the explicit local reset
+controls, not production transport or cancellation at arbitrary providers. See
+[the measured limits and preserved failures](native-external-ingress-qualification.md).
+
+A separate current-dependency maximum-admission run passed one 128-KiB calldata
+record with 256 synthetic current owners and two retained confirmations. It used
+the expected seven profile HTTP requests, five readiness probes and 21 synthetic
+RPCs; exact retry retained the record and original expiry. This is not full-store, 256-retained-confirmation,
+billed CPU/cost or public-chain authority evidence. Native coordination and
+compatibility remain disabled in production.
 
 PR #200 delivers the Contacts changes from PR #199 after a corrective History
 consumer passed all sixteen source and sixteen distinct merged-main checks.
@@ -576,8 +593,8 @@ activation.
 - Separately qualify any additional source-discovery profile against explicit
   read, latency and capacity budgets. Deployed retention does not discover
   previously unobserved rows.
-- Complete native coordination's maximum-workload, billed runtime/cost, resource,
-  disconnect/cancellation, durable two-browser consumer and activation/rollback
+- Complete native coordination's full-store/concurrency, billed runtime/cost,
+  public-transport cancellation, durable two-browser consumer and activation/rollback
   gates. Broader API Kit/REST reads need an actual consumer contract and honest
   coverage semantics.
 - Preserve the worklist's security/performance, diagnostic privacy, marketing
