@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #207](https://github.com/paulbalaji/safu.biz/pull/207), `3649d93da0beb1a4e1bc198018bcd4a0acf3daaa`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #205](https://github.com/paulbalaji/safu.biz/pull/205), main `0bc88c1535434a01406b709e831ada71c036daa2`, Worker `b1f5c2e2-65a4-47cd-ad27-bfccf53857c4` at 100% traffic. |
+| CI baseline | [PR #208](https://github.com/paulbalaji/safu.biz/pull/208), `821dcb4cddc11ea2398233f94a559992c5947660`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #208](https://github.com/paulbalaji/safu.biz/pull/208), main `821dcb4cddc11ea2398233f94a559992c5947660`, Worker `9ff20048-b5a5-4161-a890-982db6edb271` at 100% traffic. |
 | Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -46,7 +46,7 @@ deployment passed all 140 exact public asset reads and before/after protected,
 retained and disabled-route checks. Original retained bytes and expiry survived.
 These controlled checks do not establish physical-wallet or public-chain execution.
 
-The next Browser data change has local qualification. Backup stays visible;
+PR #208 delivers the backup-first Browser data change. Backup stays visible;
 only the unused file chooser and routine import instruction start collapsed.
 The native input remains mounted. Reading, preview counts, Apply/Cancel,
 conflicts, errors, recovery and export limits stay outside that chooser, and
@@ -57,8 +57,11 @@ The original BrowserData and Contacts campaigns passed ten Chromium/WebKit
 contexts with twenty fresh captures. Their original reports exactly match
 fresh baselines: 24 and 78 API calls, respectively, with no wallet or external
 requests. Existing import, stale-peer, partial-write, recovery and refusal
-assertions remain. Required local checks, workspace tests and build passed;
-source/main CI, immutable reproduction and deployment are separate next gates.
+assertions remain. Required local checks, workspace tests and build passed,
+followed by all sixteen source and sixteen distinct main checks. The immutable
+release reproduced the qualified source and all product outputs. Deployment
+passed all 140 exact public asset reads and before/after protected, retained and
+disabled-route checks. Original retained bytes and expiry were preserved.
 The [reference comparison](safe-route-parity/next-acceptance.md) records the
 genuine hosted export and its format and narrow-capture limits.
 

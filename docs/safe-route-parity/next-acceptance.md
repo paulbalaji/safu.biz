@@ -1,8 +1,8 @@
 # Next normal-flow acceptance — 23 October 2026
 
 The dated sections below preserve their original source and release identities.
-The Browser data section records the additional 24 October reference and locally
-qualified counterpart; it does not replace the frozen atlas or its gap counts.
+The Browser data section records the additional 24 October reference and released
+counterpart; it does not replace the frozen atlas or its gap counts.
 
 This records a scoped hosted reference capture and its remaining comparison gates. The current Safu
 comparison baseline is released commit `63aeaf323259644a7548f6594705d1f144bbccee`.
@@ -236,6 +236,11 @@ repair, keyboard, geometry and refusal assertions remain. Existing narrow
 full-page images retain fixed-navigation capture stitching; they do not establish
 universal viewport fit or a new mobile regression.
 
-This is local functional and visual qualification. Integrated source/main CI,
-immutable release reproduction and live deployment remain separate gates. No
-third-party implementation or format bridge is introduced.
+PR #208 passed all sixteen source and sixteen distinct main checks, reproduced
+the qualified source and product outputs in the immutable release, and deployed
+as main `821dcb4cddc11ea2398233f94a559992c5947660`, App Worker
+`9ff20048-b5a5-4161-a890-982db6edb271` at 100% traffic. All 140 exact public
+asset reads and before/after protected, retained and disabled-route checks passed;
+original retained bytes and expiry were preserved. These checks do not establish
+physical-wallet or public-chain execution. No third-party implementation or
+format bridge is introduced.
