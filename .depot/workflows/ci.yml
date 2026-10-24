@@ -447,8 +447,6 @@ jobs:
         run: SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-queue-token-metadata" pnpm app:queue-token-metadata
       - name: Check transfer Review quantities and exact identity disclosures
         run: SAFU_QUEUE_TOKEN_TRANSFER_VECTORS=1 SAFU_QUEUE_TOKEN_REPORT="$RUNNER_TEMP/safu-transfer-review-vectors" pnpm app:queue-token-metadata
-      - name: Run app:safe-import-worker
-        run: pnpm app:safe-import-worker
       - name: Check verified execution through fresh imported History
         timeout-minutes: 3
         run: SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY=1 SAFU_SAFE_IMPORT_REPORT="$RUNNER_TEMP/safu-safe-import-post-execution-history/report.json" pnpm app:safe-import-worker
@@ -505,6 +503,8 @@ jobs:
         env:
           SAFU_ADMIN_RETAINED_BROWSER: "1"
         run: SAFU_ACCESS_INTENTS_REPORT="$RUNNER_TEMP/safu-access-intents/report.json" pnpm app:access-intents
+      - name: Run app:safe-import-worker
+        run: pnpm app:safe-import-worker
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-3:
@@ -542,8 +542,6 @@ jobs:
         run: SAFU_IMPORT_JOB_REPORT="$RUNNER_TEMP/safu-import-job.json" pnpm app:import-job-worker
       - name: Check automatic incoming transfers in Chromium and WebKit
         run: SAFU_INCOMING_TRANSFERS_REPORT="$RUNNER_TEMP/safu-incoming-transfers.json" pnpm app:incoming-transfers
-      - name: Run app:automatic-execution
-        run: SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
       - name: Run app:assets-automation
         run: SAFU_AUTO_ASSETS_SCREENSHOTS="$RUNNER_TEMP/safu-auto-assets" pnpm app:assets-automation
       - name: Check bounded visible-queue freshness in Chromium and WebKit
@@ -615,6 +613,8 @@ jobs:
         run: SAFU_GOVERNANCE_WORKER_REPORT="$RUNNER_TEMP/safu-governance-worker.json" pnpm app:safe-governance-worker
       - name: Run app:activity-preflight
         run: pnpm app:activity-preflight
+      - name: Run app:automatic-execution
+        run: SAFU_EXECUTION_AUTO_SCREENSHOTS="$RUNNER_TEMP/safu-auto-execution" pnpm app:automatic-execution
       - name: Verify accepted manifests and locks stayed unchanged
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   coordination:
