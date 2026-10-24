@@ -659,7 +659,18 @@ async function nonceAdvance(consumed: boolean) {
           { exact: true },
         )
         .waitFor();
-      assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+      assert.equal(
+        await page.getByTestId("sign-proposal").count(),
+        0,
+        "Disconnected consumed-nonce review has no signing action",
+      );
+      assert.equal(
+        await page
+          .locator('section[data-testid="owner-approval"]')
+          .getByText("No wallet connected", { exact: true })
+          .isVisible(),
+        true,
+      );
     }
     measurements.push({
       scenario: name,

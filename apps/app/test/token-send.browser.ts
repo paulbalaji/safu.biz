@@ -279,17 +279,23 @@ try {
     await previousWidth;
     await page.setViewportSize({ width, height: 900 });
     await page.evaluate(() => window.scrollTo(0, 0));
-    const geometry = await page.evaluate(() => {
-      const action = document.querySelector("[data-testid=sign-proposal]");
-      if (!action) throw new Error("Missing owner action");
-      return {
-        width: innerWidth,
-        overflow: document.documentElement.scrollWidth > innerWidth,
-        actionTop: action.getBoundingClientRect().top,
-        actionBottom: action.getBoundingClientRect().bottom,
-        documentHeight: document.documentElement.scrollHeight,
-      };
-    });
+    assert.equal(
+      await page.getByTestId("sign-proposal").count(),
+      0,
+      "Disconnected token review has no signing action",
+    );
+    const geometry = await page
+      .locator('section[data-testid="owner-approval"]')
+      .getByRole("button", { name: "Connect wallet", exact: true })
+      .evaluate((action) => {
+        return {
+          width: innerWidth,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+          actionTop: action.getBoundingClientRect().top,
+          actionBottom: action.getBoundingClientRect().bottom,
+          documentHeight: document.documentElement.scrollHeight,
+        };
+      });
     assert.equal(geometry.overflow, false);
     compactTokenGeometry.push(geometry);
     await page.screenshot({

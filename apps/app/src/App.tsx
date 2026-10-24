@@ -4596,7 +4596,7 @@ export function App() {
               Connect wallet
             </button>
           )}
-          {!signature && (
+          {wallet && !signature && (
             <button
               className={`button ${wallet ? "button-dark" : "button-light"} full-width`}
               data-testid="sign-proposal"
@@ -4613,10 +4613,12 @@ export function App() {
             </button>
           )}
         </div>
-        <p className="field-note">
-          Approval signs the exact fields shown here. It does not send funds or execute this
-          transaction.
-        </p>
+        {wallet && (
+          <p className="field-note">
+            Approval signs the exact fields shown here. It does not send funds or execute this
+            transaction.
+          </p>
+        )}
       </section>
     </details>
   ) : null;

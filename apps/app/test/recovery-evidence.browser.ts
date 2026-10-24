@@ -518,7 +518,18 @@ try {
       .innerText(),
     /excluded/,
   );
-  assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+  assert.equal(
+    await page.getByTestId("sign-proposal").count(),
+    0,
+    "Disconnected removed-owner review has no signing action",
+  );
+  assert.equal(
+    await page
+      .locator('section[data-testid="owner-approval"]')
+      .getByText("No wallet connected", { exact: true })
+      .isVisible(),
+    true,
+  );
   assert.equal(await page.getByTestId("recovery-evidence").count(), 1);
   const removedApprovalBytes = await page.getByTestId("signature-output").inputValue();
   assert.deepEqual(JSON.parse(removedApprovalBytes), recovered.signatures);

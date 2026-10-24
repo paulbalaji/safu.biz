@@ -703,7 +703,15 @@ export async function runContractAbiWorkerBrowser(
     await page.getByTestId("transaction-review").waitFor();
     await assertSignedFields(page, proposal);
     assert.equal(requests.length, 0, "Safe load/import/render must not look up ABI evidence");
-    const approvalDisabled = await page.getByTestId("sign-proposal").isDisabled();
+    assert.equal(
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByText("No wallet connected", { exact: true })
+        .isVisible(),
+      true,
+    );
+    const disconnectedSigningControls = await page.getByTestId("sign-proposal").count();
+    assert.equal(disconnectedSigningControls, 0, "Disconnected ABI review does not expose signing");
     const evidenceResponse = page.waitForResponse(
       (response) => new URL(response.url()).pathname === "/api/contract-abi",
     );
@@ -743,7 +751,15 @@ export async function runContractAbiWorkerBrowser(
     ])
       assert.ok(sourceText.includes(value), `Inspected evidence ${value} stays visible`);
     await assertSignedFields(page, proposal);
-    assert.equal(await page.getByTestId("sign-proposal").isDisabled(), approvalDisabled);
+    assert.equal(await page.getByTestId("sign-proposal").count(), disconnectedSigningControls);
+    assert.equal(disconnectedSigningControls, 0);
+    assert.equal(
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByText("No wallet connected", { exact: true })
+        .isVisible(),
+      true,
+    );
     assert.equal(requests.length, 1, "One selected-call request only");
     const request = requests[0];
     assert.ok(request);
