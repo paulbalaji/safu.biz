@@ -6,10 +6,11 @@
   "type": "module",
   "scripts": {
     "dev": "cf dev --port 8787",
-    "build": "cf build --mode prod && node ../../scripts/guard-retained-config.mjs",
+    "build": "node ../../scripts/clean-build-output.mjs service-assets && cf build --mode prod && node ../../scripts/guard-retained-config.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "deploy": "node ../../scripts/guard-retained-config.mjs && cf deploy --mode prod --prebuilt"
+    "deploy": "node ../../scripts/guard-retained-config.mjs && cf deploy --mode prod --prebuilt",
+    "clean-build-outputs": "node ../../scripts/clean-build-output.mjs service-assets"
   },
   "dependencies": {
     "@safu/core": "workspace:*",

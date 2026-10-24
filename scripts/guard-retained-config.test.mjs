@@ -284,6 +284,10 @@ test("actual package hooks reject invalid built or cache-restored config before 
       fileURLToPath(new URL("./guard-retained-config.mjs", import.meta.url)),
       join(root, "scripts/guard-retained-config.mjs"),
     );
+    copyFileSync(
+      fileURLToPath(new URL("./clean-build-output.mjs", import.meta.url)),
+      join(root, "scripts/clean-build-output.mjs"),
+    );
     symlinkSync(process.execPath, join(bin, "node"));
     const config = join(output, "worker.config.json");
     const input = join(root, "generated-input.json");
@@ -351,7 +355,17 @@ if (tool === "turbo" || process.argv[2] === "build") {
         assert.equal(readFileSync(events, "utf8"), path.producer);
         assert.equal(readFileSync(config, "utf8"), payload);
         assert.equal(existsSync(deployed), valid && path.name === "service deploy");
-        assert.equal(result.stdout, valid ? "Retained production configuration verified.\n" : "");
+        const cleanupOutput =
+          path.name === "service build"
+            ? JSON.stringify({
+                removed: false,
+                output: "apps/service/.cloudflare/output/v0/workers/default/assets",
+              }) + "\n"
+            : "";
+        assert.equal(
+          result.stdout,
+          cleanupOutput + (valid ? "Retained production configuration verified.\n" : ""),
+        );
         assert.equal(result.stderr, valid ? "" : "Retained production configuration refused.\n");
       }
     }

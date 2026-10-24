@@ -17,7 +17,7 @@
     },
     "@safu/app#clean-build-outputs": {
       "cache": false,
-      "inputs": ["$TURBO_ROOT$/scripts/clean-app-build-output.mjs"],
+      "inputs": ["$TURBO_ROOT$/scripts/clean-build-output.mjs"],
       "outputs": []
     },
     "@safu/app#build": {
@@ -28,8 +28,8 @@
       "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
-        "$TURBO_ROOT$/scripts/clean-app-build-output.mjs",
-        "$TURBO_ROOT$/scripts/clean-app-build-output.test.mjs"
+        "$TURBO_ROOT$/scripts/clean-build-output.mjs",
+        "$TURBO_ROOT$/scripts/clean-build-output.test.mjs"
       ],
       "outputs": []
     },
@@ -41,8 +41,13 @@
       "outputs": []
     },
     "@safu/service#build": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["^build", "clean-build-outputs"],
       "outputs": [".cloudflare/**"]
+    },
+    "@safu/service#clean-build-outputs": {
+      "cache": false,
+      "inputs": ["$TURBO_ROOT$/scripts/clean-build-output.mjs"],
+      "outputs": []
     }
   }
 }
