@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #211](https://github.com/paulbalaji/safu.biz/pull/211), `cf7420ab35d8740df79e673d25d9c1654bba39c8`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #213](https://github.com/paulbalaji/safu.biz/pull/213), `38445795ca67488b96fc5d077c7cffca809474bd`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), main `375712d09e5aed4c380b497759c0ff41be14785f`, Worker `6fb724e7-085c-483d-99fd-53387b94b102` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
