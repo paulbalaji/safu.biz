@@ -166,7 +166,7 @@ SAFU_NATIVE_COORDINATION_API_KIT_CURRENT_OWNER=1 \
   pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
 ```
 
-All three opt-in profiles are mutually exclusive. This profile requires exactly
+All opt-in profiles are mutually exclusive. This profile requires exactly
 four requests within the unchanged 20-second deadline: an SDK proposal, a native
 baseline read, an SDK confirmation refused with structured 422, and a native
 postcondition read. Only the trusted synthetic inspection changes its current
@@ -182,6 +182,46 @@ from HTTP and controller counters. This profile does not prove a real on-chain
 owner transition, signing quorum, Worker transport or production activation.
 The original default, configured-Safe and gateway-rate profiles keep their bodies
 and 32-, four- and 32-request bounds.
+
+### Pagination-revision profile
+
+The isolated profile passed with the actual unmodified API Kit 4.2.0 SDK,
+injected app/controller transport and fresh SQLite state: exactly 15 requests,
+four synthetic inspections and zero external requests. It preserves the original
+32-, four-, 32- and four-request profiles and their bodies and bounds. Those four
+profiles were not rerun for this qualification. All opt-in profiles are mutually
+exclusive.
+
+```sh
+SAFU_NATIVE_COORDINATION_API_KIT_PAGE_REVISION=1 \
+  SAFU_NATIVE_COORDINATION_API_KIT_REPORT="$PAGE_REVISION_REPORT_PATH" \
+  pnpm exec tsx apps/service/test/native-coordination-api-kit.fixture.mjs
+```
+
+The exact ledger proposed two canonical transactions at explicit nonces
+seven/eight, retained their native detail, and read one retained-only metadata
+row at revision two. An SDK retry of the exact retained signature left its
+continuation valid. Appending a second current-owner signature made that same
+cursor return native 409 `native_cursor_stale`, while the record count stayed
+two. An explicit fresh traversal obtained both expected hashes exactly once at
+revision three, with no terminal continuation. The original proposal, first
+confirmation evidence, creation, expiry and alarm remained unchanged while the
+second valid signature was appended.
+
+Safe info, transaction detail, pending and confirmation-list SDK reads returned
+structured 501 before storage, inspection or alarm work, with no automatic retry
+or fallback. Successful SDK reads are not added. All fifteen Bearer headers and
+exact route/scope/hash/query and body digests were checked. The profile retained
+the 20-second cooperative deadline and 64 KiB report bound. Source, Core and the
+declared installed SDK closure matched before and after execution. The 55 focused
+HTTP, store and capacity tests also passed.
+
+The profile performs no extra direct verification SQL and does not claim a
+separately measured durable rate count. Two one-second advances of the existing
+synthetic test clock made expiry renewal detectable; they did not reset or cross
+its rate window. This is injected SDK/app/controller/SQLite evidence, not a
+real-rate-window, Worker, socket, public-provider, complete Transaction Service,
+execution or production-activation qualification.
 
 ### Default and configured-Safe profiles
 
