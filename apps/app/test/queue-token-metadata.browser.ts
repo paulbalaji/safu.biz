@@ -432,7 +432,7 @@ async function runTransferVectors() {
               ".explanation-meaning-grid > .explanation-arguments",
             );
             assert.deepEqual(await argumentsBlock.locator(":scope > div > dt").allTextContents(), [
-              vector.known ? "Quantity" : "Quantity (base units)",
+              vector.known ? "Amount" : "Quantity (base units)",
               "Recipient",
             ]);
             assert.equal(
@@ -453,7 +453,7 @@ async function runTransferVectors() {
               const summary = units.locator(":scope > summary");
               assert.equal(
                 await summary.getAttribute("aria-label"),
-                "Quantity, argument 2 (uint256). Exact base units",
+                "Amount, argument 2 (uint256). Exact base units",
               );
               assert.equal(await exactQuantity.isVisible(), false);
               await summary.focus();
@@ -1358,11 +1358,11 @@ async function runQueueCampaign() {
                 );
                 assert.deepEqual(
                   await transferArguments.locator(":scope > div > dt").allTextContents(),
-                  ["Quantity", "Recipient"],
+                  ["Amount", "Recipient"],
                 );
                 assert.equal(
                   await unitsSummary.getAttribute("aria-label"),
-                  "Quantity, argument 2 (uint256). Exact base units",
+                  "Amount, argument 2 (uint256). Exact base units",
                 );
                 assert.deepEqual(
                   await explanation

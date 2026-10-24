@@ -224,9 +224,11 @@ describe("offline imported calldata details", () => {
 
     expect(markup).toContain('data-testid="explanation-observed-token-amount"');
     expect(markup).toContain("22,384.558 HYPER");
+    expect(markup).toContain("<dt>Amount</dt>");
+    expect(markup).not.toContain("Send <small>Quantity</small>");
     expect(markup).toContain("Observed token symbol and decimals");
     expect(markup).toContain(
-      'aria-label="Quantity, argument 2 (uint256). Exact base units">Exact base units',
+      'aria-label="Amount, argument 2 (uint256). Exact base units">Exact base units',
     );
     expect(markup).toContain(`>${quantity}</code>`);
 
@@ -240,6 +242,7 @@ describe("offline imported calldata details", () => {
     expect(foreign).not.toContain("HYPER");
     expect(foreign).not.toContain('data-testid="explanation-observed-token-amount"');
     expect(foreign).toContain("Quantity (base units)");
+    expect(foreign).not.toContain("<dt>Amount</dt>");
     expect(foreign).toContain('class="decoded-argument-value"');
     expect(foreign).toContain(`>${quantity}</pre>`);
   });
@@ -296,7 +299,7 @@ describe("offline imported calldata details", () => {
           observedTokenAmount={observed}
         />,
       );
-      const label = observed ? "Quantity" : "Quantity (base units)";
+      const label = observed ? "Amount" : "Quantity (base units)";
       const amountAt = markup.indexOf(`<dt>${label}</dt>`);
       const recipientAt = markup.indexOf("<dt>Recipient</dt>");
       const targetAt = markup.indexOf("<dt>Target</dt>");
