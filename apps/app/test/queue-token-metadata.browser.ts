@@ -1565,7 +1565,9 @@ async function runQueueCampaign() {
                     assert.notEqual(hovered.outline.color, "rgba(0, 0, 0, 0)");
                     assert.equal(hovered.outline.offset, "-1px");
                     await page.keyboard.press(
-                      engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+                      engine === "webkit" && process.platform === "darwin"
+                        ? "Alt+Shift+Tab"
+                        : "Shift+Tab",
                     );
                     const focused = await measureDisclosure();
                     assert.equal(focused.focused, true);
