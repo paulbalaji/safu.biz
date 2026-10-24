@@ -300,8 +300,18 @@ export async function runRecoveryEvidenceWorkerBrowser(
     );
     assert.ok(quorumLayout.every((layout) => layout.contextualFeeConnect));
     assert.ok(quorumLayout.every((layout) => layout.optionalOwnerCollapsed));
-    assert.equal(await first.getByTestId("sign-proposal").count(), 1);
-    assert.equal(await first.getByTestId("sign-proposal").isVisible(), false);
+    assert.equal(
+      await first.getByTestId("sign-proposal").count(),
+      0,
+      "File-only recovered quorum has no disconnected signing action",
+    );
+    assert.equal(
+      await first
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      false,
+    );
     assert.equal(
       (await first.getByRole("heading", { level: 1 }).textContent())?.trim(),
       "Review transaction",
@@ -328,11 +338,23 @@ export async function runRecoveryEvidenceWorkerBrowser(
     const optionalApproval = first.getByTestId("owner-approval-disclosure");
     const beforeOptional = api.length;
     await optionalApproval.locator("summary").click();
-    assert.equal(await first.getByTestId("sign-proposal").isVisible(), true);
-    assert.equal(await first.getByTestId("sign-proposal").isDisabled(), true);
+    assert.equal(await first.getByTestId("sign-proposal").count(), 0);
+    assert.equal(
+      await first
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      true,
+    );
     await fields(first, input.mainEvidence.proposal);
     await optionalApproval.locator("summary").click();
-    assert.equal(await first.getByTestId("sign-proposal").isVisible(), false);
+    assert.equal(
+      await first
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      false,
+    );
     assert.equal(api.length, beforeOptional, "Optional owner actions do not inspect or simulate");
     assert.deepEqual(methods, []);
     await first.close();
@@ -527,7 +549,18 @@ export async function runRecoveryEvidenceWorkerBrowser(
     const future = await freshPage("198.51.100.153");
     await reviewed(future, input.futureEvidence);
     await future.getByTestId("approval-queued").waitFor();
-    assert.equal(await future.getByTestId("sign-proposal").isDisabled(), true);
+    assert.equal(
+      await future.getByTestId("sign-proposal").count(),
+      0,
+      "Disconnected queued recovery has no signing action",
+    );
+    assert.equal(
+      await future
+        .locator('section[data-testid="owner-approval"]')
+        .getByText("No wallet connected", { exact: true })
+        .isVisible(),
+      true,
+    );
     assert.equal(await future.getByTestId("simulate-execution").isDisabled(), true);
     const futureLayout = await reviewLayout(future, input.futureEvidence.proposal);
     assert.equal(

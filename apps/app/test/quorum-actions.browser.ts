@@ -470,6 +470,17 @@ async function connect(page: Page, execution: boolean, expected = true) {
     : page
         .locator("section[data-testid=owner-approval]")
         .getByRole("button", { name: "Connect wallet", exact: true });
+  assert.equal(
+    await page.getByTestId("sign-proposal").count(),
+    0,
+    "Known disconnected review has no signing action",
+  );
+  const signingExplanation = page.getByText(
+    "Approval signs the exact fields shown here. It does not send funds or execute this transaction.",
+    { exact: true },
+  );
+  assert.equal(await signingExplanation.count(), 0);
+  const methodsBeforeConnection = walletCalls.length;
   await trigger.click();
   await page
     .getByTestId("wallet-chooser")
@@ -484,6 +495,18 @@ async function connect(page: Page, execution: boolean, expected = true) {
         { exact: true },
       )
       .waitFor();
+    assert.equal(
+      await page.getByTestId("sign-proposal").count(),
+      0,
+      "Refused connection stays disconnected",
+    );
+    assert.equal(await signingExplanation.count(), 0);
+    assert.deepEqual(
+      walletCalls
+        .slice(methodsBeforeConnection)
+        .filter((method) => /sign|send|switch/i.test(method)),
+      [],
+    );
     return;
   }
   await page.waitForFunction(
@@ -492,6 +515,27 @@ async function connect(page: Page, execution: boolean, expected = true) {
       document.querySelector("[data-testid=execution-actions]")?.textContent?.includes("0x"),
   );
   await frames(page);
+  assert.equal(
+    await page.getByTestId("sign-proposal").count(),
+    1,
+    "A connected wallet retains its ordinary signing action",
+  );
+  assert.equal(
+    await signingExplanation.count(),
+    1,
+    "Connected review retains the signing explanation",
+  );
+  if (!execution)
+    assert.equal(
+      await signingExplanation.isVisible(),
+      true,
+      "Signing scope is explained before approval",
+    );
+  assert.deepEqual(
+    walletCalls.slice(methodsBeforeConnection).filter((method) => /sign|send|switch/i.test(method)),
+    [],
+    "Connection does not sign, submit or switch networks",
+  );
 }
 async function captureAccountCheck(page: Page, stage: string) {
   const screenshotDirectory = output;
@@ -558,7 +602,7 @@ async function refresh(page: Page) {
   await response;
   await frames(page);
 }
-async function details(page: Page) {
+async function details(page: Page, connected: boolean) {
   await revealExactTransactionFields(page);
   assert.equal(
     await page
@@ -583,8 +627,10 @@ async function details(page: Page) {
   );
   assert.equal(
     await page.getByTestId("sign-proposal").count(),
-    1,
-    "One signing control is mounted",
+    connected ? 1 : 0,
+    connected
+      ? "One connected signing control is mounted"
+      : "Disconnected review has no signing control",
   );
 }
 async function geometry(page: Page, complete: boolean) {
@@ -1154,20 +1200,56 @@ async function runChecks() {
     assert.equal(await page.getByTestId("transaction-data-disclosure").getAttribute("open"), null);
     assert.equal(await page.getByTestId("review-data").isVisible(), false);
     assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
-    await details(page);
+    await details(page, false);
     await geometry(page, false);
+    assert.equal(await page.getByTestId("sign-proposal").count(), 0);
     assert.equal(
-      await page.getByTestId("sign-proposal").isVisible(),
+      await page
+        .getByText(
+          "Approval signs the exact fields shown here. It does not send funds or execute this transaction.",
+          { exact: true },
+        )
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page.getByTestId("approval-files").isEnabled(),
       true,
-      "Incomplete0/2 foregrounds the owner action",
+      "Files remain available without a wallet",
+    );
+    assert.equal(
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      true,
+      "Incomplete0/2 foregrounds connection without an unavailable signing action",
     );
     assert.deepEqual(walletCalls, [], "Opening a proposal never queries wallets");
     await imports(page, 1);
     await geometry(page, false);
+    assert.equal(await page.getByTestId("sign-proposal").count(), 0);
     assert.equal(
-      await page.getByTestId("sign-proposal").isVisible(),
+      await page
+        .getByText(
+          "Approval signs the exact fields shown here. It does not send funds or execute this transaction.",
+          { exact: true },
+        )
+        .count(),
+      0,
+    );
+    assert.equal(
+      await page.getByTestId("approval-files").isEnabled(),
       true,
-      "Incomplete1/2 retains the owner-first action",
+      "Files remain available without a wallet",
+    );
+    assert.equal(
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      true,
+      "Incomplete1/2 retains connection without an unavailable signing action",
     );
     assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
     await imports(page, 1);
@@ -1268,7 +1350,7 @@ async function runChecks() {
         assert.equal(await ownerChecklist.getAttribute("open"), "");
         assert.equal(await busyStatus.isVisible(), true);
         assert.equal(await busyStatus.locator("xpath=ancestor::details").count(), 0);
-        await details(page);
+        await details(page, false);
         assert.deepEqual(
           {
             api: ledger.length,
@@ -1394,7 +1476,7 @@ async function runChecks() {
       beforeBound,
       "Excess files preserve the collection without external work",
     );
-    await details(page);
+    await details(page, false);
     await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
       await previous;
       await page.setViewportSize({ width, height: 900 });
@@ -1417,15 +1499,21 @@ async function runChecks() {
       await page.screenshot({ path: resolve(output, `complete-${width}.png`), fullPage: true });
     }, Promise.resolve());
     assert.equal(
-      await page.getByTestId("sign-proposal").isVisible(),
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
       true,
-      "Completing an already-open collection does not automatically collapse its owner action",
+      "Completing an already-open collection does not automatically collapse its connection action",
     );
     await page.getByTestId("owner-approval-disclosure").locator("summary").click();
     assert.equal(
-      await page.getByTestId("sign-proposal").isVisible(),
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
       false,
-      "Optional owner action can be collapsed without losing its mounted control",
+      "Optional connection action can be collapsed without losing its mounted control",
     );
     assert.equal(await rawCollection.getAttribute("open"), null);
     assert.equal(await page.getByTestId("signature-output").isVisible(), false);
@@ -1560,12 +1648,19 @@ async function runChecks() {
     assert.equal(await page.getByTestId("export-saved-approvals").isEnabled(), true);
     await captureAccountCheck(page, "unavailable");
     assert.equal(
-      await page.getByTestId("sign-proposal").isVisible(),
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
       true,
-      "A collapsed optional owner action remains reachable after a failed refresh",
+      "A collapsed optional connection action remains reachable after a failed refresh",
     );
     assert.equal(await page.getByTestId("simulate-execution").isDisabled(), true);
-    assert.equal(await page.getByTestId("sign-proposal").isDisabled(), true);
+    assert.equal(
+      await page.getByTestId("sign-proposal").count(),
+      0,
+      "No disconnected signing action after failed inspection",
+    );
     assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
     mode = "current";
     const recoveryRefresh = inspectionHold();
@@ -1601,7 +1696,14 @@ async function runChecks() {
     await refreshNode.dispose();
     await geometry(page, true);
     await page.getByTestId("owner-approval-disclosure").locator("summary").click();
-    assert.equal(await page.getByTestId("sign-proposal").isVisible(), false);
+    assert.equal(await page.getByTestId("sign-proposal").count(), 0);
+    assert.equal(
+      await page
+        .locator('section[data-testid="owner-approval"]')
+        .getByRole("button", { name: "Connect wallet", exact: true })
+        .isVisible(),
+      false,
+    );
     const beforeChooser = ledger.length;
     await page.getByRole("button", { name: "Connect wallet for fees", exact: true }).click();
     await page.getByTestId("wallet-chooser").waitFor();
@@ -1783,7 +1885,7 @@ async function runChecks() {
       true,
       "An already-collected owner is not asked for a redundant required signature",
     );
-    await details(page);
+    await details(page, true);
     await page.close();
   } finally {
     await ownerContext.close();

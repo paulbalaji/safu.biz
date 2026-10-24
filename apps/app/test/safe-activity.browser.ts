@@ -3099,7 +3099,18 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         await page.getByRole("heading", { name: "Approvals", exact: true }).isVisible(),
         true,
       );
-      assert.equal(await page.getByTestId("sign-proposal").isVisible(), true);
+      assert.equal(
+        await page.getByTestId("sign-proposal").count(),
+        0,
+        "Disconnected source review has no signing action",
+      );
+      assert.equal(
+        await page
+          .locator('section[data-testid="owner-approval"]')
+          .getByRole("button", { name: "Connect wallet", exact: true })
+          .isVisible(),
+        true,
+      );
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
         await page.locator(".review-approvals").getByTestId("owner-approval").count(),

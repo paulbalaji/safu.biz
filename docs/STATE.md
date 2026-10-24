@@ -10,10 +10,27 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #213](https://github.com/paulbalaji/safu.biz/pull/213), `38445795ca67488b96fc5d077c7cffca809474bd`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), main `375712d09e5aed4c380b497759c0ff41be14785f`, Worker `6fb724e7-085c-483d-99fd-53387b94b102` at 100% traffic. |
+| CI baseline | [PR #214](https://github.com/paulbalaji/safu.biz/pull/214), `8f0b1a2e8806ac14256c197e7b46f02c9ec5cb6c`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #214](https://github.com/paulbalaji/safu.biz/pull/214), main `8f0b1a2e8806ac14256c197e7b46f02c9ec5cb6c`, Worker `25d95040-cf24-45fe-9c06-32b2b047a57b` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+
+PR #214 keeps the theme button background steady on hover and removes two
+unused hover tokens. The original ten-case theme campaign passed in Chromium
+and WebKit, including responsive dark/light layouts and storage refusals;
+74 existing images were captured, with selected desktop and narrow frames
+independently reviewed. Those images show the resting states; the hover change
+was checked in the CSS source.
+
+This deployment also delivers PR #213's explicit-import failure fence fix and
+retained-sibling refresh recovery. Its 99 focused scheduling tests and complete
+50-case browser campaign passed. Each PR had sixteen source and sixteen distinct
+main checks pass. One combined deployment reproduced the qualified source and
+outputs, passed 140 exact public asset reads, and preserved protected settings,
+original retained bytes and expiry across before/after checks. No intermediate
+PR #213 deployment, source job or retention refresh was performed. Native
+coordination and API compatibility remain disabled. The previously deployed
+PR #210 checkout is retained for rollback.
 
 PR #209 leads the homepage workflow with current transaction review, wallet or
 file approvals, and checked execution or handoff. Its workflow headings use the
