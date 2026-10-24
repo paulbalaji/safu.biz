@@ -100,6 +100,7 @@
   gap: 0 var(--space-3);
 }
 .explanation-observed-token-amount > strong {
+  font-family: var(--sans);
   font-weight: 600;
 }
 .explanation-observed-token-amount > details > summary {

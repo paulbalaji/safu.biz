@@ -10,10 +10,33 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #215](https://github.com/paulbalaji/safu.biz/pull/215), `7e5204f5dbc69b5ed9591eabb6fbd45303ca295c`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #215](https://github.com/paulbalaji/safu.biz/pull/215), main `7e5204f5dbc69b5ed9591eabb6fbd45303ca295c`, Worker `445d8280-5426-4e5f-8209-7451fb5fdbf8` at 100% traffic. |
+| CI baseline | [PR #216](https://github.com/paulbalaji/safu.biz/pull/216), `92deb6e3e3f46a71f8a06587b1c588c530a47e29`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #216](https://github.com/paulbalaji/safu.biz/pull/216), main `92deb6e3e3f46a71f8a06587b1c588c530a47e29`, Worker `98482893-b861-4543-9a7f-78b8f60e2932` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+
+PR #216 puts the existing source warning and transaction actions before the
+Audit log in expanded History rows. Pending keeps its existing order; signed
+fields, source qualifications and action guards are unchanged. The complete
+four-context Send again campaign passed before and after the change, capturing
+sixteen images per build. Both mixed-History engine campaigns passed. Two stale
+unit expectations were corrected to require actions before History's Audit log
+while preserving Pending's order. Required checks, workspace tests and build,
+all sixteen source and sixteen distinct main checks, and the immutable build
+comparison passed. Deployment passed 140 exact public asset reads and unchanged
+protected settings, disabled routes, and original retained bytes and expiry.
+Operational and terminal metadata evidence were independently reviewed and
+closed. Native coordination and API compatibility remain disabled. The PR #215
+checkout is retained as the current rollback.
+
+The next local presentation candidate uses the App body font and one Amount
+label for observed token quantities. Exact base units and addresses remain
+available; raw or unknown quantities and native amounts are unchanged. Against
+a fresh PR #216 baseline, the full original Queue metadata and transfer-vector
+campaigns passed with their existing assertions and budgets. Each build captured
+62 metadata images and 44 vector images. Selected desktop and narrow frames were
+independently reviewed across both engines and appearances. This records local
+qualification; source/main CI and deployment remain separate gates.
 
 PR #215 simplifies disconnected Review to its usable connection and file
 controls. Signing and its explanation appear after connection, with the existing
@@ -39,8 +62,8 @@ outputs, passed 140 exact public asset reads, and preserved protected settings,
 original retained bytes and expiry across before/after checks. No intermediate
 PR #213 deployment, source job or retention refresh was performed. Native
 coordination and API compatibility remain disabled. The previously deployed
-PR #210 supplied that rollout's rollback; the PR #214 checkout now provides
-rollback for PR #215.
+PR #210 supplied that rollout's rollback; the PR #214 checkout provided
+rollback for PR #215 at that release.
 
 PR #209 leads the homepage workflow with current transaction review, wallet or
 file approvals, and checked execution or handoff. Its workflow headings use the

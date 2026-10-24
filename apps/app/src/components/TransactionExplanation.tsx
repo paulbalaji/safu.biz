@@ -177,9 +177,7 @@ function ArgumentValue({
   if (observedTokenAmount !== undefined)
     return (
       <span className="explanation-observed-token-amount">
-        <strong className="mono-value" data-testid="explanation-observed-token-amount">
-          {observedTokenAmount}
-        </strong>
+        <strong data-testid="explanation-observed-token-amount">{observedTokenAmount}</strong>
         <details>
           <summary aria-label={`${label} (${type}). Exact base units`}>
             Exact base units <Icon name="chevronDown" size={12} />
@@ -239,17 +237,12 @@ function CandidateArguments({
             data-testid={prominentQuantity && index === 1 ? "activity-transfer-lead" : undefined}
           >
             <dt>
-              {prominentQuantity && index === 1 ? (
+              {displayAmount ? (
+                "Amount"
+              ) : prominentQuantity && index === 1 ? (
                 <>
-                  Send{" "}
-                  <small>
-                    {displayAmount
-                      ? "Quantity"
-                      : argumentLabel(argument, candidate.signature, index)}
-                  </small>
+                  Send <small>{argumentLabel(argument, candidate.signature, index)}</small>
                 </>
-              ) : displayAmount ? (
-                "Quantity"
               ) : (
                 argumentLabel(argument, candidate.signature, index)
               )}
@@ -257,7 +250,7 @@ function CandidateArguments({
             <dd>
               <ArgumentValue
                 argument={argument}
-                label={`${displayAmount ? "Quantity" : argumentLabel(argument, candidate.signature, index)}, argument ${index + 1}`}
+                label={`${displayAmount ? "Amount" : argumentLabel(argument, candidate.signature, index)}, argument ${index + 1}`}
                 chainId={chainId}
                 observedTokenAmount={displayAmount}
                 discloseAddresses={discloseAddresses}
