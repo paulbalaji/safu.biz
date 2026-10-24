@@ -2636,9 +2636,6 @@ summary {
   gap: 18px;
   padding: 24px;
 }
-.managed-safe-row + .managed-safe-row {
-  border-top: 1px solid var(--line);
-}
 .managed-safe-row > .safe-icon {
   margin-top: 2px;
 }
@@ -2658,7 +2655,7 @@ summary {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.managed-safe-name > .text-button {
+.managed-rename {
   font-size: var(--text-xs);
   color: var(--muted);
 }
@@ -2674,8 +2671,32 @@ summary {
   color: var(--muted);
   min-width: 0;
 }
+.managed-safe-actions {
+  /* A fixed lane lets native controls expand downward without shifting the header. */
+  width: calc(var(--target) * 2);
+  align-self: start;
+  justify-self: end;
+  min-width: 0;
+}
+.managed-safe-row > .managed-safe-actions > summary:hover {
+  background: transparent;
+}
+.managed-safe-row > .managed-safe-actions > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-focus-hover);
+  outline-offset: -1px;
+}
+.managed-safe-action-controls {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-1);
+}
+.managed-safe-action-controls > .text-button {
+  min-height: var(--target);
+  width: 100%;
+  text-align: left;
+}
 .managed-remove {
-  margin-top: 8px;
+  margin-top: 0;
   color: var(--text-remove);
   padding: 4px 0;
   font-size: var(--text-xs);
@@ -2727,9 +2748,8 @@ summary {
     height: 35px;
     font-size: 16px;
   }
-  .managed-remove {
+  .managed-safe-actions {
     grid-column: 2;
-    margin-top: 0;
     justify-self: start;
   }
   .managed-safe-meta {

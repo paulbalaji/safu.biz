@@ -10,10 +10,38 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #208](https://github.com/paulbalaji/safu.biz/pull/208), `821dcb4cddc11ea2398233f94a559992c5947660`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), `ba392fa8eafbf84ae4cca434b54785ce863a3fba`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #208](https://github.com/paulbalaji/safu.biz/pull/208), main `821dcb4cddc11ea2398233f94a559992c5947660`, Worker `9ff20048-b5a5-4161-a890-982db6edb271` at 100% traffic. |
-| Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                              |
+| Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+
+PR #209 leads the homepage workflow with current transaction review, wallet or
+file approvals, and checked execution or handoff. Its workflow headings use the
+App font, with three decorative row rules removed. Planned onchain publication
+and the synthetic example remain labelled separately. Eight fresh paired
+Overview images passed in Chromium and WebKit at 1280 and 390 px, including
+native keyboard focus and overflow checks. All sixteen source and sixteen
+distinct main checks passed; the immutable build reproduced all fourteen site
+files. Deployment passed twenty-six exact public asset reads across both
+origins and unchanged App version, settings and disabled-route checks. No
+retained data, source job or App deployment was part of this site-only release.
+
+The next Manage Safes change has local qualification. Rename and Remove start
+under a native Actions disclosure. Full account identity, active edits and
+errors remain visible outside it; opening controls grows downward without
+recentering the account header. Existing name constraints now give a name error
+when renaming, while missing-account and protected-storage checks retain their
+precedence.
+
+The original fourteen-case import/rename campaign passed against fresh baseline
+and final builds with identical reports: 67 API reads, no wallet calls and no
+external requests. Separate Chromium/WebKit profiles at 320 and 1280 px captured
+twelve images before and twelve after the change. Each profile made four chain
+configuration reads; toggles and invalid renames added no requests or stored
+writes. Native focus, hover, full identity, draft/error persistence and header
+geometry passed. Required local checks, workspace tests and build passed, and
+the final images were independently reviewed. Source/main CI, immutable release
+reproduction and live App deployment remain separate gates.
 
 PR #203 keeps transaction headers in place when rows expand or collapse and
 removes the unintended title underline on hover. Both browser engines, themes,

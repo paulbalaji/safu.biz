@@ -244,3 +244,27 @@ asset reads and before/after protected, retained and disabled-route checks passe
 original retained bytes and expiry were preserved. These checks do not establish
 physical-wallet or public-chain execution. No third-party implementation or
 format bridge is introduced.
+
+## Manage Safes actions — 24 October 2026
+
+The released Browser data counterpart remains visible below local account
+management. A locally qualified change puts each account's existing Rename and
+Remove controls under native Actions while keeping its full address, network,
+name, active editor and errors outside that disclosure. Native toggles preserve
+header geometry, focus and stored bytes. Rename errors use the existing name
+schema without changing identity, storage or Safe authority.
+
+Fresh Chromium and WebKit profiles at 320 and 1280 px captured twelve baseline
+and twelve final candidate images. Baseline states are the released account row,
+rename form and error; candidate states are closed Actions, open Actions and a
+visible rename error outside closed Actions. Each profile made four controlled
+chain-configuration reads and no wallet or external request. The original
+fourteen-case consumer also passed with its baseline report unchanged: 67 API
+reads. The final images and evidence were independently reviewed. Earlier
+intermediate images retain the generic network/address error; the final
+candidate shows “Enter an account name.”
+
+These are local synthetic counterparts. They do not add genuine hosted Safe
+coverage, alter the frozen 501-image atlas or close its 26-page / 13-workflow
+gaps. The rebased App and fixture bytes match the qualified candidate.
+Source/main CI, immutable release and deployment remain separate acceptance gates.

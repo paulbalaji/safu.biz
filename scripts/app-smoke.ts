@@ -2909,14 +2909,21 @@ async function main() {
     await page.getByTestId("manage-safes").click();
     await page.getByTestId("manage-safes-view").waitFor();
     const managed = page.locator(`[data-testid="manage-safe-row"][data-safe-address="${safe}"]`);
+    const managedActions = managed.getByTestId("managed-safe-actions");
+    await managedActions.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await managed.locator(".managed-safe-meta > code").innerText(), safe);
     await managed.getByTestId("edit-safe-name").click();
     await managed.getByTestId("managed-safe-name").fill("Managed treasury");
     await managed.getByTestId("managed-safe-name").press("Enter");
     await managed.getByRole("heading", { name: "Managed treasury" }).waitFor();
-    await page
-      .locator(`[data-testid="manage-safe-row"][data-safe-address="${otherSafe}"]`)
-      .getByTestId("remove-managed-safe")
-      .click();
+    const managedRemoval = page.locator(
+      `[data-testid="manage-safe-row"][data-safe-address="${otherSafe}"]`,
+    );
+    await managedRemoval.getByTestId("managed-safe-actions").locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+    assert.equal(await managedRemoval.locator(".managed-safe-meta > code").innerText(), otherSafe);
+    await managedRemoval.getByTestId("remove-managed-safe").click();
     assert.equal(await page.getByTestId("manage-safe-row").count(), 1);
     assert.equal(
       safeReads.length,

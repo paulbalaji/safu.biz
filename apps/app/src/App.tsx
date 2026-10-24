@@ -780,8 +780,8 @@ export function App() {
       managedNameInput.current?.select();
     } else if (previousSavedEdit.current) {
       mainElement.current
-        ?.querySelector<HTMLButtonElement>(
-          `[data-safe-id="${CSS.escape(previousSavedEdit.current)}"] [data-testid="edit-safe-name"]`,
+        ?.querySelector<HTMLElement>(
+          `[data-safe-id="${CSS.escape(previousSavedEdit.current)}"] [data-testid="managed-safe-actions"] > summary`,
         )
         ?.focus();
     }
@@ -5607,18 +5607,9 @@ export function App() {
                         ) : (
                           <div className="managed-safe-name">
                             <h2>{saved.name}</h2>
-                            <button
-                              className="text-button"
-                              data-testid="edit-safe-name"
-                              type="button"
-                              aria-label={`Rename ${saved.name}`}
-                              onClick={() => editSavedName(saved)}
-                            >
-                              Rename
-                            </button>
                           </div>
                         )}
-                        <div className="managed-safe-meta">
+                        <div className="managed-safe-meta" id={`managed-safe-identity-${saved.id}`}>
                           <span className="chain-tag">
                             {chains.find((chain) => chain.chainId === saved.chainId)?.name ??
                               `Chain ${saved.chainId}`}
@@ -5626,15 +5617,40 @@ export function App() {
                           <code>{saved.safe}</code>
                         </div>
                       </div>
-                      <button
-                        className="text-button managed-remove"
-                        data-testid="remove-managed-safe"
-                        type="button"
-                        aria-label={`Remove ${saved.name} from this browser`}
-                        onClick={() => removeManagedSafe(saved)}
+                      <details
+                        className="disclosure managed-safe-actions"
+                        data-testid="managed-safe-actions"
                       >
-                        Remove
-                      </button>
+                        <summary
+                          aria-label={`Actions for ${saved.name}`}
+                          aria-describedby={`managed-safe-identity-${saved.id}`}
+                        >
+                          Actions
+                        </summary>
+                        <div className="managed-safe-action-controls">
+                          {editingSavedId !== saved.id && (
+                            <button
+                              className="text-button managed-rename"
+                              data-testid="edit-safe-name"
+                              type="button"
+                              aria-label={`Rename ${saved.name}`}
+                              onClick={() => editSavedName(saved)}
+                            >
+                              Rename
+                            </button>
+                          )}
+                          <button
+                            className="text-button managed-remove"
+                            data-testid="remove-managed-safe"
+                            type="button"
+                            aria-label={`Remove ${saved.name} from this browser`}
+                            aria-describedby={`managed-safe-identity-${saved.id}`}
+                            onClick={() => removeManagedSafe(saved)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </details>
                     </li>
                   ))}
                 </ul>

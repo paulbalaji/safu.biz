@@ -1978,3 +1978,10 @@ covers token/NFT/transfer data; [ERC-4626](https://eips.ethereum.org/EIPS/eip-46
 allows explicit vault accounting reads through existing RPC. Broad discovery needs
 a separately qualified provider, such as [Zerion complex positions](https://developers.zerion.io/api-reference/wallets/get-wallet-fungible-positions).
 Documented capability does not establish actual funded coverage or entitlement.
+
+- [ ] Clean Site output before cached restoration. An incremental warm build
+      restored the current fourteen site files over an older output directory
+      and left one unused stylesheet. Direct Site builds and strict release
+      inventories remain correct; qualify a shared cleanup fix with direct,
+      cold-cache and warm-cache sentinel checks before calling cache output
+      clean.
