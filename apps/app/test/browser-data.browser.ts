@@ -194,6 +194,18 @@ try {
           await page.getByTestId("manage-safes").click();
           await page.getByTestId("manage-safes-view").waitFor();
           const transferPanel = page.getByTestId("browser-data-transfer");
+          const importDetails = transferPanel.getByTestId("browser-data-import");
+          const importSummary = importDetails.locator(":scope > summary");
+          const importInput = transferPanel.getByTestId("browser-data-file");
+          const retainedImportInput = await importInput.elementHandle();
+          assert.ok(retainedImportInput);
+          assert.equal(await importDetails.getAttribute("open"), null);
+          assert.equal(await importInput.isVisible(), false);
+          assert.equal(
+            await transferPanel.getByRole("button", { name: "Export JSON" }).isVisible(),
+            true,
+          );
+          assert.equal(await transferPanel.locator(".browser-data-boundary").isVisible(), true);
           const beforeLocalWork = calls.length;
           const downloadPromise = page.waitForEvent("download");
           await transferPanel.getByRole("button", { name: "Export JSON" }).click();
@@ -221,8 +233,73 @@ try {
             ],
           });
           const beforePreview = await stored(page);
-          await transferPanel.getByTestId("browser-data-file").setInputFiles(importFile);
-          await transferPanel.getByTestId("browser-data-preview").waitFor();
+          await transferPanel.getByRole("button", { name: "Export JSON" }).focus();
+          await page.keyboard.press(
+            engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+          );
+          assert.equal(
+            await importSummary.evaluate((node) => node === document.activeElement),
+            true,
+          );
+          await page.keyboard.press("Enter");
+          await importInput.waitFor();
+          await importInput.setInputFiles(importFile);
+          const importPreview = transferPanel.getByTestId("browser-data-preview");
+          await importPreview.waitFor();
+          const previewText = await importPreview.innerText();
+          const selectedImportFile = await importInput.evaluateHandle((input) => {
+            if (!(input instanceof HTMLInputElement))
+              throw new Error("Expected the native file input");
+            const selected = input.files?.item(0);
+            if (!selected) throw new Error("Expected the selected import file");
+            return selected;
+          });
+          await importSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await importDetails.getAttribute("open"), null);
+          assert.equal(await importInput.isVisible(), false);
+          assert.equal(
+            await importPreview.isVisible(),
+            true,
+            "Import decisions stay visible when the chooser is closed",
+          );
+          assert.equal(await importPreview.innerText(), previewText);
+          assert.equal(
+            await importPreview.evaluate((node) => node.closest(".browser-data-import") === null),
+            true,
+          );
+          assert.equal(await transferPanel.getByTestId("apply-browser-data").isVisible(), true);
+          assert.equal(
+            await importPreview.getByRole("button", { name: "Cancel", exact: true }).isVisible(),
+            true,
+          );
+          assert.equal(
+            await importInput.evaluate(
+              (input, selected) =>
+                input instanceof HTMLInputElement && input.files?.item(0) === selected,
+              selectedImportFile,
+            ),
+            true,
+            "Collapsing the chooser keeps the selected File object",
+          );
+          assert.deepEqual(await stored(page), beforePreview);
+          assert.equal(
+            calls.length,
+            beforeLocalWork,
+            "Import disclosure and preview add no API calls",
+          );
+          assert.deepEqual(wallet, []);
+          await page.keyboard.press("Enter");
+          await importInput.waitFor();
+          assert.equal(
+            await retainedImportInput.evaluate(
+              (node) => node === document.querySelector("[data-testid=browser-data-file]"),
+            ),
+            true,
+            "The native file input stays mounted across close and reopen",
+          );
+          assert.equal(await importPreview.innerText(), previewText);
+          await selectedImportFile.dispose();
           assert.deepEqual(
             await stored(page),
             beforePreview,
@@ -378,6 +455,20 @@ try {
             assert.equal((await transferPanel.innerText()).includes("\u202e"), false);
             assert.deepEqual(await stored(page), beforeMalformed);
           }, Promise.resolve());
+          await importSummary.focus();
+          await page.keyboard.press("Enter");
+          assert.equal(await importDetails.getAttribute("open"), null);
+          const refusedImport = transferPanel.getByTestId("browser-data-error");
+          assert.equal(
+            await refusedImport.isVisible(),
+            true,
+            "A refused import stays visible with the chooser closed",
+          );
+          assert.equal(
+            await refusedImport.evaluate((node) => node.closest(".browser-data-import") === null),
+            true,
+          );
+          assert.deepEqual(await stored(page), beforeMalformed);
           assert.equal(
             calls.length,
             beforeLocalWork,
@@ -391,7 +482,7 @@ try {
           await page.getByTestId("account-contacts-nav").click();
           await page.getByTestId("contacts-page").waitFor();
           const browserDataDetails = page.locator("details.browser-data-entry");
-          await browserDataDetails.locator("summary").click();
+          await browserDataDetails.locator(":scope > summary").click();
           await browserDataDetails.getByTestId("browser-data-transfer").waitFor();
           assert.equal(
             calls.length,
