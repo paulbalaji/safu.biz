@@ -86,7 +86,8 @@ const ledger: { name: string; path: string; query: string; body: unknown }[] = [
   wallet: { name: string; method: string }[] = [],
   errors: string[] = [],
   external: string[] = [],
-  results: unknown[] = [];
+  results: unknown[] = [],
+  executionPresentation: unknown[] = [];
 // The full matrix has 162 three-read identity observations, 28 permissions and 14 explicit sends.
 type PreparationResponse = { path: string; status: number; finished: boolean; error?: string };
 const preparationCases = new WeakMap<Page, { name: string; responses: PreparationResponse[] }>();
@@ -598,6 +599,141 @@ async function ready(f: Awaited<ReturnType<typeof start>>) {
     false,
   );
 }
+async function captureExecutionPalettes(page: Page, name: string) {
+  const screenshotDirectory = output;
+  assert.ok(screenshotDirectory);
+  const before = { api: ledger.length, wallet: wallet.length };
+  assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
+  await page.screenshot({ path: resolve(screenshotDirectory, `${name}.png`), fullPage: true });
+  await page.getByRole("button", { name: "Use light theme", exact: true }).click();
+  await page.clock.runFor(32);
+  await page.screenshot({
+    path: resolve(screenshotDirectory, `${name}-light.png`),
+    fullPage: true,
+  });
+  await page.getByRole("button", { name: "Use dark theme", exact: true }).click();
+  await page.clock.runFor(32);
+  assert.deepEqual(
+    { api: ledger.length, wallet: wallet.length },
+    before,
+    "Palette captures add no transport or wallet work",
+  );
+}
+
+async function exerciseExecutionDisclosure(f: Awaited<ReturnType<typeof start>>, phase: string) {
+  assert.ok(
+    [
+      "chromium-checking",
+      "chromium-failed",
+      "chromium-checked",
+      "chromium-waiting-wallet",
+      "webkit-checking",
+      "webkit-failed",
+      "webkit-checked",
+      "webkit-waiting-wallet",
+    ].includes(phase),
+    "Only the four exercised lifecycle phases have defined action availability",
+  );
+  const waitingForWallet = phase === "chromium-waiting-wallet" || phase === "webkit-waiting-wallet";
+  const panel = f.page.getByTestId("execution-actions");
+  const details = panel.getByTestId("execution-details");
+  const summary = panel.getByTestId("execution-details-summary");
+  const node = await details.elementHandle();
+  assert.ok(node);
+  const snapshot = async () => ({
+    api: f.requests.length,
+    wallet: f.calls.slice(),
+    hash: await f.page.getByTestId("proposal-hash").textContent(),
+    signatures: await f.page.getByTestId("signature-output").inputValue(),
+    storage: await f.page.evaluate(() => JSON.stringify(Object.entries(localStorage).sort())),
+  });
+  const before = await snapshot();
+  assert.equal(await details.getAttribute("open"), "");
+  await summary.focus();
+  await summary.press("Enter");
+  await f.page.clock.runFor(32);
+  assert.equal(await details.getAttribute("open"), null, `${phase}: a native close is honored`);
+  assert.equal(await node.evaluate((element) => element.isConnected), true);
+  assert.equal(
+    await summary.evaluate(
+      (element) => element === document.activeElement && element.matches(":focus-visible"),
+    ),
+    true,
+  );
+  await ["simulate-execution", "execute-transaction", "automatic-execution-status"].reduce<
+    Promise<void>
+  >(async (previous, testid) => {
+    await previous;
+    assert.equal(
+      await panel.getByTestId(testid).isVisible(),
+      true,
+      `${phase}: ${testid} remains visible with details closed`,
+    );
+  }, Promise.resolve());
+  const payerIdentity = panel.locator(".execution-sender code");
+  assert.equal((await payerIdentity.textContent())?.trim(), payer.address);
+  assert.equal(await payerIdentity.isVisible(), true);
+  const changeWallet = panel.getByTestId("execution-connect-wallet");
+  assert.equal(
+    await changeWallet.count(),
+    waitingForWallet ? 0 : 1,
+    "A pending submission intentionally removes the Change wallet action",
+  );
+  if (!waitingForWallet) {
+    assert.equal(await changeWallet.isVisible(), true);
+    assert.equal(await changeWallet.locator("xpath=ancestor::details").count(), 0);
+  }
+  await [payerIdentity, panel.getByTestId("execute-transaction")].reduce<Promise<void>>(
+    async (previous, locator) => {
+      await previous;
+      assert.equal(await locator.locator("xpath=ancestor::details").count(), 0);
+    },
+    Promise.resolve(),
+  );
+  if ((await panel.getByTestId("execution-error").count()) > 0)
+    assert.equal(await panel.getByTestId("execution-error").isVisible(), true);
+  if ((await panel.getByTestId("simulation-non-guarantee").count()) > 0) {
+    assert.equal(await panel.getByTestId("simulation-non-guarantee").isVisible(), true);
+    assert.equal(await panel.getByText("Simulation passed", { exact: true }).isVisible(), true);
+  }
+  await summary.press("Enter");
+  await f.page.clock.runFor(32);
+  assert.equal(await details.getAttribute("open"), "");
+  assert.equal(await node.evaluate((element) => element.isConnected), true);
+  assert.equal(
+    await summary.evaluate(
+      (element) => element === document.activeElement && element.matches(":focus-visible"),
+    ),
+    true,
+  );
+  if ((await panel.getByTestId("simulation-non-guarantee").count()) > 0) {
+    await Object.entries({
+      Executor: payer.address,
+      "Block hash": blockHash,
+      "Gas limit": "300000 gas units",
+      "Gas price": "1 wei per gas",
+    }).reduce<Promise<void>>(async (previous, [label, value]) => {
+      await previous;
+      const field = details.getByText(label, { exact: true }).locator("..").locator("dd");
+      assert.equal((await field.textContent())?.trim(), value);
+      assert.equal(await field.isVisible(), true);
+    }, Promise.resolve());
+  }
+  assert.deepEqual(
+    await snapshot(),
+    before,
+    `${phase}: native disclosure toggles preserve canonical fields, stored state and exact transport`,
+  );
+  executionPresentation.push({
+    phase,
+    nativeCloseHonored: true,
+    sameDetailsNode: true,
+    focusVisible: true,
+    actionsAndPayerOutsideDetails: true,
+  });
+  await node.dispose();
+}
+
 async function toggleApprovalTools(f: Awaited<ReturnType<typeof start>>) {
   await exact(f.page);
   const manage = f.page.getByTestId("collection-manage");
@@ -698,10 +834,7 @@ try {
               );
               const summary = await f.page.getByTestId("execution-details-summary").boundingBox();
               assert.ok(summary && summary.height >= 44, "Disclosure keeps its touch target");
-              await f.page.screenshot({
-                path: resolve(output, `${engine}-${width}-deferred.png`),
-                fullPage: true,
-              });
+              await captureExecutionPalettes(f.page, `${engine}-${width}-deferred`);
               await imports(f.page);
               await f.page.clock.runFor(300);
               assert.equal(f.count("/api/proposal/simulate"), 0, "Readiness is debounced");
@@ -717,10 +850,25 @@ try {
                 f.calls.some((entry) => /sign|send|switch/i.test(entry.method)),
                 false,
               );
-              await f.page.screenshot({
-                path: resolve(output, `${engine}-${width}.png`),
-                fullPage: true,
+              const executionPanel = f.page.getByTestId("execution-actions");
+              const hierarchy = await executionPanel.evaluate((element) => {
+                const action = element.querySelector("[data-testid=execute-transaction]");
+                const details = element.querySelector("[data-testid=execution-details]");
+                const payerElement = element.querySelector(".execution-sender");
+                if (!action || !details || !payerElement)
+                  throw new Error("Checked execution decision is incomplete");
+                return {
+                  actionBottom: action.getBoundingClientRect().bottom,
+                  detailsTop: details.getBoundingClientRect().top,
+                  payerVisible: payerElement.getClientRects().length > 0,
+                  actionHeight: action.getBoundingClientRect().height,
+                };
               });
+              assert.ok(hierarchy.actionBottom <= hierarchy.detailsTop);
+              assert.ok(hierarchy.actionHeight >= 44);
+              assert.equal(hierarchy.payerVisible, true);
+              executionPresentation.push({ engine, width, hierarchy });
+              await captureExecutionPalettes(f.page, `${engine}-${width}`);
               results.push({ engine, width, requests: f.requests, wallet: f.calls });
             } finally {
               f.releaseSimulation();
@@ -865,6 +1013,7 @@ try {
                   true,
                   "The automatic check does not move disclosure focus",
                 );
+                await exerciseExecutionDisclosure(f, `${engine}-checking`);
                 await toggleApprovalTools(f);
                 await readySummary.focus();
 
@@ -888,6 +1037,7 @@ try {
                   true,
                   "A failed check does not move focus to the document body",
                 );
+                await exerciseExecutionDisclosure(f, `${engine}-failed`);
                 await toggleApprovalTools(f);
                 await readySummary.focus();
 
@@ -920,6 +1070,7 @@ try {
                   0,
                   "The checked status remains visible outside the disclosure",
                 );
+                await exerciseExecutionDisclosure(f, `${engine}-checked`);
                 await toggleApprovalTools(f);
                 await readySummary.focus();
 
@@ -956,6 +1107,7 @@ try {
                   0,
                   "The wallet-waiting status remains visible outside the disclosure",
                 );
+                await exerciseExecutionDisclosure(f, `${engine}-waiting-wallet`);
                 await toggleApprovalTools(f);
                 await readySummary.focus();
                 f.releaseSend();
@@ -1271,6 +1423,11 @@ try {
   assert.deepEqual(external, []);
   if (!only) {
     assert.equal(results.length, 28);
+    assert.equal(
+      executionPresentation.length,
+      16,
+      "Eight width decisions and eight held-lifecycle disclosure checks",
+    );
     assert.equal(wallet.length, walletBudget);
     assert.deepEqual(
       Object.fromEntries(
@@ -1286,7 +1443,14 @@ try {
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(
-      { base: "8e35ce262ff0b1fabf17b897d41526070fdd8f08", dist, results, errors, external },
+      {
+        base: "8e35ce262ff0b1fabf17b897d41526070fdd8f08",
+        dist,
+        results,
+        executionPresentation,
+        errors,
+        external,
+      },
       null,
       2,
     ),
