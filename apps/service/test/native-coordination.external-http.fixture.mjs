@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { Agent, request as openRequest } from "node:http";
 import { createRequire } from "node:module";
+import { Socket } from "node:net";
 import { mkdtemp, readFile, writeFile, mkdir, lstat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -12,8 +13,21 @@ import { z } from "zod";
 
 // Separate real external-HTTP consumer. Never falls back from the preserved
 // Wrangler default failure or substitutes an in-isolate dispatchFetch request.
-const completedBody = process.argv[2] === "--completed-body-cancellation";
-assert.deepEqual(process.argv.slice(2), completedBody ? ["--completed-body-cancellation"] : []);
+const requestedProfile = process.argv[2];
+const completedProfiles = [
+  "--completed-body-cancellation",
+  "--completed-body-direct-socket",
+  "--completed-body-direct-reset",
+  "--completed-body-entry-reset",
+];
+const completedBody = completedProfiles.includes(requestedProfile);
+const resetSocket =
+  requestedProfile === "--completed-body-direct-reset" ||
+  requestedProfile === "--completed-body-entry-reset";
+const directSocket =
+  requestedProfile === "--completed-body-direct-socket" ||
+  requestedProfile === "--completed-body-direct-reset";
+assert.deepEqual(process.argv.slice(2), completedBody ? [requestedProfile] : []);
 const service = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const localRequire = createRequire(import.meta.url);
 const wranglerRequire = createRequire(localRequire.resolve("wrangler/package.json"));
@@ -57,6 +71,7 @@ const snapshot = () =>
 const before = await snapshot();
 let fixture;
 let origin;
+let ingress;
 let calls = 0;
 let responseBytes = 0;
 let outboundCalls = 0;
@@ -387,8 +402,23 @@ function beginCompleted(submission, upload) {
     completed,
     abort() {
       assert(socket && !socket.destroyed && request.writableEnded);
-      row.abortCommandAt = Date.now();
-      socket.destroy(); // Actual external TCP socket, not only an AbortController.
+      if (resetSocket && upload === "A") {
+        assert(
+          socket instanceof Socket &&
+            !socket.connecting &&
+            socket.remoteAddress === "127.0.0.1" &&
+            socket.remoteFamily === "IPv4" &&
+            typeof socket.resetAndDestroy === "function",
+          "Reset requires the actual connected owned loopback TCP socket",
+        );
+        row.abortMethod = "resetAndDestroy";
+        row.abortCommandAt = Date.now();
+        socket.resetAndDestroy(); // Node's explicit TCP RST operation; no injected signal.
+      } else {
+        if (resetSocket) row.abortMethod = "destroy";
+        row.abortCommandAt = Date.now();
+        socket.destroy(); // Actual external TCP socket, not only an AbortController.
+      }
     },
     dispose() {
       clearTimeout(timeout);
@@ -474,7 +504,7 @@ async function completedBodyCancellation() {
     left: left.row,
     rpcEvents,
     limitation:
-      "Only this normal-Miniflare custom-outbound boundary is measured; no production Request.signal or arbitrary-provider propagation guarantee. Fallback recovery is not cancellation PASS. Post-commit disconnect uncertainty remains separate.",
+      "Only this owned local custom-outbound boundary is measured; no production Request.signal or arbitrary-provider propagation guarantee. Fallback recovery is not cancellation PASS. Post-commit disconnect uncertainty remains separate.",
   });
   let right;
   const held = (row) =>
@@ -719,6 +749,7 @@ try {
         },
         dev: {
           rootPath: service,
+          ...(directSocket ? { unsafeDirectSockets: [{ host: "127.0.0.1", port: 0 }] } : {}),
           cacheAPI: false,
           unsafeRegisterWorker: false,
           outboundService: {
@@ -735,7 +766,20 @@ try {
       },
     ],
   });
-  const ready = new URL((await fixture.ready).href);
+  const normalReady = new URL((await fixture.ready).href);
+  const ready = directSocket
+    ? new URL((await fixture.unsafeGetDirectURL("safu-native-coordination-local-proof")).href)
+    : normalReady;
+  if (directSocket) {
+    assert.notEqual(
+      ready.origin,
+      normalReady.origin,
+      "A distinct direct worker socket is required",
+    );
+    ingress = { kind: "direct-user-worker", origin: ready.origin, entryOrigin: normalReady.origin };
+  } else if (requestedProfile === "--completed-body-entry-reset") {
+    ingress = { kind: "normal-entry", origin: ready.origin, entryOrigin: normalReady.origin };
+  }
   assert.equal(ready.protocol, "http:");
   assert.equal(ready.hostname, "127.0.0.1");
   assert(
@@ -834,8 +878,9 @@ try {
   const report = {
     passed: !failure,
     failure: failure ?? null,
-    scope:
-      "Normal Miniflare external HTTP listener to actual gateway/SQLite DO; not Wrangler-frontdoor or production ingress.",
+    scope: directSocket
+      ? "Owned direct user-worker TCP socket to actual gateway/SQLite DO; bypasses Miniflare entry worker, not production ingress."
+      : "Normal Miniflare external HTTP listener to actual gateway/SQLite DO; not Wrangler-frontdoor or production ingress.",
     startedAt,
     elapsedMs: Date.now() - startedAt,
     limits: { workMs: 45000, requests: 32, responseBytes: 65536, cellResponseBytes: 4096 },
@@ -849,7 +894,8 @@ try {
     after,
     ...(completedBody
       ? {
-          profile: "completed-body-cancellation",
+          profile: requestedProfile.slice(2),
+          ...(ingress ? { ingress } : {}),
           outboundBytes,
           rpcEvents,
           rpcTargetChecks,
