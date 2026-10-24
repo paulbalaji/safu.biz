@@ -1,5 +1,9 @@
 # Next normal-flow acceptance — 23 October 2026
 
+The dated sections below preserve their original source and release identities.
+The Browser data section records the additional 24 October reference and locally
+qualified counterpart; it does not replace the frozen atlas or its gap counts.
+
 This records a scoped hosted reference capture and its remaining comparison gates. The current Safu
 comparison baseline is released commit `63aeaf323259644a7548f6594705d1f144bbccee`.
 The next integration may change independently; its future screenshots must bind
@@ -197,3 +201,41 @@ merged-main checks. The App deployed as Worker
 and before/after protected, retained and disabled-route checks passed. Original
 retained bytes and expiry were preserved. Full route, device and public-chain
 acceptance remain separate.
+
+## Browser data reference and backup-first counterpart — 24 October 2026
+
+One fresh anonymous hosted Safe context completed the observed local-data export
+flow at 1280 and 390 px. Four before/after images and one 468-byte JSON download
+were retained. The export button was earned from its actual Data-export heading,
+explanatory copy and displayed filename; one native click produced the matching
+local Blob download. Visible hosted version was v1.104.1; the hosted commit is
+unknown and remains separate from the local tool checkout identity.
+
+The bounded run completed in 4.591 seconds with 210 request attempts and
+10,314,237 observed response bytes. Prohibited requests were blocked. No wallet,
+provider, contact save, import/apply, pending-clear or transaction action occurred.
+The mobile connection-error toast and clipped horizontal Settings tabs remain
+in the images. The download was parsed for bounded generic JSON shape only; it
+establishes neither Safe/Safu format compatibility nor complete workflow parity.
+The frozen 501-image atlas and 26-page / 13-workflow gaps are unchanged.
+
+The Safu counterpart keeps backup visible and puts only the unused import chooser
+and routine instruction inside an initially closed native disclosure. The input
+stays mounted; reading, preview counts, Apply/Cancel, conflicts, errors, status,
+bookmark recovery and export exclusions remain outside that inner disclosure.
+Collapse/reopen preserves the selected File, input identity and preview without
+storage, API or wallet changes. Two decorative inner rules are removed while
+headings, spacing, warnings and the outer card remain.
+
+Fresh original BrowserData4 and Contacts6 campaigns passed before and after the
+change. Both candidate reports exactly match their baselines: 24 and 78 controlled
+API requests, respectively, with no wallet or external request. All twenty
+candidate images were personally reviewed, alongside selected fresh baseline
+pairs. The original import/export, stale-peer, partial-write, unreadable-data,
+repair, keyboard, geometry and refusal assertions remain. Existing narrow
+full-page images retain fixed-navigation capture stitching; they do not establish
+universal viewport fit or a new mobile regression.
+
+This is local functional and visual qualification. Integrated source/main CI,
+immutable release reproduction and live deployment remain separate gates. No
+third-party implementation or format bridge is introduced.
