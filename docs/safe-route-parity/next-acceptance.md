@@ -248,7 +248,7 @@ format bridge is introduced.
 ## Manage Safes actions — 24 October 2026
 
 The released Browser data counterpart remains visible below local account
-management. A locally qualified change puts each account's existing Rename and
+management. PR #210 puts each account's existing Rename and
 Remove controls under native Actions while keeping its full address, network,
 name, active editor and errors outside that disclosure. Native toggles preserve
 header geometry, focus and stored bytes. Rename errors use the existing name
@@ -267,4 +267,7 @@ candidate shows “Enter an account name.”
 These are local synthetic counterparts. They do not add genuine hosted Safe
 coverage, alter the frozen 501-image atlas or close its 26-page / 13-workflow
 gaps. The rebased App and fixture bytes match the qualified candidate.
-Source/main CI, immutable release and deployment remain separate acceptance gates.
+All sixteen source and sixteen distinct main checks passed. The immutable build
+matched the qualified source and assets; App deployment passed 140 exact public
+asset reads and protected/retained/disabled-route readbacks. Physical-wallet and
+public-chain execution remain separate acceptance gates.

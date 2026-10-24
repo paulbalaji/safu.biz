@@ -7,6 +7,7 @@ const script = fileURLToPath(import.meta.url);
 const repository = resolve(dirname(script), "..");
 const outputs = Object.freeze({
   app: "apps/app/dist",
+  site: "apps/site/dist",
   "service-assets": "apps/service/.cloudflare/output/v0/workers/default/assets",
 });
 

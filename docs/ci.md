@@ -51,11 +51,21 @@ Only `checks` needs full history for the quality ratchet; the independent secret
 scan also retains full history. Every build job checks that manifests, locks and
 the quality baseline remained unchanged in its own checkout.
 
-App build output and the service's staged static assets are cleared before a
-Turbo cache restore as well as a fresh build. The uncached cleanup prerequisites
+App and Site build output and the service's staged static assets are cleared
+before a Turbo cache restore as well as a fresh build. The uncached cleanup prerequisites
 use a shared static-target cleaner; they cannot select an arbitrary directory.
 Existing path components must be real directories rather than symlinks. Missing
 generated directories are allowed, while missing workspace roots refuse.
+
+The Site package manifest is part of the quality-policy hash. Its build-script
+change uses the exact reviewed old:new migration pair in Depot; the baseline
+source scope and empty finding set, scanner, dependencies and native check
+commands remain unchanged.
+
+Site also invokes the same cleaner before direct Astro builds. Its target is
+only `apps/site/dist`; marketing compilation, local state, public assets and
+source remain outside it. This prevents an unused stylesheet from surviving
+when Turbo restores a newer Site bundle over an older output directory.
 
 The service build script also invokes its cleanup directly because recursive
 pnpm builds, including `deploy:app`, do not execute Turbo's prerequisites. Only

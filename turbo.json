@@ -15,6 +15,15 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "@safu/site#clean-build-outputs": {
+      "cache": false,
+      "inputs": ["$TURBO_ROOT$/scripts/clean-build-output.mjs"],
+      "outputs": []
+    },
+    "@safu/site#build": {
+      "dependsOn": ["^build", "clean-build-outputs"],
+      "outputs": ["dist/**"]
+    },
     "@safu/app#clean-build-outputs": {
       "cache": false,
       "inputs": ["$TURBO_ROOT$/scripts/clean-build-output.mjs"],

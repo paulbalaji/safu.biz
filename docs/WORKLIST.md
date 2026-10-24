@@ -1984,4 +1984,6 @@ Documented capability does not establish actual funded coverage or entitlement.
       and left one unused stylesheet. Direct Site builds and strict release
       inventories remain correct; qualify a shared cleanup fix with direct,
       cold-cache and warm-cache sentinel checks before calling cache output
-      clean.
+      clean. Local direct, cold-miss and warm-hit checks now pass with
+      all fourteen output hashes unchanged. Thirteen refusal/cleanup tests and
+      workspace checks, tests and build pass; source/main CI and merge remain.
