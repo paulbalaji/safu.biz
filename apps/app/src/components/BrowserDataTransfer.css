@@ -53,6 +53,16 @@
 .browser-data-boundary {
   font-size: var(--text-xs);
 }
+.browser-data-transfer > .browser-data-import > summary:hover {
+  background: transparent;
+}
+.browser-data-transfer > .browser-data-import > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-focus-hover);
+  outline-offset: -1px;
+}
+.browser-data-import > .browser-data-file {
+  margin-top: var(--space-2);
+}
 .browser-data-file {
   display: grid;
   gap: var(--space-1);
@@ -62,6 +72,9 @@
 .browser-data-file + .field-note {
   margin: 0;
 }
+.browser-data-import > .field-note {
+  margin-top: var(--space-2);
+}
 .browser-data-file input {
   min-width: 0;
   max-width: 100%;
@@ -70,7 +83,6 @@
   display: grid;
   gap: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
 }
 .browser-data-preview ul {
   display: grid;
@@ -113,7 +125,6 @@
 }
 .bookmark-recovery {
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
 }
 .bookmark-recovery h3,
 .bookmark-recovery p,

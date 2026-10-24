@@ -260,7 +260,99 @@ try {
           const browserDataSummary = browserData.locator(":scope > summary");
           await browserDataSummary.focus();
           await page.keyboard.press("Enter");
-          await browserData.getByTestId("browser-data-file").waitFor();
+          const importDetails = browserData.getByTestId("browser-data-import");
+          const importSummary = importDetails.locator(":scope > summary");
+          const importInput = browserData.getByTestId("browser-data-file");
+          const retainedImportInput = await importInput.elementHandle();
+          assert.ok(retainedImportInput);
+          assert.equal(await importDetails.getAttribute("open"), null);
+          assert.equal(await importInput.isVisible(), false);
+          assert.equal(
+            await browserData.getByRole("button", { name: "Export JSON" }).isVisible(),
+            true,
+          );
+          const beforeBrowserDataStorage = await page.evaluate(() => ({
+            safes: localStorage.getItem("safu.saved-safes.v1"),
+            contacts: localStorage.getItem("safu.contacts.v1"),
+          }));
+          const measureImportSummary = () =>
+            importSummary.evaluate((summary) => {
+              const bounds = summary.getBoundingClientRect();
+              const panel = summary.closest(".browser-data-transfer");
+              if (!panel) throw new Error("Browser-data panel is missing");
+              const parent = panel.getBoundingClientRect();
+              const style = getComputedStyle(summary);
+              return {
+                x: bounds.x - parent.x,
+                y: bounds.y - parent.y,
+                width: bounds.width,
+                height: bounds.height,
+                background: style.backgroundColor,
+                outlineWidth: style.outlineWidth,
+                outlineOffset: style.outlineOffset,
+                outlineStyle: style.outlineStyle,
+                outlineColor: style.outlineColor,
+                focused: summary === document.activeElement,
+                focusVisible: summary.matches(":focus-visible"),
+              };
+            });
+          const importClosed = await measureImportSummary();
+          assert.ok(importClosed.height >= 44);
+          await importSummary.hover();
+          const importHovered = await measureImportSummary();
+          assert.equal(importHovered.background, importClosed.background);
+          assert.equal(importHovered.outlineWidth, "1px");
+          assert.equal(importHovered.outlineStyle, "solid");
+          assert.equal(importHovered.outlineOffset, "-1px");
+          assert.notEqual(importHovered.outlineColor, "rgba(0, 0, 0, 0)");
+          await browserData.getByRole("button", { name: "Export JSON" }).focus();
+          await page.keyboard.press(
+            engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab",
+          );
+          const importFocused = await measureImportSummary();
+          assert.equal(importFocused.focused, true);
+          assert.equal(importFocused.focusVisible, true);
+          assert.equal(importFocused.outlineWidth, "2px");
+          assert.equal(importFocused.outlineOffset, "2px");
+          await page.screenshot({
+            path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
+            fullPage: true,
+          });
+          await page.keyboard.press("Enter");
+          await importInput.waitFor();
+          const importOpened = await measureImportSummary();
+          await page.keyboard.press("Enter");
+          const importReclosed = await measureImportSummary();
+          assert.equal(await importDetails.getAttribute("open"), null);
+          assert.equal(await importInput.isVisible(), false);
+          for (const focusedState of [importFocused, importOpened, importReclosed]) {
+            assert.equal(focusedState.focused, true);
+            assert.equal(focusedState.focusVisible, true);
+            assert.equal(focusedState.outlineWidth, "2px");
+            assert.equal(focusedState.outlineStyle, "solid");
+            assert.equal(focusedState.outlineOffset, "2px");
+            assert.equal(focusedState.background, importClosed.background);
+          }
+          for (const measured of [importHovered, importFocused, importOpened, importReclosed]) {
+            for (const key of ["x", "y", "width", "height"] as const) {
+              assert.ok(Math.abs(measured[key] - importClosed[key]) <= 0.5);
+            }
+          }
+          await page.keyboard.press("Enter");
+          await importInput.waitFor();
+          assert.equal(
+            await retainedImportInput.evaluate(
+              (node) => node === document.querySelector("[data-testid=browser-data-file]"),
+            ),
+            true,
+          );
+          assert.deepEqual(
+            await page.evaluate(() => ({
+              safes: localStorage.getItem("safu.saved-safes.v1"),
+              contacts: localStorage.getItem("safu.contacts.v1"),
+            })),
+            beforeBrowserDataStorage,
+          );
           const browserDataControls = await browserData.evaluate((element) => {
             const input = element.querySelector<HTMLInputElement>('input[type="file"]');
             const button = element.querySelector<HTMLButtonElement>("button");
@@ -289,10 +381,6 @@ try {
           assert.ok(browserDataControls.exportHeight >= 44, "Export has a 44px target");
           assert.ok(browserDataControls.controlsFit && browserDataControls.pageFits);
           assert.equal(browserDataControls.fileInputVisible, true);
-          await page.screenshot({
-            path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
-            fullPage: true,
-          });
           await browserDataSummary.click();
           assert.equal(calls.length, beforeContacts, "Browser-data disclosure adds no API work");
           await page.getByTestId("contact-name").fill("Recipient treasury");

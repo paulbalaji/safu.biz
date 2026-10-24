@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #206](https://github.com/paulbalaji/safu.biz/pull/206), `dce94e8399a3015228d36c37e2362f2fc391a168`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #207](https://github.com/paulbalaji/safu.biz/pull/207), `3649d93da0beb1a4e1bc198018bcd4a0acf3daaa`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #205](https://github.com/paulbalaji/safu.biz/pull/205), main `0bc88c1535434a01406b709e831ada71c036daa2`, Worker `b1f5c2e2-65a4-47cd-ad27-bfccf53857c4` at 100% traffic. |
 | Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
@@ -45,6 +45,22 @@ immutable merged-main build reproduced all qualified source and output, and
 deployment passed all 140 exact public asset reads and before/after protected,
 retained and disabled-route checks. Original retained bytes and expiry survived.
 These controlled checks do not establish physical-wallet or public-chain execution.
+
+The next Browser data change has local qualification. Backup stays visible;
+only the unused file chooser and routine import instruction start collapsed.
+The native input remains mounted. Reading, preview counts, Apply/Cancel,
+conflicts, errors, recovery and export limits stay outside that chooser, and
+disclosure actions do not write stored data or start requests. Two decorative
+inner dividers are removed without changing headings or spacing.
+
+The original BrowserData and Contacts campaigns passed ten Chromium/WebKit
+contexts with twenty fresh captures. Their original reports exactly match
+fresh baselines: 24 and 78 API calls, respectively, with no wallet or external
+requests. Existing import, stale-peer, partial-write, recovery and refusal
+assertions remain. Required local checks, workspace tests and build passed;
+source/main CI, immutable reproduction and deployment are separate next gates.
+The [reference comparison](safe-route-parity/next-acceptance.md) records the
+genuine hosted export and its format and narrow-capture limits.
 
 PR #201 adds optional local search beside Your Safes, using the existing picker's
 name, network, chain and address matching. No matches stays distinct from no

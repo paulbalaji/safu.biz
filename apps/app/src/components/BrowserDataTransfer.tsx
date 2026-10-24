@@ -301,20 +301,23 @@ export function BrowserDataTransfer({
           )}
         </div>
       )}
-      <label className="browser-data-file">
-        <span>Import a Safu browser-data file</span>
-        <input
-          ref={fileInput}
-          data-testid="browser-data-file"
-          type="file"
-          accept="application/json,.json"
-          disabled={reading}
-          onChange={(event) => void chooseFile(event)}
-        />
-      </label>
-      <p className="field-note">
-        Import adds missing entries. Nothing is written until you review and apply it.
-      </p>
+      <details className="disclosure browser-data-import" data-testid="browser-data-import">
+        <summary>Import a Safu browser-data file</summary>
+        <label className="browser-data-file">
+          <span>Choose JSON file</span>
+          <input
+            ref={fileInput}
+            data-testid="browser-data-file"
+            type="file"
+            accept="application/json,.json"
+            disabled={reading}
+            onChange={(event) => void chooseFile(event)}
+          />
+        </label>
+        <p className="field-note">
+          Import adds missing entries. Nothing is written until you review and apply it.
+        </p>
+      </details>
       {reading && <p role="status">Reading browser data…</p>}
       {preview && (
         <div className="browser-data-preview" data-testid="browser-data-preview">
