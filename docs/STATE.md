@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), `ba392fa8eafbf84ae4cca434b54785ce863a3fba`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #208](https://github.com/paulbalaji/safu.biz/pull/208), main `821dcb4cddc11ea2398233f94a559992c5947660`, Worker `9ff20048-b5a5-4161-a890-982db6edb271` at 100% traffic. |
+| CI baseline | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), `375712d09e5aed4c380b497759c0ff41be14785f`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #210](https://github.com/paulbalaji/safu.biz/pull/210), main `375712d09e5aed4c380b497759c0ff41be14785f`, Worker `6fb724e7-085c-483d-99fd-53387b94b102` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -26,7 +26,7 @@ files. Deployment passed twenty-six exact public asset reads across both
 origins and unchanged App version, settings and disabled-route checks. No
 retained data, source job or App deployment was part of this site-only release.
 
-The next Manage Safes change has local qualification. Rename and Remove start
+PR #210 delivers the Manage Safes actions change. Rename and Remove start
 under a native Actions disclosure. Full account identity, active edits and
 errors remain visible outside it; opening controls grows downward without
 recentering the account header. Existing name constraints now give a name error
@@ -40,8 +40,22 @@ twelve images before and twelve after the change. Each profile made four chain
 configuration reads; toggles and invalid renames added no requests or stored
 writes. Native focus, hover, full identity, draft/error persistence and header
 geometry passed. Required local checks, workspace tests and build passed, and
-the final images were independently reviewed. Source/main CI, immutable release
-reproduction and live App deployment remain separate gates.
+the final images were independently reviewed. All sixteen source and sixteen
+distinct main checks passed. The immutable merged build matched all qualified
+source and outputs. Live deployment passed 140 exact public asset reads and
+before/after protected, retained and disabled-route checks. Original retained
+bytes and expiry survived without source jobs or a TTL refresh. Native
+coordination and API compatibility remain disabled.
+
+A separate Site build fix has local qualification. The shared static-target
+cleaner clears only Site output before direct builds and uncached Turbo
+restoration. Thirteen cleanup/refusal tests, a direct build and real cold-cache
+miss/warm-cache hit sentinel checks passed; all fourteen output files match the
+released marketing assets. Workspace checks, tests and build passed. The exact
+manifest-policy hash migration preserves the original scan scope, empty accepted
+findings, scanner rules, dependencies and native quality commands. Source/main
+CI and merge remain separate gates; no asset deployment is needed for this
+build-only fix.
 
 PR #203 keeps transaction headers in place when rows expand or collapse and
 removes the unintended title underline on hover. Both browser engines, themes,

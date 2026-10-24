@@ -9,6 +9,7 @@ async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "safu-clean-app-output-"));
   await mkdir(join(root, "apps/app"), { recursive: true });
   await mkdir(join(root, "apps/service"), { recursive: true });
+  await mkdir(join(root, "apps/site"), { recursive: true });
   return realpath(root);
 }
 
@@ -26,25 +27,27 @@ test("removes an existing App output tree and accepts an already clean tree", as
   }
 });
 
-test("refuses a file or symlink in place of the generated output directory", async () => {
-  const root = await fixture();
-  const outside = await mkdtemp(join(tmpdir(), "safu-clean-app-output-outside-"));
-  try {
-    const output = join(root, "apps/app/dist");
-    await writeFile(output, "not a generated directory");
-    await assert.rejects(() => cleanBuildOutput(root, "app"), /must be a directory/u);
-    await rm(output);
+for (const target of ["app", "site"]) {
+  test(`${target} refuses a file or symlink in place of the generated output directory`, async () => {
+    const root = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "safu-clean-app-output-outside-"));
+    try {
+      const output = join(root, `apps/${target}/dist`);
+      await writeFile(output, "not a generated directory");
+      await assert.rejects(() => cleanBuildOutput(root, target), /must be a directory/u);
+      await rm(output);
 
-    const marker = join(outside, "marker");
-    await writeFile(marker, "preserve");
-    await symlink(outside, output);
-    await assert.rejects(() => cleanBuildOutput(root, "app"), /must be a directory/u);
-    assert.equal(await readFile(marker, "utf8"), "preserve");
-  } finally {
-    await rm(root, { recursive: true, force: true });
-    await rm(outside, { recursive: true, force: true });
-  }
-});
+      const marker = join(outside, "marker");
+      await writeFile(marker, "preserve");
+      await symlink(outside, output);
+      await assert.rejects(() => cleanBuildOutput(root, target), /must be a directory/u);
+      assert.equal(await readFile(marker, "utf8"), "preserve");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+}
 
 test("refuses a repository reached through a symlink", async () => {
   const root = await fixture();
@@ -58,6 +61,40 @@ test("refuses a repository reached through a symlink", async () => {
     );
   } finally {
     await rm(parent, { recursive: true, force: true });
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("site cleanup removes only dist and preserves marketing compilation, state and source", async () => {
+  const root = await fixture();
+  const output = join(root, "apps/site/dist");
+  const protectedFiles = [
+    "apps/site/src/pages/index.astro",
+    "apps/site/public/favicon.svg",
+    "apps/site/deploy/marketing/.cloudflare/output/v0/config.json",
+    "apps/site/deploy/marketing/.cloudflare/local-state",
+    "apps/app/dist/assets/current.js",
+    "apps/service/.cloudflare/output/v0/workers/default/assets/current.js",
+  ];
+  try {
+    assert.equal((await cleanBuildOutput(root, "site")).removed, false);
+    await mkdir(join(output, "_astro"), { recursive: true });
+    await writeFile(join(output, "_astro/current.css"), "current");
+    await writeFile(join(output, "_astro/stale.css"), "stale");
+    await Promise.all(
+      protectedFiles.map(async (name) => {
+        await mkdir(join(root, name, ".."), { recursive: true });
+        await writeFile(join(root, name), `preserve ${name}`);
+      }),
+    );
+    assert.equal((await cleanBuildOutput(root, "site")).removed, true);
+    assert.equal((await cleanBuildOutput(root, "site")).removed, false);
+    await Promise.all(
+      protectedFiles.map(async (name) =>
+        assert.equal(await readFile(join(root, name), "utf8"), `preserve ${name}`),
+      ),
+    );
+  } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
@@ -107,11 +144,11 @@ for (const component of [
   });
 }
 
-for (const target of ["app", "service-assets"]) {
+for (const target of ["app", "site", "service-assets"]) {
   test(`${target} cleanup refuses a missing or redirected workspace root`, async () => {
     const root = await fixture();
     const outside = await mkdtemp(join(tmpdir(), "safu-clean-workspace-outside-"));
-    const workspace = join(root, "apps", target === "app" ? "app" : "service");
+    const workspace = join(root, "apps", target === "service-assets" ? "service" : target);
     try {
       await rm(workspace, { recursive: true });
       await assert.rejects(() => cleanBuildOutput(root, target), { code: "ENOENT" });
