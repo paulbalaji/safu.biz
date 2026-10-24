@@ -496,14 +496,20 @@ async function inspect(
           }
         }, Promise.resolve());
         await revealExactTransactionFields(page);
-        await page.getByRole("button", { name: "Refresh account check", exact: true }).focus();
-        await page.keyboard.press("Tab");
-        assert.equal(
-          await data
-            .locator(":scope > summary")
-            .evaluate((node) => node === document.activeElement),
-          true,
-          "Keyboard reaches transaction data after the account refresh control",
+        await data.locator(":scope > summary").focus();
+        await assertOrderedKeyboardReachability(
+          page,
+          [
+            {
+              label: "proposal export after signed fields",
+              locator: page.getByTestId("export-proposal"),
+            },
+            {
+              label: "account check after transaction data",
+              locator: page.getByRole("button", { name: "Refresh account check", exact: true }),
+            },
+          ],
+          16,
         );
         const collectionManage = page.getByTestId("collection-manage");
         const draftOptions = page.getByTestId("draft-preview-options");
@@ -639,6 +645,10 @@ async function inspect(
             page,
             [
               { label: "proposal export", locator: page.getByTestId("export-proposal") },
+              {
+                label: "account check",
+                locator: page.getByRole("button", { name: "Refresh account check", exact: true }),
+              },
               { label: "owner signing", locator: page.getByTestId("sign-proposal") },
               {
                 label: "approval management disclosure",

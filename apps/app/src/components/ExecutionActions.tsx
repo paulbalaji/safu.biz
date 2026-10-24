@@ -56,12 +56,12 @@ export function ExecutionActions({
     (!deferred || material) &&
     (!needsWallet || checking || error !== undefined || executionChecked);
   const quietDeferred = compact && deferred && !material && !busy;
-  const mustOpen = material || (!deferred && !needsWallet);
-  const [detailsOpen, setDetailsOpen] = useState(mustOpen);
+  const autoOpenDetails = material || (!deferred && !needsWallet);
+  const [detailsOpen, setDetailsOpen] = useState(autoOpenDetails);
 
   useEffect(() => {
-    if (mustOpen) setDetailsOpen(true);
-  }, [mustOpen]);
+    if (autoOpenDetails) setDetailsOpen(true);
+  }, [autoOpenDetails]);
 
   const connectionAction = onConnectWallet ? (
     <button
@@ -81,6 +81,62 @@ export function ExecutionActions({
     </button>
   ) : null;
 
+  const foregroundDecision = compact && (!deferred || material);
+  const payerIdentity = sender ? (
+    <dl className="facts execution-sender">
+      <div>
+        <dt>From wallet / network fee payer</dt>
+        <dd>
+          <code>{sender}</code>
+        </dd>
+      </div>
+    </dl>
+  ) : null;
+  const simulationResult = simulation ? (
+    <p className="simulation-result">
+      <span className="badge badge-positive">
+        <Icon name="check" size={14} /> Simulation passed
+      </span>{" "}
+      <span>At block {simulation.blockNumber}</span>
+    </p>
+  ) : null;
+  const simulationNotice = simulation ? (
+    <p className="execution-description" data-testid="simulation-non-guarantee">
+      These are the conditions checked by the simulation. State and fees can change before
+      inclusion; this result does not guarantee execution. Review the network fee in your wallet.
+    </p>
+  ) : null;
+  const executionButtons = (
+    <div className="execution-buttons" hidden={needsWallet}>
+      <button
+        type="button"
+        className={`button ${automatic || executionChecked ? "button-light" : "button-dark"}`}
+        data-testid="simulate-execution"
+        disabled={unavailable}
+        onClick={onSimulate}
+      >
+        <Icon name="refresh" />
+        {checking
+          ? "Checking execution…"
+          : automatic
+            ? error
+              ? "Retry execution check"
+              : "Check again"
+            : "Simulate execution"}
+      </button>
+      <button
+        type="button"
+        className={`button ${automatic || executionChecked ? "button-dark" : "button-light"}`}
+        data-testid="execute-transaction"
+        disabled={unavailable || !canExecute || phase !== "checked"}
+        onClick={onExecute}
+      >
+        {waiting ? "Waiting for wallet…" : "Execute with wallet"}
+        <Icon name="arrowUpRight" />
+      </button>
+    </div>
+  );
+
   return (
     <section
       className={`execution-actions panel${compact ? " execution-actions-compact" : ""}${quietDeferred ? " execution-actions-deferred" : ""}`}
@@ -88,9 +144,7 @@ export function ExecutionActions({
       aria-labelledby="execution-heading"
       aria-busy={busy || checking || waiting}
     >
-      <div
-        className={`execution-heading${quietDeferred || (compact && needsWallet) ? " sr-only" : ""}`}
-      >
+      <div className={`execution-heading${compact ? " sr-only" : ""}`}>
         <h2 id="execution-heading">Execute with collected approvals</h2>
         {!compact && (
           <span className="execution-step">
@@ -111,7 +165,7 @@ export function ExecutionActions({
             : error
               ? "Checks stopped. You can retry when ready."
               : executionChecked
-                ? "Execution checked. Review the result, then choose Execute with wallet."
+                ? "Execution checked."
                 : "Execution will be checked when the approvals and fee-paying wallet are ready."}
         </p>
       )}
@@ -121,128 +175,95 @@ export function ExecutionActions({
         </p>
       )}
       {needsWallet && connectionAction}
-      <details
-        className="disclosure execution-details"
-        data-testid="execution-details"
-        open={detailsOpen || mustOpen}
-        onToggle={(event) => {
-          if (mustOpen && !event.currentTarget.open) {
-            event.currentTarget.open = true;
-            return;
-          }
-          setDetailsOpen(event.currentTarget.open);
-        }}
+      <div
+        className="execution-content"
+        data-testid={simulation ? "simulation-summary" : undefined}
       >
-        <summary data-testid="execution-details-summary">
-          {quietDeferred
-            ? "Execution after owner approvals"
-            : deferred && !material
-              ? "Available after the checks above pass."
-              : "Execution controls and checked conditions"}
-        </summary>
-        <div className="execution-details-body">
-          {quietDeferred && (
-            <>
-              <p className="execution-description">
-                Owner approvals and transaction submission are separate actions. Execution still
-                requires its own checks and wallet submission.
-              </p>
-              {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
-            </>
-          )}
-          {!automatic && (
-            <p className="execution-description">
-              Check the exact transaction before asking your wallet to submit it. Owner approvals
-              and transaction submission are separate actions.
-            </p>
-          )}
-          {sender && (
-            <dl className="facts execution-sender">
-              <div>
-                <dt>From wallet / network fee payer</dt>
-                <dd>
-                  <code>{sender}</code>
-                </dd>
+        {foregroundDecision && (
+          <div className="execution-decision">
+            {simulationResult}
+            {sender && (
+              <div className="execution-payer">
+                {payerIdentity}
+                {!needsWallet && connectionAction}
               </div>
-            </dl>
-          )}
-          {simulation && (
-            <div className="simulation-summary" data-testid="simulation-summary">
-              <p className="simulation-result">
-                <span className="badge badge-positive">
-                  <Icon name="check" size={14} /> Simulation passed
-                </span>{" "}
-                <span>At block {simulation.blockNumber}</span>
-              </p>
-              <dl className="facts">
-                <div>
-                  <dt>Executor</dt>
-                  <dd>
-                    <code>{simulation.sender}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Block hash</dt>
-                  <dd>
-                    <code>{simulation.blockHash}</code>
-                  </dd>
-                </div>
-                <div>
-                  <dt>Gas limit</dt>
-                  <dd>
-                    <code>{simulation.gas}</code> gas units
-                  </dd>
-                </div>
-                <div>
-                  <dt>Gas price</dt>
-                  <dd>
-                    <code>{simulation.gasPrice}</code> wei per gas
-                  </dd>
-                </div>
-              </dl>
-              <p>
-                These are the conditions checked by the simulation. State and fees can change before
-                inclusion; this result does not guarantee execution. Review the network fee in your
-                wallet.
-              </p>
-            </div>
-          )}
-          {!needsWallet && connectionAction}
-          <div className="execution-buttons" hidden={needsWallet}>
-            <button
-              type="button"
-              className={`button ${automatic || executionChecked ? "button-light" : "button-dark"}`}
-              data-testid="simulate-execution"
-              disabled={unavailable}
-              onClick={onSimulate}
-            >
-              <Icon name="refresh" />
-              {checking
-                ? "Checking execution…"
-                : automatic
-                  ? error
-                    ? "Retry execution check"
-                    : "Check again"
-                  : "Simulate execution"}
-            </button>
-            <button
-              type="button"
-              className={`button ${automatic || executionChecked ? "button-dark" : "button-light"}`}
-              data-testid="execute-transaction"
-              disabled={unavailable || !canExecute || phase !== "checked"}
-              onClick={onExecute}
-            >
-              {waiting ? "Waiting for wallet…" : "Execute with wallet"}
-              <Icon name="arrowUpRight" />
-            </button>
+            )}
+            {executionButtons}
+            {simulationNotice}
           </div>
-          <p className="execution-network-note">
-            Approval files stay in this browser. Simulation shares the proposal and approvals with
-            Safu’s read service and RPC. Your wallet submits zero native value to the Safe; the
-            signed transfer value remains in the transaction fields above.
-          </p>
-        </div>
-      </details>
+        )}
+        <details
+          className="disclosure execution-details"
+          data-testid="execution-details"
+          open={detailsOpen}
+          onToggle={(event) => setDetailsOpen(event.currentTarget.open)}
+        >
+          <summary data-testid="execution-details-summary">
+            {quietDeferred
+              ? "Execution after owner approvals"
+              : deferred && !material
+                ? "Available after the checks above pass."
+                : "Execution details"}
+          </summary>
+          <div className="execution-details-body">
+            {quietDeferred && (
+              <>
+                <p className="execution-description">
+                  Owner approvals and transaction submission are separate actions. Execution still
+                  requires its own checks and wallet submission.
+                </p>
+                {disabledReason && <p className="execution-refusal">{disabledReason}</p>}
+              </>
+            )}
+            {!automatic && (
+              <p className="execution-description">
+                Check the exact transaction before asking your wallet to submit it. Owner approvals
+                and transaction submission are separate actions.
+              </p>
+            )}
+            {!foregroundDecision && payerIdentity}
+            {simulation && (
+              <div className="simulation-summary">
+                {!foregroundDecision && simulationResult}
+                <dl className="facts">
+                  <div>
+                    <dt>Executor</dt>
+                    <dd>
+                      <code>{simulation.sender}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Block hash</dt>
+                    <dd>
+                      <code>{simulation.blockHash}</code>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Gas limit</dt>
+                    <dd>
+                      <code>{simulation.gas}</code> gas units
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Gas price</dt>
+                    <dd>
+                      <code>{simulation.gasPrice}</code> wei per gas
+                    </dd>
+                  </div>
+                </dl>
+                {!foregroundDecision && simulationNotice}
+              </div>
+            )}
+            {!foregroundDecision && !needsWallet && connectionAction}
+            {!foregroundDecision && executionButtons}
+            <p className="execution-network-note">
+              Approval files stay in this browser. Simulation shares the proposal and approvals with
+              Safu’s read service and RPC. Your wallet submits zero native value to the Safe; the
+              signed transfer value remains in the transaction fields above.
+            </p>
+          </div>
+        </details>
+      </div>
     </section>
   );
 }

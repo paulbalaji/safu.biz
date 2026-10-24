@@ -4656,7 +4656,9 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         await page.waitForFunction(() =>
           [...document.querySelectorAll<HTMLButtonElement>("button")].some(
             (button) =>
-              button.getAttribute("aria-label") === "Refresh account check" && !button.disabled,
+              button.getAttribute("aria-label") === "Refresh account check" &&
+              !button.disabled &&
+              button.getAttribute("aria-disabled") !== "true",
           ),
         );
         if (mode === "future") await page.getByTestId("approval-queued").waitFor();

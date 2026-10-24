@@ -139,14 +139,20 @@ describe("deferred execution disclosure", () => {
     expect(render(overrides)).toMatch(/<details[^>]*\bopen(?:[ =>])/);
   });
 
-  it("keeps unrelated busy work deferred while preserving its safety guards", () => {
-    const markup = render({ deferred: true, busy: true });
+  it.each([false, true])(
+    "keeps unrelated busy work deferred in compact %s while preserving its safety guards",
+    (compact) => {
+      const markup = render({ deferred: true, busy: true, compact });
 
-    expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
-    expect(markup).toContain('aria-busy="true"');
-    expect(markup).toMatch(/data-testid="simulate-execution"[^>]*disabled/);
-    expect(markup).toMatch(/data-testid="execute-transaction"[^>]*disabled/);
-  });
+      expect(markup).not.toMatch(/<details[^>]*\bopen(?:[ =>])/);
+      expect(markup).toContain('aria-busy="true"');
+      expect(markup.indexOf('data-testid="execute-transaction"')).toBeGreaterThan(
+        markup.indexOf("<details"),
+      );
+      expect(markup).toMatch(/data-testid="simulate-execution"[^>]*disabled/);
+      expect(markup).toMatch(/data-testid="execute-transaction"[^>]*disabled/);
+    },
+  );
 
   it("keeps active status and errors outside the disclosure body", () => {
     const markup = render({
@@ -232,10 +238,75 @@ describe("compact Review execution hierarchy", () => {
         },
       },
     ],
-  ])("forces compact %s evidence open", (_state, overrides) => {
+  ])("initially expands compact %s evidence", (_state, overrides) => {
     const markup = render({ compact: true, deferred: true, ...overrides });
 
     expect(markup).not.toContain("execution-actions-deferred");
     expect(markup).toMatch(/<details[^>]*\bopen(?:[ =>])/);
+  });
+  it("puts checked actions and current payer before exact technical conditions", () => {
+    const sender = "0x1111111111111111111111111111111111111111";
+    const executor = "0x2222222222222222222222222222222222222222";
+    const blockHash = `0x${"ab".repeat(32)}`;
+    const markup = render({
+      compact: true,
+      phase: "checked",
+      canExecute: true,
+      sender,
+      onConnectWallet: connectWallet,
+      simulation: { blockNumber: "123", blockHash, gas: "300000", gasPrice: "1", sender: executor },
+    });
+    const details = markup.indexOf("<details");
+    for (const content of [
+      sender,
+      'data-testid="execute-transaction"',
+      'data-testid="simulate-execution"',
+      'data-testid="execution-connect-wallet"',
+      "Simulation passed",
+      "this result does not guarantee execution",
+    ]) {
+      expect(markup.indexOf(content)).toBeGreaterThanOrEqual(0);
+      expect(markup.indexOf(content)).toBeLessThan(details);
+    }
+    for (const content of [
+      executor,
+      blockHash,
+      "300000",
+      "wei per gas",
+      "Simulation shares the proposal",
+    ]) {
+      expect(markup.indexOf(content)).toBeGreaterThan(details);
+    }
+    expect(markup).toContain('class="execution-heading sr-only"');
+    expect(markup).toContain("Execution checked.");
+    expect(markup).toContain("Execution details");
+    expect(markup.match(/data-testid="execute-transaction"/g)).toHaveLength(1);
+    expect(markup.match(/data-testid="execution-connect-wallet"/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ["checking", { phase: "checking" as const, canExecute: true }],
+    ["wallet waiting", { phase: "waiting-wallet" as const, canExecute: true }],
+    ["busy", { phase: "checked" as const, busy: true, canExecute: true }],
+    [
+      "blocked",
+      {
+        phase: "checked" as const,
+        disabledReason: "The source check is unavailable.",
+        canExecute: true,
+      },
+    ],
+    ["unchecked", { phase: "idle" as const, canExecute: true }],
+    ["not executable", { phase: "checked" as const, canExecute: false }],
+  ])("keeps the explicit %s execution guard while foregrounding actions", (_state, overrides) => {
+    const markup = render({
+      compact: true,
+      sender: "0x1111111111111111111111111111111111111111",
+      ...overrides,
+    });
+    expect(markup.indexOf('data-testid="execute-transaction"')).toBeLessThan(
+      markup.indexOf("<details"),
+    );
+    expect(markup).toMatch(/data-testid="execute-transaction"[^>]*disabled/);
   });
 });
