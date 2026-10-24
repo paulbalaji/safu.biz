@@ -114,3 +114,24 @@ runs. This is scheduling arithmetic, not an observed speedup or cost saving.
 Fresh pull-request and merged-main timings must qualify the new allocation;
 setup variance, fixture work and local build-cache warmth can change the result.
 Total runner work is expected to remain broadly similar because no work is removed.
+
+The qualified change passed all sixteen pull-request checks and sixteen distinct
+merged-main checks in [PR #204](https://github.com/paulbalaji/safu.biz/pull/204).
+Product and test source match #203; only the workflow allocation and this cost
+document changed. The pull-request merge tree, reviewed head and merged-main
+tree were equal.
+
+| Trigger      | Previous #203 workflow                                                     | Rebalanced #204 workflow                                                   | Observed wall change | Total runner seconds, before / after |
+| ------------ | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------: | -----------------------------------: |
+| Pull request | [n4p21qg1gg](https://depot.dev/orgs/btnr1wk3ww/workflows/n4p21qg1gg), 362s | [jl6hjhsc6t](https://depot.dev/orgs/btnr1wk3ww/workflows/jl6hjhsc6t), 336s |  26s shorter (1.08x) |                        3,007 / 2,925 |
+| Main push    | [wrj112vqcw](https://depot.dev/orgs/btnr1wk3ww/workflows/wrj112vqcw), 361s | [23nb0085kh](https://depot.dev/orgs/btnr1wk3ww/workflows/23nb0085kh), 327s |  34s shorter (1.10x) |                        2,976 / 2,890 |
+
+These are two matched-trigger observations with unchanged product/test inputs,
+configured runner class and pinned setup, not a randomized repeated benchmark.
+They do not establish future reliability, cache locality, billed CPU or billing
+savings. The merged build's App, Core, marketing and compiled backend bytes were
+unchanged; no application deployment was needed. An output comparison first found
+four stale chunks in the reused checkout's generated service asset directory.
+Removing those local leftovers restored the expected exact asset map; that local
+cleanup does not establish automatic staging cleanup. Build-output hygiene is a
+separate follow-up.

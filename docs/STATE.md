@@ -1,6 +1,6 @@
 # Implementation state
 
-Updated 23 October 2026. This page describes supported behavior, the deployed
+Updated 24 October 2026. This page describes supported behavior, the deployed
 release and remaining gates. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
@@ -8,12 +8,38 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface   | Current verified state                                                                                                                                                        |
-| --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Main      | [PR #201](https://github.com/paulbalaji/safu.biz/pull/201), `1172e3d5e91c68d5618bed64ed9ee348600e044a`; all sixteen PR and exact-main checks passed.                          |
-| App       | [PR #201](https://github.com/paulbalaji/safu.biz/pull/201), source `1172e3d5e91c68d5618bed64ed9ee348600e044a`, Worker `6e95cada-f918-4857-bc50-8c13ae17ec34` at 100% traffic. |
-| Marketing | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
-| Toolchain | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+| Surface     | Current verified state                                                                                                                                                        |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #204](https://github.com/paulbalaji/safu.biz/pull/204), `4b40559448a22b31edb7a9e09a928da853a4fad8`; all sixteen PR and sixteen distinct main checks passed.               |
+| App         | [PR #203](https://github.com/paulbalaji/safu.biz/pull/203), source `2d7f81963c2c84771e4f2300077e6ecb1a73e568`, Worker `45ac0157-ef40-42c7-be8b-563af6fda2bf` at 100% traffic. |
+| Marketing   | [PR #184](https://github.com/paulbalaji/safu.biz/pull/184), Worker `91fdc833-3aed-4fc6-80e0-0a03e2b94a5b` at 100%; the App remained unchanged.                                |
+| Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                        |
+
+PR #203 keeps transaction headers in place when rows expand or collapse and
+removes the unintended title underline on hover. Both browser engines, themes,
+keyboard focus and pending-error states passed; measured header movement was
+zero across 552 captured states. All sixteen source and sixteen distinct main
+checks passed. The immutable release matched the qualified source and assets,
+preserved Core, compiled backend, marketing and protected runtime settings, and
+passed the exact public asset and original retained-byte/expiry readbacks.
+
+The next Review changes have local qualification: the unique account-check
+refresh action is in the Approvals rail, visibly labelled when needed, and keeps
+native keyboard focus through loading, failure and recovery. Checked execution
+puts its actions, current fee payer and simulation non-guarantee before the exact
+technical conditions. Native Execution details can close without hiding actions,
+errors or the payer. Fresh owner/quorum/nonce, explicit wallet submission and
+saved-approval leave guards remain separate and unchanged.
+
+The full execution campaign completed all 28 cases and 528 controlled wallet
+methods, with 32 dark/light desktop/narrow captures. The observed 326 API reads
+remain below the original 512-request limit; seven background reads differ from
+one 319-read baseline in the unchanged late-wallet navigation case. New palette
+and disclosure interactions add no API, wallet or stored-state work. Both full
+Quorum campaigns also passed, preserving the first recovery change. Selected
+images and the full evidence were independently reviewed. Integrated checks, CI,
+merged-main reproduction and deployment are separate delivery gates; this local
+qualification does not establish physical-wallet or public-chain execution.
 
 PR #201 adds optional local search beside Your Safes, using the existing picker's
 name, network, chain and address matching. No matches stays distinct from no
