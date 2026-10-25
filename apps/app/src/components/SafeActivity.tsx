@@ -4,6 +4,7 @@ import {
   isSafeCancellationProposal,
   type ConfiguredChains,
   type SafeTokenSnapshot,
+  type SafeTokenReference,
   type SafeProposal,
 } from "@safu/core";
 import {
@@ -83,6 +84,7 @@ interface Props {
   onHistoryFilterChange?(filter: HistoryFilter | undefined): void;
   onSelectIncoming?(reference: SafeTransferActivityReference): void;
   tokenSnapshots?: readonly SafeTokenSnapshot[] | undefined;
+  pendingTokenReads?: readonly SafeTokenReference[] | undefined;
   onSelectKind?(kind: TransactionKind): void;
   onSelectTransaction?(
     kind: TransactionKind,
@@ -158,6 +160,7 @@ function ScopedSafeActivity({
   onHistoryFilterChange,
   onSelectIncoming,
   tokenSnapshots,
+  pendingTokenReads,
   onSelectKind,
   onSelectTransaction,
   scope,
@@ -1213,8 +1216,19 @@ function ScopedSafeActivity({
                 const counterpartyContact = counterparty
                   ? contactBook.resolve(scope.chainId, counterparty.address)
                   : undefined;
+                const tokenAmountPending =
+                  active &&
+                  summary?.amount?.endsWith(" token base units") === true &&
+                  pendingTokenReads?.some(
+                    (entry) =>
+                      entry.chainId === scope.chainId &&
+                      entry.safe === scope.safe &&
+                      entry.token === row.proposal.transaction.to,
+                  ) === true;
                 const amountLabel = summary?.amount?.endsWith(" token base units")
-                  ? "Token amount unavailable"
+                  ? tokenAmountPending
+                    ? "Loading amount…"
+                    : "Token amount unavailable"
                   : (summary?.amount ??
                     (row.proposal.transaction.value === "0"
                       ? undefined
@@ -1408,7 +1422,7 @@ function ScopedSafeActivity({
                         data-has-amount={Boolean(amountLabel)}
                         data-transfer={Boolean(
                           amountLabel &&
-                          !summary?.amount?.endsWith(" token base units") &&
+                          (!summary?.amount?.endsWith(" token base units") || tokenAmountPending) &&
                           counterparty?.role === "recipient" &&
                           (summary?.assetIdentity?.kind === "token"
                             ? row.proposal.transaction.value === "0"
@@ -1443,6 +1457,10 @@ function ScopedSafeActivity({
                       >
                         <span
                           className="safe-activity-value tx-row-amount"
+                          aria-busy={tokenAmountPending || undefined}
+                          data-testid={
+                            tokenAmountPending ? "activity-token-amount-pending" : undefined
+                          }
                           title={
                             (callSignature && !amountLabel
                               ? `${callSignature} · Native value: `
