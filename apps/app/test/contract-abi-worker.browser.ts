@@ -705,8 +705,8 @@ export async function runContractAbiWorkerBrowser(
     assert.equal(requests.length, 0, "Safe load/import/render must not look up ABI evidence");
     assert.equal(
       await page
-        .locator('section[data-testid="owner-approval"]')
-        .getByText("No wallet connected", { exact: true })
+        .getByRole("region", { name: "Owner approval", exact: true })
+        .getByRole("button", { name: "Connect wallet", exact: true })
         .isVisible(),
       true,
     );
@@ -755,8 +755,8 @@ export async function runContractAbiWorkerBrowser(
     assert.equal(disconnectedSigningControls, 0);
     assert.equal(
       await page
-        .locator('section[data-testid="owner-approval"]')
-        .getByText("No wallet connected", { exact: true })
+        .getByRole("region", { name: "Owner approval", exact: true })
+        .getByRole("button", { name: "Connect wallet", exact: true })
         .isVisible(),
       true,
     );

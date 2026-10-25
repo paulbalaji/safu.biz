@@ -136,6 +136,16 @@
   padding: var(--space-3) 0 0;
   border: 0;
 }
+.review-page .review-approvals .owner-approval[data-empty-disconnected="true"] {
+  padding: 0;
+  background: transparent;
+}
+.review-page
+  .review-approvals
+  .owner-approval[data-empty-disconnected="true"]
+  > .owner-approval-buttons {
+  margin-top: 0;
+}
 .review-page .review-main > .transaction-explanation,
 .review-page .review-main .exact-fields {
   padding: var(--space-4);
