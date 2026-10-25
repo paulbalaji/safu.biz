@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { ContractAbiEvidence, TransactionAnalysis } from "@safu/core";
 import { formatUnits } from "viem";
 import { Icon } from "../Icon.js";
@@ -32,6 +32,7 @@ interface Props extends NestedEvidenceProps {
   variant?: "review" | "activity";
   observedTokenAmount?: string | undefined;
   rootDelegateRiskVisible?: boolean;
+  batchOverview?: ReactNode;
 }
 
 function nativeQuantity(value: string, currency: NativeCurrency | undefined) {
@@ -359,6 +360,7 @@ function CallDetails({
   nestedEvidence,
   onNestedContract,
   observedTokenAmount,
+  batchOverview,
 }: NestedEvidenceProps & {
   call: Call;
   currency: NativeCurrency | undefined;
@@ -369,6 +371,7 @@ function CallDetails({
   activity?: boolean;
   rootDelegateRiskVisible?: boolean;
   observedTokenAmount?: string | undefined;
+  batchOverview?: ReactNode;
 }) {
   const nested = nestedEvidence?.get(nestedCallEvidenceKey(explanation, call));
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
@@ -499,6 +502,7 @@ function CallDetails({
         </dl>
         {!transferLead && !knownTransfer && argumentsBlock}
       </div>
+      {batchOverview}
       {!activity && standards.length > 0 && (
         <p className="explanation-evidence">
           {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
@@ -622,6 +626,7 @@ export function TransactionExplanation({
   compact = false,
   variant = "review",
   rootDelegateRiskVisible = false,
+  batchOverview,
   nestedEvidence,
   onNestedContract,
   observedTokenAmount,
@@ -632,6 +637,7 @@ export function TransactionExplanation({
   const headline = heading(call, nativeCurrency);
   const activity = variant === "activity";
   const groupedTransfer = !activity && allowLookups && recognizedRootTransfer(call);
+  const overview = !activity && compact && call.children !== undefined ? batchOverview : undefined;
   return (
     <section
       className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
@@ -653,6 +659,7 @@ export function TransactionExplanation({
             <span>{headline.action}</span>
           </h2>
           {!groupedTransfer &&
+            !overview &&
             (!activity || call.children !== undefined) &&
             (!compact || call.data !== "0x") && (
               <p>
@@ -681,6 +688,7 @@ export function TransactionExplanation({
       </div>
       <CallDetails
         call={call}
+        batchOverview={overview}
         currency={nativeCurrency}
         explanation={explanation}
         frozenContractEvidence={frozenContractEvidence}

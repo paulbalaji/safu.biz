@@ -68,6 +68,11 @@
   font: var(--text-xs) / var(--leading-normal) var(--mono);
   user-select: all;
 }
+/* Generic batch metadata shares the existing root Review explanation. */
+.review-page .transaction-explanation > .embedded-batch-overview {
+  padding: 0;
+  border: 0;
+}
 /* Exact evidence identifiers select whole; this outranks the .facts default. */
 .intent-evidence dd > code {
   user-select: all;

@@ -160,9 +160,11 @@ export function TransactionIntentActions({
   frozenContractEvidence,
   nestedEvidence,
   variant = "review",
+  embeddedBatch = false,
 }: {
   analysis: TransactionAnalysis;
   variant?: "review" | "activity";
+  embeddedBatch?: boolean;
   nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
@@ -197,6 +199,11 @@ export function TransactionIntentActions({
     }
   }, [proposal, frozenContractEvidence]);
   const root = analysis.actions[0];
+  const embedded =
+    embeddedBatch &&
+    variant === "review" &&
+    root?.kind === "batch" &&
+    transaction.explanation.root.children !== undefined;
   const administrative = isAdministrativeIntentKind(root?.kind);
   const safeAdministrative = root?.kind.startsWith("safe_");
   const upgradeOrTimelock = root?.kind.startsWith("upgrade_") || root?.kind.startsWith("timelock_");
@@ -242,41 +249,43 @@ export function TransactionIntentActions({
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
   return (
     <section
-      className={`transaction-intent-actions${variant === "activity" ? " activity-intent-actions" : ""}`}
+      className={`transaction-intent-actions${variant === "activity" ? " activity-intent-actions" : ""}${embedded ? " embedded-batch-overview" : ""}`}
       data-testid="transaction-intents"
       aria-label="Possible transaction intent"
     >
-      <div className="intent-title">
-        {variant === "activity" && candidate && !administrative ? (
-          <div className="intent-call-heading" data-testid="activity-call-lead">
-            <span>{root.operation === 1 ? "Delegatecall" : "Call"}</span>
-            <strong>{candidate.signature.split("(")[0]}</strong>
-            <span>{root.operation === 1 ? "to" : "on"}</span>
-            <AddressIdentity chainId={proposal.chainId} address={root.target} compact />
-          </div>
-        ) : (
-          <strong>
-            {administrative
-              ? root.title
-              : candidate
-                ? `${root.operation === 1 ? "Delegatecall: " : ""}${candidate.signature.split("(")[0]}`
-                : root.kind === "batch"
-                  ? "Encoded actions"
-                  : root.operation === 1
-                    ? "Delegatecall interpretations"
-                    : "Compatible interpretations"}
-          </strong>
-        )}
-        <span className="badge intent-basis">
-          {candidate && !administrative
-            ? activity?.kind === "contract"
-              ? "Target ABI candidate"
-              : activity?.kind === "implementation"
-                ? "Implementation ABI candidate"
-                : "Directory candidate"
-            : "Calldata interpretation"}
-        </span>
-      </div>
+      {!embedded && (
+        <div className="intent-title">
+          {variant === "activity" && candidate && !administrative ? (
+            <div className="intent-call-heading" data-testid="activity-call-lead">
+              <span>{root.operation === 1 ? "Delegatecall" : "Call"}</span>
+              <strong>{candidate.signature.split("(")[0]}</strong>
+              <span>{root.operation === 1 ? "to" : "on"}</span>
+              <AddressIdentity chainId={proposal.chainId} address={root.target} compact />
+            </div>
+          ) : (
+            <strong>
+              {administrative
+                ? root.title
+                : candidate
+                  ? `${root.operation === 1 ? "Delegatecall: " : ""}${candidate.signature.split("(")[0]}`
+                  : root.kind === "batch"
+                    ? "Encoded actions"
+                    : root.operation === 1
+                      ? "Delegatecall interpretations"
+                      : "Compatible interpretations"}
+            </strong>
+          )}
+          <span className="badge intent-basis">
+            {candidate && !administrative
+              ? activity?.kind === "contract"
+                ? "Target ABI candidate"
+                : activity?.kind === "implementation"
+                  ? "Implementation ABI candidate"
+                  : "Directory candidate"
+              : "Calldata interpretation"}
+          </span>
+        </div>
+      )}
       {administrative && primaryNote && <p className="intent-description">{primaryNote}</p>}
       {relatedContacts.length > 0 && (
         <ul className="intent-contact-labels" data-testid="intent-contact-labels">
@@ -308,7 +317,7 @@ export function TransactionIntentActions({
             A zero new owner may cancel a pending two-step transfer or be rejected by the target.
           </p>
         )}
-      {root.value !== "0" && (
+      {!embedded && root.value !== "0" && (
         <p data-testid="intent-native-value" className="intent-native-value">
           <span>
             {root.operation === 1 ? "Raw value (not forwarded)" : "Attached native value"}
@@ -373,11 +382,23 @@ export function TransactionIntentActions({
       {root.kind === "batch" && (
         <>
           <p>
+            {embedded && transaction.explanation.root.children?.length !== leaves.length
+              ? `${transaction.explanation.root.children?.length} ${transaction.explanation.root.children?.length === 1 ? "call" : "calls"} in encoded order · `
+              : ""}
             {leaves.length} encoded {leaves.length === 1 ? "action" : "actions"}
+            {embedded && transaction.explanation.root.children?.length === leaves.length
+              ? " in encoded order"
+              : ""}
             {analysis.unknownCalls
               ? ` · ${analysis.unknownCalls} ${nestedEvidence?.size ? "without a built-in interpretation" : "undecoded"}`
               : ""}
             {!analysis.structuralComplete ? " · incomplete expansion" : ""}
+            {embedded && (
+              <>
+                {" "}
+                <span className="badge intent-basis">Calldata interpretation</span>
+              </>
+            )}
           </p>
           <details className="disclosure intent-action-list">
             <summary>Action overview</summary>

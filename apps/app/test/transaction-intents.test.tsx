@@ -1239,28 +1239,32 @@ describe("human-readable timelock request units", () => {
     expect(visible).toContain("Readiness, predecessor completion");
     expect(visible).toContain("Delegatecall uses the caller&#x27;s storage");
   });
-  it("uses the same units for an opaque encoded timelock child in the action overview", () => {
-    const inner = timelockDisplayProposal(172800n).transaction.data;
-    const packed = encodePacked(
-      ["uint8", "address", "uint256", "uint256", "bytes"],
-      [0, target, 0n, BigInt((inner.length - 2) / 2), inner],
-    );
-    const batchData = encodeFunctionData({
-      abi: parseAbi(["function multiSend(bytes)"]),
-      functionName: "multiSend",
-      args: [packed],
-    });
-    const html = renderToStaticMarkup(
-      <TransactionIntentActions
-        analysis={analyzeTransaction(proposal(batchData, 1))}
-        currency={ethCurrency}
-      />,
-    );
-    expect(html).toContain("Action overview");
-    expect(html).toContain("· 1 ETH ·");
-    expect(html).toContain("delay 2 days");
-    expect(html).toContain("Encoded child; parent wrapper behavior is unverified");
-  });
+  it.each([false, true])(
+    "keeps opaque encoded timelock units and qualifications in the action overview (embedded %s)",
+    (embeddedBatch) => {
+      const inner = timelockDisplayProposal(172800n).transaction.data;
+      const packed = encodePacked(
+        ["uint8", "address", "uint256", "uint256", "bytes"],
+        [0, target, 0n, BigInt((inner.length - 2) / 2), inner],
+      );
+      const batchData = encodeFunctionData({
+        abi: parseAbi(["function multiSend(bytes)"]),
+        functionName: "multiSend",
+        args: [packed],
+      });
+      const html = renderToStaticMarkup(
+        <TransactionIntentActions
+          analysis={analyzeTransaction(proposal(batchData, 1))}
+          currency={ethCurrency}
+          embeddedBatch={embeddedBatch}
+        />,
+      );
+      expect(html).toContain("Action overview");
+      expect(html).toContain("· 1 ETH ·");
+      expect(html).toContain("delay 2 days");
+      expect(html).toContain("Encoded child; parent wrapper behavior is unverified");
+    },
+  );
   it("does not format a malformed or forged request as a valid timelock intent", () => {
     const input = timelockDisplayProposal(172800n);
     const malformed = proposal(`${input.transaction.data}00`);
