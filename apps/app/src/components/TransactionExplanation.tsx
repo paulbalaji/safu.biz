@@ -18,6 +18,7 @@ type Explanation = TransactionAnalysis["explanation"];
 type Call = Explanation["root"];
 type Candidate = Call["candidates"][number];
 type Argument = Candidate["arguments"][number];
+type BatchOverview = (render?: (overview: ReactNode, details: ReactNode) => ReactNode) => ReactNode;
 
 interface NestedEvidenceProps {
   nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
@@ -32,7 +33,7 @@ interface Props extends NestedEvidenceProps {
   variant?: "review" | "activity";
   observedTokenAmount?: string | undefined;
   rootDelegateRiskVisible?: boolean;
-  batchOverview?: ReactNode;
+  batchOverview?: BatchOverview | undefined;
 }
 
 function nativeQuantity(value: string, currency: NativeCurrency | undefined) {
@@ -361,6 +362,7 @@ function CallDetails({
   onNestedContract,
   observedTokenAmount,
   batchOverview,
+  batchDecoding,
 }: NestedEvidenceProps & {
   call: Call;
   currency: NativeCurrency | undefined;
@@ -372,6 +374,7 @@ function CallDetails({
   rootDelegateRiskVisible?: boolean;
   observedTokenAmount?: string | undefined;
   batchOverview?: ReactNode;
+  batchDecoding?: ReactNode;
 }) {
   const nested = nestedEvidence?.get(nestedCallEvidenceKey(explanation, call));
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
@@ -401,7 +404,14 @@ function CallDetails({
     first.signature === "transfer(address,uint256)" &&
     call.operation === 0;
   const knownTransfer = !activity && recognizedRootTransfer(call);
-  const groupedDecoding = knownTransfer && allowLookups;
+  const groupedBatch =
+    !activity &&
+    compact &&
+    call.path.length === 0 &&
+    call.children !== undefined &&
+    batchOverview !== undefined &&
+    batchDecoding !== undefined;
+  const groupedDecoding = (knownTransfer || groupedBatch) && allowLookups;
   const argumentsBlock = commonArguments ? (
     <CandidateArguments
       candidate={first}
@@ -556,6 +566,7 @@ function CallDetails({
           ))}
         </ul>
       )}
+      {groupedBatch && children}
       {groupedDecoding && (
         <FunctionSignatureCandidates
           key={call.data}
@@ -571,6 +582,7 @@ function CallDetails({
                   >
                     <summary ref={optionsSummary}>Decoding details</summary>
                     <div className="explanation-decoding-details-body">
+                      {batchDecoding}
                       <section className="explanation-candidates">
                         <h3>Calldata interpretation</h3>
                         <p className="explanation-evidence" data-testid="review-decoding-encoding">
@@ -606,14 +618,15 @@ function CallDetails({
       {!groupedDecoding && allowLookups && call.selector !== null && (
         <ContractAbiCandidates {...abiLookupProps} />
       )}
-      {activity && call.children !== undefined ? (
-        <details className="explanation-encoded-calls" data-testid="explanation-encoded-calls">
-          <summary>Encoded calls · {call.children.length}</summary>
-          {children}
-        </details>
-      ) : (
-        children
-      )}
+      {!groupedBatch &&
+        (activity && call.children !== undefined ? (
+          <details className="explanation-encoded-calls" data-testid="explanation-encoded-calls">
+            <summary>Encoded calls · {call.children.length}</summary>
+            {children}
+          </details>
+        ) : (
+          children
+        ))}
     </>
   );
 }
@@ -638,6 +651,23 @@ export function TransactionExplanation({
   const activity = variant === "activity";
   const groupedTransfer = !activity && allowLookups && recognizedRootTransfer(call);
   const overview = !activity && compact && call.children !== undefined ? batchOverview : undefined;
+  const rootDetails = (summary?: ReactNode, details?: ReactNode) => (
+    <CallDetails
+      call={call}
+      batchOverview={summary}
+      batchDecoding={details}
+      currency={nativeCurrency}
+      explanation={explanation}
+      frozenContractEvidence={frozenContractEvidence}
+      allowLookups={allowLookups}
+      nestedEvidence={nestedEvidence}
+      onNestedContract={onNestedContract}
+      compact={compact}
+      activity={activity}
+      rootDelegateRiskVisible={rootDelegateRiskVisible}
+      observedTokenAmount={observedTokenAmount}
+    />
+  );
   return (
     <section
       className={`transaction-explanation${compact ? " compact-explanation" : ""}${activity ? " activity-explanation" : ""}`}
@@ -686,20 +716,9 @@ export function TransactionExplanation({
             </span>
           )}
       </div>
-      <CallDetails
-        call={call}
-        batchOverview={overview}
-        currency={nativeCurrency}
-        explanation={explanation}
-        frozenContractEvidence={frozenContractEvidence}
-        allowLookups={allowLookups}
-        nestedEvidence={nestedEvidence}
-        onNestedContract={onNestedContract}
-        compact={compact}
-        activity={activity}
-        rootDelegateRiskVisible={rootDelegateRiskVisible}
-        observedTokenAmount={observedTokenAmount}
-      />
+      {overview && allowLookups && call.selector !== null
+        ? overview(rootDetails)
+        : rootDetails(overview?.())}
       {!activity && !recognizedRootTransfer(call) && (
         <p
           className={`explanation-footnote${compact && call.operation === 0 && call.data === "0x" && call.value !== "0" ? " sr-only" : ""}`}

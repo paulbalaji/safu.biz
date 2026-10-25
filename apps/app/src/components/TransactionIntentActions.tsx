@@ -1,6 +1,6 @@
 import { formatUnits, zeroAddress } from "viem";
 import type { NativeCurrency } from "../proposals.js";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   isAdministrativeIntentKind,
   decodeContractAbiCandidates,
@@ -161,10 +161,12 @@ export function TransactionIntentActions({
   nestedEvidence,
   variant = "review",
   embeddedBatch = false,
+  renderBatch,
 }: {
   analysis: TransactionAnalysis;
   variant?: "review" | "activity";
   embeddedBatch?: boolean;
+  renderBatch?: ((overview: ReactNode, details: ReactNode) => ReactNode) | undefined;
   nestedEvidence?: ReadonlyMap<string, ActivityCallEvidence> | undefined;
   functionEvidence?: ActivityCallEvidence | undefined;
   currency?: NativeCurrency | undefined;
@@ -247,7 +249,177 @@ export function TransactionIntentActions({
       : `${activity.decoded.source.provider} · Block ${activity.decoded.blockNumber}`
     : undefined;
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
-  return (
+  const grouped = embedded && renderBatch !== undefined;
+  const interpretationEvidence = (
+    <>
+      <p>{analysis.advisory}</p>
+      <dl className="facts intent-evidence-fields">
+        <div>
+          <dt>Target</dt>
+          <dd>
+            <code>{root.target}</code>
+          </dd>
+        </div>
+        {upgradeOrTimelock && (
+          <div>
+            <dt>Calldata hash</dt>
+            <dd>
+              <code>{root.calldataHash}</code>
+            </dd>
+          </div>
+        )}
+        {candidate && !administrative && activity && (
+          <>
+            <div>
+              <dt>Source</dt>
+              <dd>
+                {activity.kind === "directory"
+                  ? activity.decoded.source
+                  : activity.decoded.source.provider}
+              </dd>
+            </div>
+            <div>
+              <dt>{activity.kind === "directory" ? "Retrieved at" : "Observed block"}</dt>
+              <dd>
+                <code>
+                  {activity.kind === "directory"
+                    ? activity.decoded.retrievedAt
+                    : activity.decoded.blockNumber}
+                </code>
+              </dd>
+            </div>
+            <div>
+              <dt>Interpretation</dt>
+              <dd>
+                <code>{candidate.signature}</code>
+              </dd>
+            </div>
+          </>
+        )}
+      </dl>
+      {upgradeOrTimelock && (
+        <dl className="intent-arguments decoded-arguments" data-testid="intent-exact-arguments">
+          {root.arguments.map((argument, index) => (
+            <div key={argument.name}>
+              <dt>
+                {argument.name} · {argument.type}
+              </dt>
+              <dd>
+                <DecodedArgumentValue
+                  label={`${argument.name}, argument ${index + 1}`}
+                  argument={argument}
+                  chainId={proposal.chainId}
+                />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {root.qualifiers
+        .filter((qualifier) => !visibleQualifications.includes(qualifier))
+        .map((qualifier) => (
+          <p key={qualifier}>{qualifier}</p>
+        ))}
+      {activity &&
+        functionEvidence &&
+        "kind" in functionEvidence &&
+        functionEvidence.kind !== "directory" && (
+          <ActivitySourceProvenance evidence={functionEvidence} />
+        )}
+      {(administrative || multiple) && activity && (
+        <div
+          data-testid={
+            activity.kind === "directory" ? "intent-directory-evidence" : "intent-source-evidence"
+          }
+        >
+          <p>
+            {activity.decoded.complete ? "Available" : "Partial"}{" "}
+            {activity.kind === "contract"
+              ? "target ABI"
+              : activity.kind === "implementation"
+                ? "implementation ABI"
+                : "directory"}{" "}
+            interpretations · {activitySource}. Other interpretations may exist.
+          </p>
+          {activity.decoded.candidates.map((alternative, candidateIndex) => (
+            <div key={`${alternative.signature}:${candidateIndex}`}>
+              <code>{alternative.signature}</code>
+              <dl className="intent-arguments decoded-arguments">
+                {alternative.arguments.map((argument, index) => (
+                  <div key={index}>
+                    <dt>
+                      {"name" in argument && argument.name
+                        ? argument.name
+                        : `Argument ${index + 1}`}{" "}
+                      · {argument.type}
+                    </dt>
+                    <dd>
+                      <DecodedArgumentValue
+                        label={
+                          "name" in argument && argument.name
+                            ? `${argument.name}, argument ${index + 1}`
+                            : `Argument ${index + 1}`
+                        }
+                        argument={argument}
+                        chainId={proposal.chainId}
+                      />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
+      {administrative && functionEvidence && !activity && (
+        <p>Supplied function evidence could not be rebound to this calldata.</p>
+      )}
+      {administrative && contract.decoded && (
+        <div data-testid="intent-contract-evidence">
+          <p>
+            Source-associated ABI interpretations · {contract.decoded.source.provider} · Block{" "}
+            {contract.decoded.blockNumber}
+            {contract.decoded.complete ? "" : " · Partial"}. ABI association does not establish
+            proxy dispatch or effects.
+          </p>
+          {contract.decoded.candidates.map((alternative, candidateIndex) => (
+            <div key={`${alternative.signature}:${candidateIndex}`}>
+              <code>{alternative.signature}</code>
+              <dl className="intent-arguments decoded-arguments">
+                {alternative.arguments.map((argument, index) => (
+                  <div key={index}>
+                    <dt>
+                      {argument.name || `Argument ${index + 1}`} · {argument.type}
+                    </dt>
+                    <dd>
+                      <DecodedArgumentValue
+                        label={
+                          argument.name
+                            ? `${argument.name}, argument ${index + 1}`
+                            : `Argument ${index + 1}`
+                        }
+                        argument={argument}
+                        chainId={proposal.chainId}
+                      />
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ))}
+        </div>
+      )}
+      {administrative && contract.refused && (
+        <p data-testid="intent-contract-refusal">
+          Supplied ABI evidence does not match this calldata or context.
+        </p>
+      )}
+      {root.interpretations.map((item) => (
+        <code key={item.signature}>{item.signature}</code>
+      ))}
+    </>
+  );
+  const overview = (
     <section
       className={`transaction-intent-actions${variant === "activity" ? " activity-intent-actions" : ""}${embedded ? " embedded-batch-overview" : ""}`}
       data-testid="transaction-intents"
@@ -387,7 +559,7 @@ export function TransactionIntentActions({
               : ""}
             {leaves.length} encoded {leaves.length === 1 ? "action" : "actions"}
             {embedded && transaction.explanation.root.children?.length === leaves.length
-              ? " in encoded order"
+              ? " in order"
               : ""}
             {analysis.unknownCalls
               ? ` · ${analysis.unknownCalls} ${nestedEvidence?.size ? "without a built-in interpretation" : "undecoded"}`
@@ -438,176 +610,23 @@ export function TransactionIntentActions({
           </details>
         </>
       )}
-      <details className="disclosure intent-evidence">
-        <summary>Interpretation evidence</summary>
-        <p>{analysis.advisory}</p>
-        <dl className="facts intent-evidence-fields">
-          <div>
-            <dt>Target</dt>
-            <dd>
-              <code>{root.target}</code>
-            </dd>
-          </div>
-          {upgradeOrTimelock && (
-            <div>
-              <dt>Calldata hash</dt>
-              <dd>
-                <code>{root.calldataHash}</code>
-              </dd>
-            </div>
-          )}
-          {candidate && !administrative && activity && (
-            <>
-              <div>
-                <dt>Source</dt>
-                <dd>
-                  {activity.kind === "directory"
-                    ? activity.decoded.source
-                    : activity.decoded.source.provider}
-                </dd>
-              </div>
-              <div>
-                <dt>{activity.kind === "directory" ? "Retrieved at" : "Observed block"}</dt>
-                <dd>
-                  <code>
-                    {activity.kind === "directory"
-                      ? activity.decoded.retrievedAt
-                      : activity.decoded.blockNumber}
-                  </code>
-                </dd>
-              </div>
-              <div>
-                <dt>Interpretation</dt>
-                <dd>
-                  <code>{candidate.signature}</code>
-                </dd>
-              </div>
-            </>
-          )}
-        </dl>
-        {upgradeOrTimelock && (
-          <dl className="intent-arguments decoded-arguments" data-testid="intent-exact-arguments">
-            {root.arguments.map((argument, index) => (
-              <div key={argument.name}>
-                <dt>
-                  {argument.name} · {argument.type}
-                </dt>
-                <dd>
-                  <DecodedArgumentValue
-                    label={`${argument.name}, argument ${index + 1}`}
-                    argument={argument}
-                    chainId={proposal.chainId}
-                  />
-                </dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        {root.qualifiers
-          .filter((qualifier) => !visibleQualifications.includes(qualifier))
-          .map((qualifier) => (
-            <p key={qualifier}>{qualifier}</p>
-          ))}
-        {activity &&
-          functionEvidence &&
-          "kind" in functionEvidence &&
-          functionEvidence.kind !== "directory" && (
-            <ActivitySourceProvenance evidence={functionEvidence} />
-          )}
-        {(administrative || multiple) && activity && (
-          <div
-            data-testid={
-              activity.kind === "directory" ? "intent-directory-evidence" : "intent-source-evidence"
-            }
-          >
-            <p>
-              {activity.decoded.complete ? "Available" : "Partial"}{" "}
-              {activity.kind === "contract"
-                ? "target ABI"
-                : activity.kind === "implementation"
-                  ? "implementation ABI"
-                  : "directory"}{" "}
-              interpretations · {activitySource}. Other interpretations may exist.
-            </p>
-            {activity.decoded.candidates.map((alternative, candidateIndex) => (
-              <div key={`${alternative.signature}:${candidateIndex}`}>
-                <code>{alternative.signature}</code>
-                <dl className="intent-arguments decoded-arguments">
-                  {alternative.arguments.map((argument, index) => (
-                    <div key={index}>
-                      <dt>
-                        {"name" in argument && argument.name
-                          ? argument.name
-                          : `Argument ${index + 1}`}{" "}
-                        · {argument.type}
-                      </dt>
-                      <dd>
-                        <DecodedArgumentValue
-                          label={
-                            "name" in argument && argument.name
-                              ? `${argument.name}, argument ${index + 1}`
-                              : `Argument ${index + 1}`
-                          }
-                          argument={argument}
-                          chainId={proposal.chainId}
-                        />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
-        )}
-        {administrative && functionEvidence && !activity && (
-          <p>Supplied function evidence could not be rebound to this calldata.</p>
-        )}
-        {administrative && contract.decoded && (
-          <div data-testid="intent-contract-evidence">
-            <p>
-              Source-associated ABI interpretations · {contract.decoded.source.provider} · Block{" "}
-              {contract.decoded.blockNumber}
-              {contract.decoded.complete ? "" : " · Partial"}. ABI association does not establish
-              proxy dispatch or effects.
-            </p>
-            {contract.decoded.candidates.map((alternative, candidateIndex) => (
-              <div key={`${alternative.signature}:${candidateIndex}`}>
-                <code>{alternative.signature}</code>
-                <dl className="intent-arguments decoded-arguments">
-                  {alternative.arguments.map((argument, index) => (
-                    <div key={index}>
-                      <dt>
-                        {argument.name || `Argument ${index + 1}`} · {argument.type}
-                      </dt>
-                      <dd>
-                        <DecodedArgumentValue
-                          label={
-                            argument.name
-                              ? `${argument.name}, argument ${index + 1}`
-                              : `Argument ${index + 1}`
-                          }
-                          argument={argument}
-                          chainId={proposal.chainId}
-                        />
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
-            ))}
-          </div>
-        )}
-        {administrative && contract.refused && (
-          <p data-testid="intent-contract-refusal">
-            Supplied ABI evidence does not match this calldata or context.
-          </p>
-        )}
-        {root.interpretations.map((item) => (
-          <code key={item.signature}>{item.signature}</code>
-        ))}
-      </details>
+      {!grouped && (
+        <details className="disclosure intent-evidence">
+          <summary>Interpretation evidence</summary>
+          {interpretationEvidence}
+        </details>
+      )}
     </section>
   );
+  return embedded && renderBatch
+    ? renderBatch(
+        overview,
+        <section className="intent-evidence">
+          <h3>Interpretation evidence</h3>
+          {interpretationEvidence}
+        </section>,
+      )
+    : overview;
 }
 
 function ActivitySourceProvenance({

@@ -6956,14 +6956,17 @@ export function App() {
                         key={explanation.safeTxHash}
                         rootDelegateRiskVisible={proposal.transaction.operation === 1}
                         batchOverview={
-                          embeddedBatchOverview && transactionAnalysis ? (
-                            <TransactionIntentActions
-                              analysis={transactionAnalysis}
-                              nestedEvidence={nestedReview.evidence}
-                              currency={proposalChain}
-                              embeddedBatch
-                            />
-                          ) : undefined
+                          embeddedBatchOverview && transactionAnalysis
+                            ? (render) => (
+                                <TransactionIntentActions
+                                  analysis={transactionAnalysis}
+                                  nestedEvidence={nestedReview.evidence}
+                                  currency={proposalChain}
+                                  embeddedBatch
+                                  renderBatch={render}
+                                />
+                              )
+                            : undefined
                         }
                         compact
                         explanation={explanation}
