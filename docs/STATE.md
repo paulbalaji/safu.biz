@@ -10,10 +10,10 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #224](https://github.com/paulbalaji/safu.biz/pull/224), `1b0f7f015fa2a3784a2265f69926eea39ad93e3f`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #224](https://github.com/paulbalaji/safu.biz/pull/224), main `1b0f7f015fa2a3784a2265f69926eea39ad93e3f`, Worker `a27940c3-bc52-4c46-ab13-6d76672a9636` at 100% traffic. |
-| Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
-| Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+| CI baseline | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), `1b4a9f62af3ea0201a087179c2098ccf2df4d509`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), main `1b4a9f62af3ea0201a087179c2098ccf2df4d509`, Worker `a6c55d90-fb0e-45c7-a913-0a2b61b478dc` at 100% traffic. |
+| Marketing   | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), Worker `f8c09968-b35e-44a7-bfe9-b2da8aa04e18` at 100%; both surfaces are independently closed.                  |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
 
 PR #218 updates the test-only Safe API Kit dependency to 5.0.4 with locked
 Protocol Kit 8.0.10 and Types Kit 4.0.1. All five original injected-transport
@@ -112,13 +112,49 @@ reproduced source and outputs. Deployment passed nine before and nine after
 readbacks and 140 exact public asset reads: 158 operator GETs and one deployment
 CLI. Original retained bytes and expiry, the three namespace identities, CPU limit
 and disabled features survived. Operational and terminal evidence are closed.
-Marketing was unchanged; release #223 is the current rollback.
+Marketing was unchanged; release #223 supplied that deployment's rollback.
 
-The next presentation candidate keeps incoming-transfer meaning and provenance
-visible while placing exact technical fields in a native Transfer data disclosure.
-Overview asset controls and the marketing Open app link use border changes on
-hover, with consistent focus corners. Full behavior and visual qualification,
-CI and deployment remain separate gates.
+PR #225 keeps incoming-transfer meaning and provenance visible while placing
+exact technical fields in a native Transfer data disclosure. Its native open state
+and focus survive ordinary outer collapse. Overview asset controls and the
+marketing Open app link use border changes on hover, with consistent focus
+corners. Both engines, the affected behavior campaigns and selected desktop and
+narrow captures passed review. All sixteen source and sixteen distinct main
+checks passed. Marketing deployed first, followed by the App: 200 operator GETs
+and two deployment CLIs in total, including every served asset on both origins.
+Protected settings, namespace identities, original retained bytes and expiry,
+and disabled coordination routes survived. Operational and
+terminal evidence are closed. Release #224 is the App rollback; marketing's
+previous release #209 remains preserved separately.
+
+The development toolchain now pins Wrangler 4.152.0 in all three consumers. Its
+Miniflare 5.20261019.2-beta child receives the existing Undici 7.30.1 override;
+the older selector remains because cf beta.20 still resolves Miniflare
+5.20261019.1-beta. Both lock documents were checked: all 591 locked package
+versions had zero known advisories in pnpm and an independent registry bulk
+audit. Complete generated App, Site, Core, staged assets and compiled Worker
+maps matched the live #225 build. The explicit drain-disabled Wrangler body
+profile, Miniflare external HTTP listener and normal SDK/owned-chain consumers
+passed with their existing limits
+and qualifiers. Default Wrangler front-door and abort-propagation limits remain
+open. The local CF marketing preview served all thirteen assets exactly.
+These development-tool checks do not establish new public transport or complete
+Transaction Service compatibility.
+
+The App's Vitest file-worker pool is capped at two. All 77 files and 1,708 cases
+and the thirteen Node cleanup cases passed in the complete workspace command.
+Two earlier unbounded-pool runs exceeded the existing five-second maximum-export
+test deadline; their failures remain preserved. The eight-case isolated export
+suite and the full bounded App run also passed. Test assertions, the exact 8 MiB
+fixture, timeouts, isolation and within-file concurrency are unchanged. The Site
+tool pin changes the protected quality fingerprint, so only that fingerprint
+and its exact reviewed CI migration pair were updated; baseline scope and zero
+accepted findings remain unchanged.
+
+The configured browser SDK result above used Wrangler 4.151.3. Qualification on
+the updated development-server graph remains pending; the passed normal Node
+HTTP consumer is a separate result. Native coordination and API compatibility
+remain disabled.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed

@@ -9,7 +9,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run && node --test ../../scripts/clean-build-output.test.mjs",
+    "test": "vitest run --maxWorkers=2 && node --test ../../scripts/clean-build-output.test.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {

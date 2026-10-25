@@ -318,5 +318,23 @@ introduced here. This does not qualify the Safu App's native integration, full
 Transaction Service reads, public transport, physical wallets, billed runtime or
 production activation. Native coordination and API compatibility remain off.
 
+### viem 2.57.11 browser requalification and development-server update
+
+The same original configured browser profile separately passed with viem
+2.57.11 and ox 0.14.57 on release #224, retaining API Kit 5.0.4, Protocol Kit
+8.0.10 and Buffer 6.0.3. It kept twelve API calls, twenty-one Worker RPC reads,
+three checkpoints, both isolated Chromium clients, restart/reload, exact retry
+and the original refusal cases. This is the original profile; it does not add
+browser former-owner 422 qualification.
+
+Both configured browser results used Wrangler 4.151.3. The repository's later
+Wrangler 4.152.0 update changes its consumed development-server Miniflare child
+to 5.20261019.2-beta. A fresh configured-browser qualification on that graph
+remains pending. The normal Node HTTP/owned-chain consumer was rerun and passed
+its original four API calls, fourteen Worker RPC reads and three checkpoints,
+including current-nonce former-owner refusal and exact retained record/expiry
+through restart. These scopes remain separate; no production feature was
+activated by the toolchain update.
+
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts
