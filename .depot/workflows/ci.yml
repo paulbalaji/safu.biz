@@ -80,6 +80,9 @@ jobs:
           cache: false
       - name: Install JavaScript dependencies without changing the lock
         run: pnpm install --frozen-lockfile
+      - name: Audit locked dependency advisories
+        timeout-minutes: 2
+        run: pnpm audit --audit-level=low --registry=https://registry.npmjs.org/
       - name: Build every workspace
         run: pnpm build
       - name: Qualify pinned API Kit serialization and missing-key refusal

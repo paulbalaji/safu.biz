@@ -21,6 +21,19 @@ pnpm/action-setup v6, the action pin is the peeled commit
 `0977fd99725f1db4007ccb2928dbb4e90d06cc86`, rather than the annotated tag object.
 The Foundry action is independently pinned from the installed Foundry version.
 
+After frozen installation, `checks` runs `pnpm audit --audit-level=low`
+against the public npm registry with a two-minute timeout. Any advisory or
+registry failure fails the step; it does not filter development dependencies,
+ignore advisory IDs, fix dependencies, or soften the result. Other job names,
+required gates and quality comparisons are unchanged.
+
+The workspace explicitly overrides the exact Zod 4.6.5 pin under
+`@cloudflare/config@0.27.0` to 4.6.7 to patch oversized-collection validation.
+AJV 8.20.0 uses fast-uri 3.1.9 within its declared range. These overrides affect
+build tooling and preserve upstream source; remove them only after verifying
+that the upstream dependency graph supplies the fixes. Existing solc/tmp and
+Miniflare/undici overrides remain in place.
+
 The complete `checks` job and nine browser-fixture shards run independently. Every
 existing behavior command still runs exactly once, including explicit WebKit
 variants. Each browser command remains its own step so failures and durations can

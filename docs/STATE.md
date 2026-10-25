@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #218](https://github.com/paulbalaji/safu.biz/pull/218), `c58c0dfc35d635fbceeb260220e1e3a3eef5ac0e`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #219](https://github.com/paulbalaji/safu.biz/pull/219), `fac96efb5d9fd653c6e7adf7e886c789ef387f90`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), main `6c412187996f1369a5a5f193f2ee3511b4143020`, Worker `579b3f7d-f866-4b57-8aaf-22ad449b022b` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
@@ -25,7 +25,7 @@ qualified source and every App, Site, Core and compiled output from release
 disabled. The dated [SDK qualification](safe-client-qualification.md) separates
 current results from the earlier 4.2.0 checks.
 
-The next local App candidate distinguishes an eligible pending token metadata
+PR #219 distinguishes an eligible pending token metadata
 read from unavailable metadata with “Loading amount…”. It uses the existing
 selected-scope reader and settled cache, preserves actual failures, and keeps the
 decoded transfer in its settled layout while the amount loads. It adds no read,
@@ -39,7 +39,21 @@ layout correction retained the original equality assertion, which then passed.
 All request ledgers and report fields matched the baseline except four normal
 cases whose held-read concurrency rose from one to two, within the unchanged
 two-read limit. Focused unit tests and build passed. These are controlled built-App
-checks; remote CI and deployment remain separate.
+checks. All sixteen source and sixteen distinct main checks passed. Deployment
+is pending the configuration-tool security patch below; the live App remains
+release #217.
+
+The configuration-tool security candidate overrides only
+`@cloudflare/config@0.27.0 > zod` to 4.6.7 and `ajv@8.20.0 > fast-uri` to 3.1.9.
+This replaces the config package's exact Zod pin explicitly; upstream code stays
+unchanged. The full locked inventory audit found five known advisories before
+the change and zero after it, using both pnpm and a separate registry bulk audit
+covering all 590 locked package versions, including pnpm's fifteen entries.
+A forced build ran all ten tasks without cache hits and reproduced every
+qualified #219 App, staged asset, Site, Core and compiled backend file. The
+`checks` job now runs a failing dependency audit after frozen installation,
+including low-severity advisories. Required checks, CI and combined deployment
+remain separate gates for this candidate.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
