@@ -858,18 +858,38 @@ async function runDefaultSdk(sdk) {
   assert.ok(
     page.results.every((row) => !Object.hasOwn(row, "proposal") && !Object.hasOwn(row, "data")),
   );
+  async function readConfirmations() {
+    const directRecord = expected.find(
+      (record) => record.proposal.safeTxHash === direct.proposal.safeTxHash,
+    );
+    assert(directRecord);
+    assert.deepEqual(await sdk.getTransactionConfirmations(direct.proposal.safeTxHash), {
+      count: directRecord.confirmations.length,
+      results: directRecord.confirmations.map(({ owner, signature, confirmedAt }) => ({
+        owner,
+        signature,
+        submissionDate: new Date(confirmedAt).toISOString(),
+        signatureType: ["1f", "20"].includes(signature.slice(-2)) ? "ETH_SIGN" : "EOA",
+      })),
+    });
+  }
   const beforeUnsupported = inspectionCount;
   await [
     () => sdk.getSafeInfo(coordinationSafe),
     () => sdk.getTransaction(direct.proposal.safeTxHash),
-    () => sdk.getTransactionConfirmations(direct.proposal.safeTxHash),
+    readConfirmations,
     () => sdk.getPendingTransactions(coordinationSafe),
     () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 0 }),
     () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7 }),
     () => sdk.getNextNonce(coordinationSafe),
   ].reduce(async (previous, action) => {
     await previous;
-    await assert.rejects(action, /Safe Transaction Service reads and next nonce are unavailable/);
+    if (action === readConfirmations) await action();
+    else
+      await assert.rejects(
+        action,
+        /Safe info, transaction detail, pending lists and next nonce are unavailable/,
+      );
   }, Promise.resolve());
   assert.equal(
     inspectionCount,
@@ -1322,11 +1342,28 @@ async function runPageRevision(sdk) {
   await unsupported(() =>
     sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7, limit: 1, offset: 1 }),
   );
-  await unsupported(() => sdk.getTransactionConfirmations(proposals[1].safeTxHash));
+  const beforeHistory = inspectionCount;
+  const physicalHistory = database.connection
+    .prepare("SELECT * FROM native_coordination_proposals")
+    .all();
+  assert.deepEqual(await sdk.getTransactionConfirmations(proposals[1].safeTxHash), {
+    count: finalRecord.confirmations.length,
+    results: finalRecord.confirmations.map(({ owner, signature, confirmedAt }) => ({
+      owner,
+      signature,
+      submissionDate: new Date(confirmedAt).toISOString(),
+      signatureType: "EOA",
+    })),
+  });
+  assert.equal(inspectionCount, beforeHistory);
+  assert.deepEqual(
+    database.connection.prepare("SELECT * FROM native_coordination_proposals").all(),
+    physicalHistory,
+  );
   assert.equal(captures.length, 15);
   assert.deepEqual(
     captures.map((entry) => entry.status),
-    [501, 201, 201, 200, 200, 201, 200, 201, 409, 200, 200, 200, 501, 501, 501],
+    [501, 201, 201, 200, 200, 201, 200, 201, 409, 200, 200, 200, 501, 501, 200],
   );
   assert.equal(inspectionCount, 4);
   assert.equal(alarm, originalAlarm);
@@ -1349,7 +1386,8 @@ async function runPageRevision(sdk) {
       explicitFreshTraversalTwoHashesOnce: true,
       retainedMetadataOnly: true,
       proposalFirstEvidenceAndExpiryPreserved: true,
-      sdkReadsRemainStructured501: true,
+      unsupportedSdkReadsRemainStructured501: true,
+      retainedConfirmationsReadWithoutInspection: true,
       unsupportedBeforeBindingInspectionSqlAndAlarm: true,
       noAutomaticRetryOrFallback: true,
       inspections: 4,

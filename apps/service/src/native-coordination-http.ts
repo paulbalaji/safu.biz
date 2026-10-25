@@ -11,6 +11,7 @@ import {
   nativeCoordinationWriteSchema,
   NATIVE_COORDINATION_LIMITS as LIMITS,
   type NativeCoordinationScope,
+  type NativeCoordinationRecord,
 } from "@safu/core/native-coordination";
 import { ApiError } from "./service-rpc.js";
 import { readJson } from "./request-body.js";
@@ -60,7 +61,7 @@ function compatFailure(status: number, code: string) {
       code,
       detail:
         code === "native_compat_unsupported"
-          ? "Safe Transaction Service reads and next nonce are unavailable; use native retained-record reads."
+          ? "Safe info, transaction detail, pending lists and next nonce are unavailable; use native retained-record reads."
           : "Native owner API request failed.",
     }),
     { status, headers: response.headers },
@@ -98,9 +99,11 @@ function compatibilityRoute(request: Request, scopes: NativeCoordinationScope[],
       ? "submit"
       : request.method === "POST" && confirmationPath
         ? "confirmSignature"
-        : request.method === "GET"
-          ? "unsupported"
-          : undefined;
+        : request.method === "GET" && confirmationPath
+          ? "detail"
+          : request.method === "GET"
+            ? "unsupported"
+            : undefined;
   if (!kind) throw new ApiError(405, "native_method", "Invalid method");
   const values = Object.fromEntries(url.searchParams);
   const pendingKeys = [
@@ -146,7 +149,33 @@ function compatibilityRoute(request: Request, scopes: NativeCoordinationScope[],
     hash: hashPath?.[2],
     kind,
     query: undefined,
-    compat: kind === "submit" ? "propose" : kind === "confirmSignature" ? "confirm" : "unsupported",
+    compat:
+      kind === "submit"
+        ? "propose"
+        : kind === "confirmSignature"
+          ? "confirm"
+          : kind === "detail"
+            ? "confirmations"
+            : "unsupported",
+  };
+}
+/** Retained admission history only, never current owners, quorum or execution evidence. */
+function compatibilityConfirmations(record: NativeCoordinationRecord) {
+  return {
+    count: record.confirmations.length,
+    results: record.confirmations.map(({ owner, signature, confirmedAt }) => {
+      assertSafeEoaSignature(signature);
+      const date = new Date(confirmedAt);
+      if (!Number.isFinite(date.getTime()))
+        throw new ApiError(503, "native_response", "Unavailable");
+      return {
+        owner,
+        submissionDate: date.toISOString(),
+        signature,
+        // Safe wire v classifies the signature, not the originating wallet method.
+        signatureType: ["1f", "20"].includes(signature.slice(-2)) ? "ETH_SIGN" : "EOA",
+      };
+    }),
   };
 }
 function compatibilitySubmission(value: unknown, scope: NativeCoordinationScope) {
@@ -642,6 +671,11 @@ export function mountNativeCoordinationRoutes(
             )
               throw new ApiError(503, "native_response", "Unavailable");
             return boundedResponse({ signature }, 4096, 201);
+          }
+          if (selected.compat === "confirmations") {
+            if (response.status !== 200 || response.headers.has(signatureHeader) || !record)
+              throw new ApiError(503, "native_response", "Unavailable");
+            return boundedResponse(compatibilityConfirmations(record), maximum);
           }
           return boundedResponse(value, maximum, response.status);
         } catch {

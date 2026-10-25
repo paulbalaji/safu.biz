@@ -34,6 +34,15 @@ build tooling and preserve upstream source; remove them only after verifying
 that the upstream dependency graph supplies the fixes. Existing solc/tmp and
 Miniflare/undici overrides remain in place.
 
+The API Kit confirmation-history check runs separately from the original
+owner-removal profile. Its ordinary SDK requests reach the local Worker, SQLite
+and official Safe contract on Anvil. It checks the same retained confirmations
+before removal, after removal and after restart, while a new confirmation from
+the removed owner is refused. The new profile requires seven functional HTTP
+requests, fourteen Worker RPC reads and three checkpoints; the original keeps
+its four-request contract. Both remain local evidence with production activation
+and complete Transaction Service compatibility outside their scope.
+
 The complete `checks` job and nine browser-fixture shards run independently. Every
 existing behavior command still runs exactly once, including explicit WebKit
 variants. Each browser command remains its own step so failures and durations can
