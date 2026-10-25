@@ -403,6 +403,32 @@ async function inspect(
             "Routine healthy owner connection stays announced without adding a Review row",
           );
         }
+        if (scenario.name === "batch" || scenario.name === "nested-batch") {
+          const explanation = page.getByTestId("transaction-explanation");
+          const decoding = explanation.locator(":scope > [data-testid=review-decoding-details]");
+          const callTree = explanation.locator(":scope > .explanation-calls");
+          assert.equal(await decoding.getAttribute("open"), null);
+          assert.equal(await callTree.isVisible(), true);
+          assert.equal(
+            await callTree.evaluate((node) => {
+              const details = node.parentElement?.querySelector(
+                ":scope > [data-testid=review-decoding-details]",
+              );
+              return (
+                details !== null &&
+                details !== undefined &&
+                Boolean(node.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING)
+              );
+            }),
+            true,
+            "Direct encoded calls precede optional root technical decoding",
+          );
+          assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+          assert.match(
+            await explanation.locator(":scope > .explanation-evidence").first().innerText(),
+            /The target implementation is unverified/,
+          );
+        }
         if (scenario.name === "nested-batch") {
           const analysis = analyzeTransaction(scenario.proposal);
           assert.deepEqual(
@@ -460,8 +486,8 @@ async function inspect(
             await actionSummary.evaluate((node) => node === document.activeElement),
             true,
           );
-          const evidence = overview.locator(":scope > .intent-evidence");
-          await openDisclosureWithKeyboard(evidence, "Nested interpretation evidence");
+          const evidence = explanation.locator(":scope > [data-testid=review-decoding-details]");
+          await openDisclosureWithKeyboard(evidence, "Root batch decoding details");
           assert.match(
             await evidence.innerText(),
             /Contract identity, execution effects and current authority are unverified/,
@@ -501,7 +527,11 @@ async function inspect(
           assert.equal(await page.getByTestId("review-delegate-warning").count(), 1);
           const delegateContext = page
             .getByTestId("transaction-explanation")
-            .locator(":scope > [data-testid=contract-abi-lookup]")
+            .locator(
+              scenario.name === "batch" || scenario.name === "nested-batch"
+                ? ":scope > [data-testid=review-decoding-details]"
+                : ":scope > [data-testid=contract-abi-lookup]",
+            )
             .getByTestId("contract-abi-delegate-context");
           assert.equal(await delegateContext.count(), 1);
           assert.equal(await delegateContext.isVisible(), false);
@@ -943,7 +973,11 @@ async function inspect(
         // Keep the original screenshots/geometry/focus sequence intact; check this after captures.
         const options = page
           .getByTestId("transaction-explanation")
-          .locator(":scope > [data-testid=contract-abi-lookup] > [data-testid=abi-decode-options]");
+          .locator(
+            scenario.name === "batch" || scenario.name === "nested-batch"
+              ? ":scope > [data-testid=review-decoding-details]"
+              : ":scope > [data-testid=contract-abi-lookup] > [data-testid=abi-decode-options]",
+          );
         const delegateContext = options.getByTestId("contract-abi-delegate-context");
         const requestsBefore = calls.length;
         const methodsBefore = await page.evaluate(() =>
@@ -952,7 +986,12 @@ async function inspect(
         const viewport = page.viewportSize();
         assert.notEqual(viewport, null);
         await page.setViewportSize({ width: 320, height: 900 });
-        await openDisclosureWithKeyboard(options, "ABI decode options");
+        await openDisclosureWithKeyboard(
+          options,
+          scenario.name === "batch" || scenario.name === "nested-batch"
+            ? "Decoding details"
+            : "ABI decode options",
+        );
         assert.equal(await delegateContext.isVisible(), true);
         assert.equal(page.viewportSize()?.width, 320);
         await page.screenshot({

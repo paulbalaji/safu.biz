@@ -633,9 +633,10 @@ try {
     await page.locator("[data-call-path='0']").innerText(),
     /encoded target inside an unverified batch/,
   );
-  const batchRootAbi = page.getByTestId("contract-abi-lookup").first();
-  const batchRootContext = batchRootAbi.getByTestId("contract-abi-delegate-context");
-  const batchRootOptions = batchRootAbi.getByTestId("abi-decode-options");
+  const batchRootOptions = page
+    .getByTestId("transaction-explanation")
+    .locator(":scope > [data-testid=review-decoding-details]");
+  const batchRootContext = batchRootOptions.getByTestId("contract-abi-delegate-context");
   assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
   assert.equal(await batchRootContext.count(), 1);
   assert.equal(await batchRootContext.isVisible(), false);
