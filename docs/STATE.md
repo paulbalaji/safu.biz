@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #222](https://github.com/paulbalaji/safu.biz/pull/222), `5759b12b81a78f763c6e8cb12bb2f3b24228da4c`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #222](https://github.com/paulbalaji/safu.biz/pull/222), main `5759b12b81a78f763c6e8cb12bb2f3b24228da4c`, Worker `056155ab-5a86-4d1c-84d0-f89a3c4015b8` at 100% traffic. |
+| CI baseline | [PR #223](https://github.com/paulbalaji/safu.biz/pull/223), `a7d9e2031bf4ee059b8bcbb92ede48b4006e428f`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #223](https://github.com/paulbalaji/safu.biz/pull/223), main `a7d9e2031bf4ee059b8bcbb92ede48b4006e428f`, Worker `d823b647-7f5d-455b-8c08-6081276c8057` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -81,11 +81,25 @@ and output. App deployment passed nine before and nine after readbacks plus 140
 exact public asset reads: 158 operator GETs and one deployment CLI. Protected
 settings, namespace identities, original retained bytes and expiry, and disabled
 coordination routes survived. Marketing was unchanged. Operational and terminal
-evidence are closed; release #220 is the current rollback.
+evidence are closed; release #220 supplied that deployment's rollback.
 
-The next UI candidate shortens only the healthy approval-status copy and adds a
-local Clear search control for unmatched Contacts searches. Its complete browser
-campaigns, independent visual review, CI and deployment remain separate gates.
+PR #223 shortens only the healthy approval-status copy and adds a local Clear
+search control for unmatched Contacts searches. The control restores the list and
+search focus while preserving the open draft and stored contacts. Fourteen local
+campaigns passed, including both Quorum and activity engines; independent report
+comparison and selected desktop/mobile visual review passed. All sixteen PR and
+sixteen distinct main checks passed. The immutable build reproduced the qualified
+source and output. Deployment passed nine before and nine after readbacks plus
+140 exact public asset reads: 158 operator GETs and one deployment CLI. Protected
+settings, namespace identities, retained bytes and original expiry survived;
+native coordination and API compatibility remain disabled. Operational and
+terminal evidence are closed. Release #222 is the current rollback.
+
+The next dependency candidate pins viem 2.57.11 across the root, App, CLI, service
+and Core, with ox 0.14.57 in the generated lockfile. Both releases satisfy the
+24-hour age policy. Qualification keeps shared transaction hashing, signatures,
+owned Safe execution and the configured SDK consumer separate from production
+activation; the package update does not enable coordination or compatibility.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
