@@ -4532,6 +4532,7 @@ export function App() {
   });
   const administrativeIntent = isAdministrativeIntentKind(intentAnalysis?.actions[0]?.kind);
 
+  const disconnectedOwnerApproval = !wallet && !signature;
   const ownerPanel = proposal ? (
     <details
       key="owner-approval"
@@ -4551,20 +4552,26 @@ export function App() {
       </summary>
       <section
         className="owner-approval"
-        aria-labelledby="owner-approval-heading"
+        data-empty-disconnected={disconnectedOwnerApproval || undefined}
+        aria-label={disconnectedOwnerApproval ? "Owner approval" : undefined}
+        aria-labelledby={disconnectedOwnerApproval ? undefined : "owner-approval-heading"}
         data-testid="owner-approval"
       >
-        <div className="owner-approval-heading">
-          <div>
-            <p className="eyebrow">OWNER APPROVAL</p>
-            <h2 id="owner-approval-heading">Your approval</h2>
-          </div>
-          {signature && <span className="quiet-badge">Signed by {short(signature.owner)}</span>}
-        </div>
-        <div className="wallet-status">
-          <span className={`connection-dot${wallet ? " connected" : ""}`} />
-          <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
-        </div>
+        {!disconnectedOwnerApproval && (
+          <>
+            <div className="owner-approval-heading">
+              <div>
+                <p className="eyebrow">OWNER APPROVAL</p>
+                <h2 id="owner-approval-heading">Your approval</h2>
+              </div>
+              {signature && <span className="quiet-badge">Signed by {short(signature.owner)}</span>}
+            </div>
+            <div className="wallet-status">
+              <span className={`connection-dot${wallet ? " connected" : ""}`} />
+              <span>{wallet ? short(wallet.account) : "No wallet connected"}</span>
+            </div>
+          </>
+        )}
         {walletWrongChain && <p className="inline-error">Your wallet is on another network.</p>}
         {walletNotOwner && (
           <p className="inline-error">

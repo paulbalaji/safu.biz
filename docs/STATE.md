@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #220](https://github.com/paulbalaji/safu.biz/pull/220), `114b2c6e8dc44b66b45bcba7826270663ad346cf`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #221](https://github.com/paulbalaji/safu.biz/pull/221), `b5d864835c5c24ddfdb603fed6570328f24b382e`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #220](https://github.com/paulbalaji/safu.biz/pull/220), main `114b2c6e8dc44b66b45bcba7826270663ad346cf`, Worker `ca2ce463-5d99-4e9d-a8a6-1e34e9a76a1f` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
@@ -60,10 +60,21 @@ CLI. Protected settings, namespace identities, original retained bytes and
 expiry, and disabled coordination routes survived. Operational and terminal
 evidence were independently reviewed. Release #217 is the current rollback.
 
-The next tooling candidate updates Cloudflare Workers declarations from
-5.20261021.1 to 5.20261024.1. Runtime dependencies, service configuration and
-contract pins stay unchanged. Its local verification, CI and immutable output
-comparison remain separate gates; the live App remains release #220.
+PR #221 updates Cloudflare Workers declarations from 5.20261021.1 to
+5.20261024.1. The service typecheck, required local checks and build passed;
+a single isolated pnpm audit reported zero known advisories across 590
+dependencies. All sixteen source and sixteen distinct main checks passed.
+The immutable build reproduced all qualified source and every runtime output
+from release #220. No deployment was needed; service configuration, runtime
+dependency versions and contract pins remain unchanged.
+
+The next App candidate simplifies empty disconnected owner approval. When no
+wallet or recorded signature is present, the local Connect wallet control keeps
+its accessible Owner approval region without repeated heading and connection
+status text. Connected and recorded approvals retain their existing details.
+Readiness, source warnings, signing checks and exact transaction access stay
+unchanged. Fresh complete browser campaigns, visual review, CI and deployment
+remain separate gates for this candidate.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed

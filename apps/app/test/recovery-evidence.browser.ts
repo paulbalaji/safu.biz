@@ -525,8 +525,8 @@ try {
   );
   assert.equal(
     await page
-      .locator('section[data-testid="owner-approval"]')
-      .getByText("No wallet connected", { exact: true })
+      .getByRole("region", { name: "Owner approval", exact: true })
+      .getByRole("button", { name: "Connect wallet", exact: true })
       .isVisible(),
     true,
   );
