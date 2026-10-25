@@ -367,6 +367,20 @@ async function inspect(
           throw error;
         });
       if (mode === "candidate") {
+        if (scenario.name === "native") {
+          const status = page.getByTestId("status-message");
+          assert.equal(
+            (await status.textContent())?.trim(),
+            "Owner wallet connected. Signing will recheck the account state.",
+          );
+          assert.equal(await status.getAttribute("role"), "status");
+          assert.equal(await status.getAttribute("aria-live"), "polite");
+          assert.equal(
+            await status.evaluate((node) => node.classList.contains("sr-only")),
+            true,
+            "Routine healthy owner connection stays announced without adding a Review row",
+          );
+        }
         const data = page.getByTestId("transaction-data-disclosure");
         assert.equal(await data.getAttribute("open"), null, "Transaction data starts collapsed");
         assert.equal(await page.getByTestId("review-data").isVisible(), false);
@@ -375,8 +389,16 @@ async function inspect(
           (await page.getByTestId("proposal-hash").textContent())?.trim(),
           scenario.proposal.safeTxHash,
         );
-        if (scenario.proposal.transaction.operation === 1)
+        if (scenario.proposal.transaction.operation === 1) {
           assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+          assert.equal(await page.getByTestId("review-delegate-warning").count(), 1);
+          const delegateContext = page
+            .getByTestId("transaction-explanation")
+            .locator(":scope > [data-testid=contract-abi-lookup]")
+            .getByTestId("contract-abi-delegate-context");
+          assert.equal(await delegateContext.count(), 1);
+          assert.equal(await delegateContext.isVisible(), false);
+        }
         if (scenario.name === "refund") {
           assert.equal(await page.getByTestId("review-refund-warning").isVisible(), true);
           const before = {
@@ -776,6 +798,43 @@ async function inspect(
           animations: "disabled",
         });
       }, Promise.resolve());
+      if (mode === "candidate" && scenario.proposal.transaction.operation === 1) {
+        // Keep the original screenshots/geometry/focus sequence intact; check this after captures.
+        const options = page
+          .getByTestId("transaction-explanation")
+          .locator(":scope > [data-testid=contract-abi-lookup] > [data-testid=abi-decode-options]");
+        const delegateContext = options.getByTestId("contract-abi-delegate-context");
+        const requestsBefore = calls.length;
+        const methodsBefore = await page.evaluate(() =>
+          Reflect.get(window, "__reviewWalletMethods"),
+        );
+        const viewport = page.viewportSize();
+        assert.notEqual(viewport, null);
+        await page.setViewportSize({ width: 320, height: 900 });
+        await openDisclosureWithKeyboard(options, "ABI decode options");
+        assert.equal(await delegateContext.isVisible(), true);
+        assert.equal(page.viewportSize()?.width, 320);
+        await page.screenshot({
+          path: join(output, `candidate-${scenario.name}-abi-context-320.png`),
+          fullPage: true,
+          animations: "disabled",
+        });
+        assert.match(
+          await delegateContext.innerText(),
+          /A target ABI does not resolve that context/,
+        );
+        await options.locator(":scope > summary").press("Enter");
+        assert.equal(await delegateContext.isVisible(), false);
+        assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+        assert.ok(viewport);
+        await page.setViewportSize(viewport);
+        assert.equal(calls.length, requestsBefore, "Opening ABI context makes no API request");
+        assert.deepEqual(
+          await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          methodsBefore,
+          "Opening ABI context makes no wallet request",
+        );
+      }
     }, Promise.resolve());
     const methods: unknown = await page.evaluate(() =>
       Reflect.get(window, "__reviewWalletMethods"),

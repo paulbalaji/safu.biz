@@ -633,7 +633,23 @@ try {
     await page.locator("[data-call-path='0']").innerText(),
     /encoded target inside an unverified batch/,
   );
-  assert.match(await page.getByTestId("contract-abi-lookup").first().innerText(), /Delegatecall/);
+  const batchRootAbi = page.getByTestId("contract-abi-lookup").first();
+  const batchRootContext = batchRootAbi.getByTestId("contract-abi-delegate-context");
+  const batchRootOptions = batchRootAbi.getByTestId("abi-decode-options");
+  assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+  assert.equal(await batchRootContext.count(), 1);
+  assert.equal(await batchRootContext.isVisible(), false);
+  assert.equal(await batchRootOptions.getAttribute("open"), null);
+  const batchRootSummary = batchRootOptions.locator(":scope > summary");
+  await batchRootSummary.focus();
+  await batchRootSummary.press("Enter");
+  assert.equal(await batchRootContext.isVisible(), true);
+  assert.match(await batchRootContext.innerText(), /A target ABI does not resolve that context/);
+  await batchRootSummary.press("Enter");
+  assert.equal(await batchRootOptions.getAttribute("open"), null);
+  assert.equal(await batchRootContext.isVisible(), false);
+  assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
+  assert.equal(requests.length, beforeExpansion, "Opening ABI context makes no lookup");
   await revealDecodingOptions(
     page.locator("[data-call-path='0']").getByTestId("lookup-contract-abi"),
   );

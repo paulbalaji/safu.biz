@@ -327,24 +327,50 @@ three checkpoints, both isolated Chromium clients, restart/reload, exact retry
 and the original refusal cases. This is the original profile; it does not add
 browser former-owner 422 qualification.
 
-Both configured browser results used Wrangler 4.151.3. The repository's later
-Wrangler 4.152.0 update changes its consumed development-server Miniflare child
-to 5.20261019.2-beta. A fresh configured-browser qualification on that graph
-remains pending. The normal Node HTTP/owned-chain consumer was rerun and passed
-its original four API calls, fourteen Worker RPC reads and three checkpoints,
-including current-nonce former-owner refusal and exact retained record/expiry
-through restart. These scopes remain separate; no production feature was
-activated by the toolchain update.
+Both earlier configured browser results used Wrangler 4.151.3. The normal Node
+HTTP/owned-chain consumer separately passed on Wrangler 4.152.0 with its original
+four API calls, fourteen Worker RPC reads and three checkpoints, including
+current-nonce former-owner refusal and retained record/expiry through restart.
 
-A later configured-browser extension attempt stopped before local Worker startup:
-the driver selected an old sibling preload that the current sealed namespace
-correctly refused. It completed no compatibility HTTP calls, Worker RPC reads,
-browser steps or checkpoints. Owned Anvil setup had already started, so these
-zero counts do not describe all local setup RPC work. Cleanup recorded a group
-signal-zero probe error; its cause remains unproven. The failed attempt is
-preserved, recorded processes settled, and source/pin bytes were restored.
-The corrected namespace selector has passed source review; its browser profile
-and former-owner refusal remain unqualified. Production flags remain off.
+Two failed browser extension attempts remain preserved. The first selected an
+old sibling preload and refused before Worker startup: no compatibility HTTP
+calls, Worker RPC reads, browser steps or checkpoints completed, although owned
+Anvil setup had started. Its group-existence-probe error remains unexplained.
+Another attempt reached the workload but refused an oversized pretty JSON report;
+no complete report was accepted and it received no browser qualification. Recorded
+processes settled and the exact source and pin bytes were restored after each.
+
+### Current-graph browser former-owner profile
+
+A separate run passed on main `83a6a566652aff8dff9519d97bd2f6013e370fd7`, with
+Node 26.12.1, Wrangler 4.152.0, Miniflare 5.20261019.2-beta, API Kit 5.0.4,
+Protocol Kit 8.0.10, viem 2.57.11 and genuine Buffer 6.0.3. The original twelve
+API calls and their two isolated Chromium clients, restart/reload, exact retry,
+Core/signature oracles and 400/401/403/501 refusals ran first.
+
+The extension stored a proposal for nonce 1 while nonce 0 was current. The other
+two owners then executed removal of its signer through the owned official Safe
+1.5.0. Receipt and Safe-event checks established nonce 1 and the changed owner
+set. The removed signer submitted its genuine API Kit confirmation for the now
+current proposal and received 422 `native_confirmation_invalid`. Stored signature
+evidence, canonical proposal fields, creation/expiry, indexes and revision stayed
+unchanged; neither retained proposal was reported ready under the new owner set.
+
+The complete profile made fifteen API calls, thirty-five separately counted
+Worker RPC reads, four SQL/alarm checkpoints and twenty-eight harness request
+attempts within the existing thirty-two limit. It performed four local-chain
+writes including setup and owner removal. Setup and direct-control RPC work are
+separate from the Worker-read count. The full report used lossless compact JSON:
+57,451 bytes under the same 64 KiB cap, with all fields and assertions retained.
+Fresh sealed input digests matched all compiler inputs; source/compile continuity,
+record/expiry preservation and recorded-process teardown passed. The failed
+namespace was not replayed.
+
+This is a private configured browser consumer, not a checked-in command or CI
+gate. It does not qualify the Safu App's native integration, complete Transaction
+Service reads, public transport, physical wallets, billed runtime or production
+activation. Native coordination, API compatibility, publishers and diagnostics
+remain off in production.
 
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts

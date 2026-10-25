@@ -31,6 +31,7 @@ interface Props extends NestedEvidenceProps {
   compact?: boolean;
   variant?: "review" | "activity";
   observedTokenAmount?: string | undefined;
+  rootDelegateRiskVisible?: boolean;
 }
 
 function nativeQuantity(value: string, currency: NativeCurrency | undefined) {
@@ -354,6 +355,7 @@ function CallDetails({
   allowLookups,
   compact = false,
   activity = false,
+  rootDelegateRiskVisible = false,
   nestedEvidence,
   onNestedContract,
   observedTokenAmount,
@@ -365,12 +367,23 @@ function CallDetails({
   allowLookups: boolean;
   compact?: boolean;
   activity?: boolean;
+  rootDelegateRiskVisible?: boolean;
   observedTokenAmount?: string | undefined;
 }) {
   const nested = nestedEvidence?.get(nestedCallEvidenceKey(explanation, call));
   const standards = [...new Set(call.candidates.map((candidate) => candidate.standard))];
   const first = call.candidates[0];
-  const issues = call.issues.filter((issue) => issue.code !== "unverified_candidates");
+  const externalDelegateRisk =
+    rootDelegateRiskVisible &&
+    compact &&
+    !activity &&
+    call.path.length === 0 &&
+    call.operation === 1;
+  const issues = call.issues.filter(
+    (issue) =>
+      issue.code !== "unverified_candidates" &&
+      !(externalDelegateRisk && issue.code === "delegatecall_context"),
+  );
   const commonArguments =
     first?.kind === "standard_candidate" &&
     call.candidates.every((candidate) => candidate.signature === first.signature);
@@ -417,6 +430,7 @@ function CallDetails({
     observedEvidence:
       nested && "kind" in nested && nested.kind === "contract" ? nested.evidence : undefined,
     automatic,
+    contextWarningInOptions: externalDelegateRisk,
     onEvidence:
       call.path.length > 0 && onNestedContract
         ? (evidence: ContractAbiEvidence | undefined) =>
@@ -607,6 +621,7 @@ export function TransactionExplanation({
   allowLookups = true,
   compact = false,
   variant = "review",
+  rootDelegateRiskVisible = false,
   nestedEvidence,
   onNestedContract,
   observedTokenAmount,
@@ -674,6 +689,7 @@ export function TransactionExplanation({
         onNestedContract={onNestedContract}
         compact={compact}
         activity={activity}
+        rootDelegateRiskVisible={rootDelegateRiskVisible}
         observedTokenAmount={observedTokenAmount}
       />
       {!activity && !recognizedRootTransfer(call) && (

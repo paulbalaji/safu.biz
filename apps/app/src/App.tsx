@@ -213,6 +213,8 @@ import {
 
 const governancePolicyChangedMessage =
   "Owner policy changed; return to Settings and prepare this request again.";
+const ownerWalletConnectedMessage =
+  "Owner wallet connected. Signing will recheck the account state.";
 const reviewedTransactionMessage =
   "Transaction checked against the Safe. Review all fields before approval.";
 
@@ -2981,7 +2983,7 @@ export function App() {
       setWallet(connected);
       setFeedback(
         state.owners.includes(connected.account)
-          ? "Owner wallet connected. Signing will recheck the account state."
+          ? ownerWalletConnectedMessage
           : "Wallet connected as network fee payer. Current owners must still supply the required approvals.",
       );
     } catch (failure) {
@@ -5127,7 +5129,15 @@ export function App() {
             )}
           <div
             className={
-              view === "review" && !pending && feedback === reviewedTransactionMessage
+              view === "review" &&
+              !pending &&
+              (feedback === reviewedTransactionMessage ||
+                (feedback === ownerWalletConnectedMessage &&
+                  wallet &&
+                  wallet.chainId === proposal?.chainId &&
+                  matchingInspection?.nonceMatches === true &&
+                  approvalNonceRelation === "current" &&
+                  matchingInspection.owners.includes(wallet.account)))
                 ? "status-message sr-only"
                 : "status-message"
             }
@@ -6810,7 +6820,6 @@ export function App() {
               </button>
               <div className="review-heading">
                 <div>
-                  <p className="eyebrow">TRANSACTION REVIEW</p>
                   <h1 tabIndex={-1}>Review transaction</h1>
                 </div>
                 {matchingInspection && approvalNonceRelation && (
@@ -6939,6 +6948,7 @@ export function App() {
                     explanation && (
                       <TransactionExplanation
                         key={explanation.safeTxHash}
+                        rootDelegateRiskVisible={proposal.transaction.operation === 1}
                         compact
                         explanation={explanation}
                         nestedEvidence={nestedReview.evidence}
@@ -6986,8 +6996,9 @@ export function App() {
                       className="delegate-note review-risk-note"
                       data-testid="review-delegate-warning"
                     >
-                      Delegatecall runs target code using the Safe’s storage. Review its target and
-                      complete calldata before approving.
+                      Delegatecall runs target code using the Safe’s storage. The raw value is not a
+                      separate native transfer. Review its target and complete calldata before
+                      approving.
                     </p>
                   )}
                   {(proposal.transaction.safeTxGas !== "0" ||

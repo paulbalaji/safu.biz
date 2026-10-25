@@ -261,7 +261,7 @@ export async function runNativeBatchWorkerBrowser(page: Page, input: NativeBatch
     await page
       .getByTestId("status-message")
       .filter({ hasText: "Owner wallet connected" })
-      .waitFor();
+      .waitFor({ state: "attached" });
   }
   async function quorum(proposal: SafeProposal) {
     reviewed = proposal;
