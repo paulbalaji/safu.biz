@@ -1,6 +1,6 @@
 # Implementation state
 
-Updated 24 October 2026. This page describes supported behavior, the deployed
+Updated 25 October 2026. This page describes supported behavior, the deployed
 release and remaining gates. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #216](https://github.com/paulbalaji/safu.biz/pull/216), `92deb6e3e3f46a71f8a06587b1c588c530a47e29`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #216](https://github.com/paulbalaji/safu.biz/pull/216), main `92deb6e3e3f46a71f8a06587b1c588c530a47e29`, Worker `98482893-b861-4543-9a7f-78b8f60e2932` at 100% traffic. |
+| CI baseline | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), `6c412187996f1369a5a5f193f2ee3511b4143020`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), main `6c412187996f1369a5a5f193f2ee3511b4143020`, Worker `579b3f7d-f866-4b57-8aaf-22ad449b022b` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -26,17 +26,23 @@ all sixteen source and sixteen distinct main checks, and the immutable build
 comparison passed. Deployment passed 140 exact public asset reads and unchanged
 protected settings, disabled routes, and original retained bytes and expiry.
 Operational and terminal metadata evidence were independently reviewed and
-closed. Native coordination and API compatibility remain disabled. The PR #215
-checkout is retained as the current rollback.
+closed. Native coordination and API compatibility remain disabled. The PR #216
+checkout is retained as the current rollback after release #217.
 
-The next local presentation candidate uses the App body font and one Amount
+PR #217 uses the App body font and one Amount
 label for observed token quantities. Exact base units and addresses remain
 available; raw or unknown quantities and native amounts are unchanged. Against
 a fresh PR #216 baseline, the full original Queue metadata and transfer-vector
 campaigns passed with their existing assertions and budgets. Each build captured
 62 metadata images and 44 vector images. Selected desktop and narrow frames were
-independently reviewed across both engines and appearances. This records local
-qualification; source/main CI and deployment remain separate gates.
+independently reviewed across both engines and appearances. All sixteen source and sixteen distinct main checks passed. The immutable
+merged build reproduced the qualified source and outputs. Deployment passed
+140 exact public asset reads plus protected settings, disabled routes and
+original retained bytes and expiry. One earlier pre-deploy check stopped after
+three reads because its local evidence file was missing; restoring that exact
+file from two matching durable copies allowed a fresh check without a new
+source job or TTL refresh. The complete deployment used 161 operator GETs.
+Operational and terminal evidence were independently reviewed and closed.
 
 PR #215 simplifies disconnected Review to its usable connection and file
 controls. Signing and its explanation appear after connection, with the existing

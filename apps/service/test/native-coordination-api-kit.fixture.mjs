@@ -64,7 +64,7 @@ const sdkPackageRoot = resolve(dirname(sdkEntry), "../..");
 assert.equal(sdkEntry, join(sdkPackageRoot, "dist/esm/index.mjs"));
 const manifest = JSON.parse(await readFile(join(sdkPackageRoot, "package.json"), "utf8"));
 assert.equal(manifest.name, "@safe-global/api-kit");
-assert.equal(manifest.version, "4.2.0");
+assert.equal(manifest.version, "5.0.4");
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const sdkRequire = createRequire(pathToFileURL(sdkEntry));
 const typesRoot = resolve(dirname(sdkRequire.resolve("@safe-global/types-kit")), "../..");
@@ -78,8 +78,8 @@ const pins = {
 };
 assert.equal(
   pins.sdkEntry,
-  "9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25",
-  "Exact pinned unmodified API Kit4.2 distribution",
+  "af5acfb92d1aece5b9417e8a3daad634e614eeb0f17813570cb4e08ff1a07535",
+  "Exact pinned unmodified API Kit5.0.4 distribution",
 );
 const { default: SafeApiKit } = await import(pathToFileURL(sdkEntry).href);
 assert.equal(typeof SafeApiKit, "function");
@@ -389,7 +389,7 @@ async function runConfiguredSafeScope(sdk) {
       {
         profile: "configured-safe-scope",
         scope:
-          "Local unmodified API Kit4.2 serialization through actual app/controller/SQLite. Both Safe scopes are configured; the hash exists only under the original Safe. Injected transport only, not Worker, network, public profile, quorum or execution proof.",
+          "Local unmodified API Kit5.0.4 serialization through actual app/controller/SQLite. Both Safe scopes are configured; the hash exists only under the original Safe. Injected transport only, not Worker, network, public profile, quorum or execution proof.",
         pins,
         scopes: [scope, otherScope],
         canonicalProposal: proposal,
@@ -427,7 +427,7 @@ async function runConfiguredSafeScope(sdk) {
     { flag: "wx", mode: 0o600 },
   );
   console.log(
-    "API Kit4.2 configured-Safe scope profile passed:4 injected requests, zero network calls",
+    "API Kit5.0.4 configured-Safe scope profile passed:4 injected requests, zero network calls",
   );
 }
 
@@ -586,7 +586,7 @@ async function runGatewayRateLimit(sdk) {
       {
         profile: "gateway-rate-limit",
         scope:
-          "Local unmodified API Kit4.2 gateway429 and explicit minute-boundary retry through actual app/controller/SQLite with injected transport. No network, Worker, public readiness, quorum or execution proof.",
+          "Local unmodified API Kit5.0.4 gateway429 and explicit minute-boundary retry through actual app/controller/SQLite with injected transport. No network, Worker, public readiness, quorum or execution proof.",
         pins,
         canonicalProposal: proposal,
         originalRecord,
@@ -627,7 +627,7 @@ async function runGatewayRateLimit(sdk) {
     )}\n`,
     { flag: "wx", mode: 0o600 },
   );
-  console.log("API Kit4.2 gateway-rate profile passed:32 injected requests, zero network calls");
+  console.log("API Kit5.0.4 gateway-rate profile passed:32 injected requests, zero network calls");
 }
 
 async function runCurrentOwner(sdk) {
@@ -756,7 +756,7 @@ async function runCurrentOwner(sdk) {
       {
         profile: "current-owner-refusal",
         scope:
-          "Local unmodified API Kit4.2 exact retained-signature retry after a trusted synthetic owner-set change through actual app/controller/SQLite. Injected transport only, not a real owner transition, Worker, network, activation, quorum or execution proof.",
+          "Local unmodified API Kit5.0.4 exact retained-signature retry after a trusted synthetic owner-set change through actual app/controller/SQLite. Injected transport only, not a real owner transition, Worker, network, activation, quorum or execution proof.",
         pins,
         originalRecord,
         originalRecordSha256: digest(beforeText),
@@ -794,7 +794,7 @@ async function runCurrentOwner(sdk) {
     )}\n`,
     { flag: "wx", mode: 0o600 },
   );
-  console.log("API Kit4.2 current-owner profile passed:4 injected requests, zero network calls");
+  console.log("API Kit5.0.4 current-owner profile passed:4 injected requests, zero network calls");
 }
 
 async function runDefaultSdk(sdk) {
@@ -1085,7 +1085,7 @@ async function runDefaultSdk(sdk) {
   signal.throwIfAborted();
   const report = {
     scope:
-      "Local real API Kit4.2 serialization through actual app/controller/SQLite with injected transport. No network, Worker, external HTTP or STS replacement proof.",
+      "Local real API Kit5.0.4 serialization through actual app/controller/SQLite with injected transport. No network, Worker, external HTTP or STS replacement proof.",
     pins,
     wallMs: performance.now() - started,
     requests: captures,
@@ -1121,7 +1121,7 @@ async function runDefaultSdk(sdk) {
   };
   await writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, { flag: "wx", mode: 0o600 });
   console.log(
-    `API Kit4.2 native coordination fixture passed: ${captures.length} injected requests, zero network calls`,
+    `API Kit5.0.4 native coordination fixture passed: ${captures.length} injected requests, zero network calls`,
   );
 }
 
@@ -1334,7 +1334,7 @@ async function runPageRevision(sdk) {
   const report = {
     profile: "pagination-revision",
     scope:
-      "Actual API Kit4.2 SDK writes plus native retained-only pagination through injected app/controller/SQLite. No network, Worker, complete STS reads or activation proof.",
+      "Actual API Kit5.0.4 SDK writes plus native retained-only pagination through injected app/controller/SQLite. No network, Worker, complete STS reads or activation proof.",
     pins,
     wallMs: performance.now() - started,
     requests: captures,
@@ -1370,7 +1370,7 @@ async function runPageRevision(sdk) {
   assert.ok(Buffer.byteLength(bytes) <= 65536, "Pagination profile report exceeds64KiB");
   await writeFile(reportPath, bytes, { flag: "wx", mode: 0o600 });
   console.log(
-    "API Kit4.2 pagination-revision profile passed:15 injected requests, zero network calls",
+    "API Kit5.0.4 pagination-revision profile passed:15 injected requests, zero network calls",
   );
 }
 
