@@ -56,7 +56,7 @@ a:hover {
 a:focus-visible {
   outline: 2px solid #758e44;
   outline-offset: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-control);
 }
 button,
 a {
@@ -224,7 +224,7 @@ h1 {
   color: var(--paper);
 }
 .button-dark:hover {
-  background: #2d5141;
+  border-color: #758e44;
 }
 .caption {
   font-size: 12px;

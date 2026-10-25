@@ -28,7 +28,6 @@
   gap: 0 var(--space-3);
   margin-top: var(--space-2);
   padding-top: var(--space-1);
-  border-top: 1px solid var(--border-subtle);
 }
 .asset-list-footer > :is(.overview-all-assets, .token-discovery) {
   min-width: 0;
@@ -42,7 +41,11 @@
   text-decoration: none;
 }
 .asset-list-footer > .overview-all-assets a:hover {
-  background: var(--surface-hover-soft);
+  background: transparent;
+}
+.asset-list-footer > .overview-all-assets a:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
 }
 .tracked-token-heading {
   display: flex;

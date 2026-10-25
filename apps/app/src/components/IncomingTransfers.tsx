@@ -120,7 +120,7 @@ export function IncomingTransferRow({
   });
   const details = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
-    if (selected) details.current?.querySelector("summary")?.focus();
+    if (selected) details.current?.querySelector<HTMLElement>(":scope > summary")?.focus();
   }, [selected]);
   const selectedCurrency = currency?.chainId === scope.chainId ? currency : undefined;
   const amount = displayAmount(row, selectedCurrency);
@@ -182,21 +182,11 @@ export function IncomingTransferRow({
             <Icon name="chevronDown" />
           </span>
         </summary>
-        {exact && <p>{exact}</p>}
-        <p>
-          Exact raw value <code>{row.value}</code>
+        <p className="incoming-transfer-exact-amount" data-testid="incoming-transfer-exact-amount">
+          {exact ?? amount}
         </p>
-        {row.type === "erc20" && (
-          <p>
-            Token <code>{row.token.address}</code>
-          </p>
-        )}
-        <p>Source-reported block {row.blockNumber}</p>
-        <p>
-          Source-reported execution: <time dateTime={row.executionDate}>{row.executionDate}</time>
-        </p>
-        <p>
-          Sender{" "}
+        <p className="incoming-transfer-party">
+          From{" "}
           {layout === "transactions" ? (
             <AddressIdentity
               chainId={scope.chainId}
@@ -207,32 +197,50 @@ export function IncomingTransferRow({
             <code>{row.from}</code>
           )}
         </p>
-        <p>
+        <p className="incoming-transfer-party" data-testid="incoming-transfer-recipient">
           Recipient <code>{row.to}</code>
         </p>
-        <p>
-          {row.identity.kind === "log"
-            ? `Log index ${row.identity.logIndex}`
-            : row.identity.traceAddress.length === 0
-              ? "Root trace"
-              : `Trace ${row.identity.traceAddress.join(" › ")}`}
+        <p className="incoming-transfer-reported-time">
+          Reported <time dateTime={row.executionDate}>{sourceTime(row.executionDate)}</time>
         </p>
-        <label>
-          Transaction hash
-          <input
-            aria-label="Incoming transfer transaction hash. Select to copy."
-            value={row.transactionHash}
-            readOnly
-            spellCheck={false}
-            onFocus={(event) => event.currentTarget.select()}
-            onClick={(event) => event.currentTarget.select()}
-          />
-        </label>
-        {link && (
-          <a href={link} target="_blank" rel="noopener noreferrer">
-            View transaction
-          </a>
-        )}
+        <details className="disclosure incoming-transfer-data" data-testid="incoming-transfer-data">
+          <summary>Transfer data</summary>
+          <p>
+            Exact raw value <code>{row.value}</code>
+          </p>
+          {row.type === "erc20" && (
+            <p>
+              Token <code>{row.token.address}</code>
+            </p>
+          )}
+          <p>Source-reported block {row.blockNumber}</p>
+          <p>
+            Source-reported execution: <time dateTime={row.executionDate}>{row.executionDate}</time>
+          </p>
+          <p>
+            {row.identity.kind === "log"
+              ? `Log index ${row.identity.logIndex}`
+              : row.identity.traceAddress.length === 0
+                ? "Root trace"
+                : `Trace ${row.identity.traceAddress.join(" › ")}`}
+          </p>
+          <label>
+            Transaction hash
+            <input
+              aria-label="Incoming transfer transaction hash. Select to copy."
+              value={row.transactionHash}
+              readOnly
+              spellCheck={false}
+              onFocus={(event) => event.currentTarget.select()}
+              onClick={(event) => event.currentTarget.select()}
+            />
+          </label>
+          {link && (
+            <a href={link} target="_blank" rel="noopener noreferrer">
+              View transaction
+            </a>
+          )}
+        </details>
         <p className="incoming-transfer-source-note">
           Source-reported transfer details are not a checked receipt, balance or finality proof.
         </p>
