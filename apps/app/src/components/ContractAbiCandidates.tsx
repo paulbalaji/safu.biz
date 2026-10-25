@@ -33,6 +33,7 @@ interface Props {
   automatic?: boolean;
   onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
   render?: ((view: ContractDecodingView) => ReactNode) | undefined;
+  contextWarningInOptions?: boolean;
 }
 interface LookupProps {
   chainId: number;
@@ -46,6 +47,7 @@ interface LookupProps {
   automatic: boolean;
   onEvidence?: ((evidence: ContractAbiEvidence | undefined) => void) | undefined;
   render?: ((view: ContractDecodingView) => ReactNode) | undefined;
+  contextWarningInOptions?: boolean;
 }
 interface Result {
   evidence: ContractAbiEvidence;
@@ -61,6 +63,7 @@ export function ContractAbiCandidates({
   frozenEvidence,
   observedEvidence,
   allowImplementationLookup = false,
+  contextWarningInOptions = false,
   automatic = false,
   onEvidence,
   render,
@@ -85,6 +88,7 @@ export function ContractAbiCandidates({
       data={call.data}
       nested={call.path.length > 0}
       operation={call.operation}
+      contextWarningInOptions={contextWarningInOptions}
       frozenEvidence={seed}
       observedEvidence={call.path.length > 0 ? observedEvidence : undefined}
       implementationEligible={implementationEligible}
@@ -102,6 +106,7 @@ function ContractAbiLookup({
   frozenEvidence,
   observedEvidence,
   implementationEligible,
+  contextWarningInOptions = false,
   automatic,
   onEvidence,
   render,
@@ -285,8 +290,16 @@ function ContractAbiLookup({
       )}
     </>
   );
+  const delegatecallContext =
+    operation === 1 ? (
+      <p className="contract-abi-caution" data-testid="contract-abi-delegate-context">
+        Delegatecall uses the caller’s storage and execution context. A target ABI does not resolve
+        that context.
+      </p>
+    ) : null;
   const options = (
     <div className="explanation-decode-options-body">
+      {contextWarningInOptions && delegatecallContext}
       {(!frozenEvidence || implementationEligible) && (
         <div className="contract-abi-actions">
           {!frozenEvidence && (
@@ -370,12 +383,7 @@ function ContractAbiLookup({
           the batch will execute.
         </p>
       )}
-      {operation === 1 && (
-        <p className="contract-abi-caution">
-          Delegatecall uses the caller’s storage and execution context. A target ABI does not
-          resolve that context.
-        </p>
-      )}
+      {!contextWarningInOptions && delegatecallContext}
       <div aria-live="polite" aria-atomic="false" aria-busy={pending !== undefined}>
         {error && (
           <p className="contract-abi-caution" role="status" data-testid="contract-abi-error">

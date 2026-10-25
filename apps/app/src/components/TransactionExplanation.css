@@ -308,6 +308,13 @@
   container-type: inline-size;
   background: transparent;
 }
+/* Root Review calls already have numbered, keyboard-operable disclosures. */
+.review-page .compact-explanation:not(.activity-explanation) > .explanation-calls {
+  border-top-color: transparent;
+}
+.review-page .compact-explanation:not(.activity-explanation) > .explanation-calls > li {
+  border-bottom-color: transparent;
+}
 .review-page .transaction-explanation .explanation-meaning-grid .facts > div {
   grid-template-columns: minmax(72px, 96px) minmax(0, 1fr);
   align-items: baseline;

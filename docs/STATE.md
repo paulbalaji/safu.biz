@@ -10,9 +10,9 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #226](https://github.com/paulbalaji/safu.biz/pull/226), `43bc8f5816c4c194e0b292f089d265952d6f97c0`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), main `1b4a9f62af3ea0201a087179c2098ccf2df4d509`, Worker `a6c55d90-fb0e-45c7-a913-0a2b61b478dc` at 100% traffic. |
-| Marketing   | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), Worker `f8c09968-b35e-44a7-bfe9-b2da8aa04e18` at 100%; both surfaces are independently closed.                  |
+| CI baseline | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), `83a6a566652aff8dff9519d97bd2f6013e370fd7`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), main `83a6a566652aff8dff9519d97bd2f6013e370fd7`, Worker `5e760fc7-f70c-4c39-8403-01e3d13115b2` at 100% traffic. |
+| Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), Worker `894a999c-0ac9-49ed-9486-22c767e2822c` at 100%; both surfaces are independently closed.                  |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
 
 PR #218 updates the test-only Safe API Kit dependency to 5.0.4 with locked
@@ -154,17 +154,25 @@ tool pin changes the protected quality fingerprint, so only that fingerprint
 and its exact reviewed CI migration pair were updated; baseline scope and zero
 accepted findings remain unchanged.
 
-The configured browser SDK result above used Wrangler 4.151.3. Qualification on
-the updated development-server graph remains pending; the passed normal Node
-HTTP consumer is a separate result. Native coordination and API compatibility
-remain disabled. One later browser fixture attempt refused an inconsistent
-preload namespace before local Worker startup. No compatibility HTTP request,
-Worker RPC or browser step completed; local Anvil setup had already started.
-The failed attempt and its group-existence-probe error are preserved. Recorded
-processes settled and the exact source and pin bytes were restored. A corrected
-profile remains pending.
+The earlier configured browser SDK results used Wrangler 4.151.3. A separate
+current-graph profile passed on main `83a6a566652aff8dff9519d97bd2f6013e370fd7`
+with Wrangler 4.152.0 and Miniflare 5.20261019.2-beta. It retained the original
+two-client exchange, restart/reload and refusal prefix, then queued nonce 1,
+executed removal of its signer on the owned Safe at nonce 0, and observed a
+current-nonce former-owner 422 without changing the stored records or expiry.
+The complete run used fifteen API calls, thirty-five separately counted Worker
+RPC reads, four checkpoints and twenty-eight of thirty-two allowed harness
+attempts. The full compact JSON report was 57,451 bytes under the unchanged
+64 KiB limit. This remains a private local consumer, not App integration or
+full Transaction Service compatibility; production flags remain off.
 
-The next presentation candidate hides the routine empty-discovery hint only
+Earlier failed fixture attempts remain preserved: one refused a stale preload
+namespace before Worker startup, and another reached the workload but refused
+an oversized pretty JSON report. Neither received browser qualification. The
+successful run used a new namespace and lossless compact JSON with all fields,
+assertions and limits retained. See the [dated SDK qualification](safe-client-qualification.md).
+
+PR #227 hides the routine empty-discovery hint only
 beside current, usable, positive holdings in a completed search. Partial searches,
 loading, cancellation and errors retain their existing guidance and provenance.
 The Native asset disclosure and three ordinary marketing labels use the body
@@ -179,7 +187,22 @@ eight candidate scenes passed paired review against a separately captured
 baseline. Eight populated Overview contexts also passed in both palettes and
 engines: 122 controlled API reads, eight original Overview images and eight
 footer target images, with no added reads, wallet work or non-theme storage
-changes. CI, deployment and broader route/device acceptance remain separate.
+changes. All sixteen source and sixteen distinct main checks passed; the
+immutable build reproduced the qualified outputs. Both deployments passed
+protected settings, disabled-route and exact-asset checks: 140 App-release static
+reads and 26 marketing static reads. The App release also preserved the original
+retained bytes and expiry. The two releases used
+200 operator GETs and two CLI deployments in total and were independently closed.
+Broader route and physical-device acceptance remain separate.
+
+Review keeps one default-visible root delegatecall warning, including the
+meaning of its raw value, with the ABI-specific context qualification in its
+existing keyboard-accessible options. Nested and activity warnings retain their
+own context. A routine connection message stays in its live region without a
+visible row only for the checked current owner, chain, proposal and nonce. Other
+connection, fee-payer, queued, stale and error feedback remains visible. The
+repeated Review eyebrow is removed; full Safe/hash access, signed fields and
+approval/execution checks are unchanged.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
@@ -872,8 +895,10 @@ isolated Chromium realms over real local Worker HTTP/SQLite. Twelve API calls,
 21 separately counted owned RPC reads and three SQL/alarm checkpoints qualified
 owner exchange, restart, browser reload and exact retry within 24 harness request
 attempts. Four actual
-browser refusals were 400/401/403/501; former-owner 422 remains separate normal
-Node HTTP evidence. See the [dated SDK qualification](safe-client-qualification.md).
+browser refusals were 400/401/403/501. A separate current-graph extension on
+release #227 also qualified current-nonce former-owner 422, using fifteen API
+calls, thirty-five Worker RPC reads and four checkpoints. The normal Node HTTP
+result remains separate. See the [dated SDK qualification](safe-client-qualification.md).
 
 This qualifies the tested local owner-write consumers, not App native integration
 or drop-in Transaction Service compatibility. Complete indexed pending/history,
