@@ -49,7 +49,9 @@ import { nativeCoordinationRecordSchema } from "@safu/core/native-coordination";
 import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
-assert.equal(process.argv.length, 2);
+const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
+assert.equal(process.argv.length, confirmationHistoryProfile ? 3 : 2);
+const maximumFunctional = confirmationHistoryProfile ? 7 : 4;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const service = join(root, "apps/service");
 const reportPath = process.env.SAFU_NATIVE_OWNED_CHAIN_REPORT;
@@ -248,7 +250,7 @@ async function packet(origin, path, kind) {
   stop.signal.throwIfAborted();
   if (kind === "ready") assert(++readyCalls <= 20);
   else if (kind === "checkpoint") assert(++checkpointCalls <= 3);
-  else assert(functional.length < 4);
+  else assert(functional.length < maximumFunctional);
   const response = await fetch(origin + path, {
     headers: { Authorization: `Bearer ${key}` },
     redirect: "error",
@@ -553,6 +555,20 @@ try {
     assert.equal(values.get("getThreshold"), 2n);
     assert.equal(values.get("getTransactionHash"), proposal.safeTxHash);
   }
+  const confirmationHistoryReads = [];
+  async function readConfirmationHistory(label, expected, expectedRpc) {
+    assert(confirmationHistoryProfile && functional.length < maximumFunctional);
+    const value = await sdk.getTransactionConfirmations(proposal.safeTxHash);
+    assert.deepEqual(value, expected);
+    assert.equal(rpc.length, expectedRpc, "Confirmation GET must not inspect the chain");
+    functional.push({ method: "GET", path: "SDK getTransactionConfirmations", status: 200 });
+    confirmationHistoryReads.push({ label, value });
+  }
+  const confirmationGet = {
+    method: "GET",
+    path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+    status: 200,
+  };
   mark("worker-admission");
   await startWorker();
   await sdk.proposeTransaction({
@@ -572,6 +588,19 @@ try {
   assert.equal(originalRecord.confirmations[0].observation.nonceRelation, "queued");
   assert.equal(originalRecord.confirmations[0].observation.nonce, "0");
   inspectWave("queued-admission", initial);
+  const expectedHistory = {
+    count: 1,
+    results: [
+      {
+        owner: removed.address,
+        signature,
+        submissionDate: new Date(originalRecord.confirmations[0].confirmedAt).toISOString(),
+        signatureType: "EOA",
+      },
+    ],
+  };
+  if (confirmationHistoryProfile)
+    await readConfirmationHistory("before-removal", expectedHistory, 7);
   const baseline = await checkpoint("before-removal");
   const physical = baseline.ownerChain.proposals[0];
   assert.equal(physical.hash, proposal.safeTxHash);
@@ -582,8 +611,8 @@ try {
   assert.equal(physical.created_at, originalRecord.createdAt);
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
-  assert.equal(baseline.signals.started, 2);
-  assert.equal(baseline.ownerChain.rate[0].count, 2);
+  assert.equal(baseline.signals.started, confirmationHistoryProfile ? 3 : 2);
+  assert.equal(baseline.ownerChain.rate[0].count, confirmationHistoryProfile ? 3 : 2);
   assert.deepEqual(
     nativeCoordinationRecordSchema.parse(JSON.parse(baseline.ownerChain.proposals[0].record)),
     originalRecord,
@@ -595,6 +624,7 @@ try {
       status: 201,
     },
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+    ...(confirmationHistoryProfile ? [confirmationGet] : []),
   ]);
   const governance = createSafeGovernancePlan({
     state: initial,
@@ -660,12 +690,18 @@ try {
   inspectWave("removed-owner-refusal", current);
   const afterRefusal = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
   assert.equal(afterRefusal.text, original.text);
+  if (confirmationHistoryProfile)
+    await readConfirmationHistory("after-removal", expectedHistory, 14);
   const refused = await checkpoint("after-refusal");
-  assert.equal(refused.signals.started, 4);
+  assert.equal(refused.signals.started, confirmationHistoryProfile ? 6 : 4);
   assert.deepEqual(storedState(refused), storedState(baseline));
   assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
-  assert.equal(refused.ownerChain.rate[0].count, 4);
-  assert.equal(functional.length, 4, "No automatic SDK retries or fallback");
+  assert.equal(refused.ownerChain.rate[0].count, confirmationHistoryProfile ? 6 : 4);
+  assert.equal(
+    functional.length,
+    confirmationHistoryProfile ? 6 : 4,
+    "No automatic SDK retries or fallback",
+  );
   assert.deepEqual(refused.http.requests, [
     ...baseline.http.requests,
     {
@@ -674,15 +710,23 @@ try {
       status: 422,
     },
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+    ...(confirmationHistoryProfile ? [confirmationGet] : []),
   ]);
   mark("restart-same-sqlite");
   await terminate(worker);
   await startWorker();
+  if (confirmationHistoryProfile)
+    await readConfirmationHistory("after-restart", expectedHistory, 14);
   const restarted = await checkpoint("after-restart");
   assert.deepEqual(storedState(restarted), storedState(baseline));
-  assert.deepEqual(restarted.ownerChain.rate, refused.ownerChain.rate);
-  assert.equal(restarted.signals.started, 0);
-  assert.deepEqual(restarted.http.requests, []);
+  assert.deepEqual(
+    restarted.ownerChain.rate,
+    confirmationHistoryProfile
+      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
+      : refused.ownerChain.rate,
+  );
+  assert.equal(restarted.signals.started, confirmationHistoryProfile ? 1 : 0);
+  assert.deepEqual(restarted.http.requests, confirmationHistoryProfile ? [confirmationGet] : []);
   assert.equal(rpc.length, 14);
   assert(Date.now() < originalRecord.expiresAt);
   stop.signal.throwIfAborted();
@@ -690,6 +734,14 @@ try {
     passed: true,
     qualification:
       "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
+    ...(confirmationHistoryProfile
+      ? {
+          profile: "retained-confirmation-history",
+          confirmationHistoryReads,
+          historyScope:
+            "Historical admitted signatures; no current-owner, quorum or execution claim from GET.",
+        }
+      : {}),
     sdkPins,
     functional,
     readyCalls,
@@ -717,7 +769,7 @@ try {
       noAutomaticRetry: true,
       workerInspections: 2,
       workerRpcCalls: 14,
-      functionalHttp: 4,
+      functionalHttp: maximumFunctional,
       readOnlyCheckpoints: 3,
       maximumHealthReads: 20,
       deadlineMs: 120000,

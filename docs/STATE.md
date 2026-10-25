@@ -10,10 +10,40 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #229](https://github.com/paulbalaji/safu.biz/pull/229), `4fbee40c880998c9586b03da7d569ea0aeee4447`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #229](https://github.com/paulbalaji/safu.biz/pull/229), main `4fbee40c880998c9586b03da7d569ea0aeee4447`, Worker `527c52df-6a33-4dca-9461-5653e706a579` at 100% traffic. |
+| CI baseline | [PR #231](https://github.com/paulbalaji/safu.biz/pull/231), `19279133e57e5ea8225181b4464009ea0fdc5e2c`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #231](https://github.com/paulbalaji/safu.biz/pull/231), main `19279133e57e5ea8225181b4464009ea0fdc5e2c`, Worker `3da95d77-9f93-4c87-adf7-9d20bcf97ceb` at 100% traffic. |
 | Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), Worker `894a999c-0ac9-49ed-9486-22c767e2822c` at 100%; both surfaces are independently closed.                  |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
+
+PR #231 puts the generic batch's numbered call tree before one native Decoding
+details disclosure. Human-readable action meaning, direct/leaf counts, unknown
+or incomplete qualifiers and required warnings remain outside; optional root
+interpretation, calldata, function and ABI controls share that disclosure. Live
+lookup statuses and failures stay visible. Nested, activity and specialized
+callers retain their existing behavior, signed fields and authority checks.
+
+The fresh Review campaign passed 42 geometry records and 45 captures across four
+widths. All 18 changed flat/nested batch frames were independently viewed; the
+other 27 images were byte-identical to the prior baseline. The measured batch
+document was 156 px shorter, with non-batch geometry unchanged. Keyboard
+disclosure, passive ABI context, nested decoding, owned-Safe batch and both-engine
+quorum consumers passed. The immutable merged-main build reproduced all 714
+qualified source entries and 275 output roles; all sixteen source and sixteen
+distinct main checks passed.
+
+One App deployment closed with nine BEFORE, nine AFTER and 140 exact static GETs:
+158 operator GETs and one deployment CLI. The new Worker serves 100% traffic;
+Marketing stayed unchanged. Original retained bytes and the 27 October expiry,
+CPU 250, all three namespace identities and disabled routes were preserved.
+The initial delivery failed before authentication or provider requests because
+its previous-read operand pointed at its own future result. It was safely
+disarmed and retained as a failed epoch; a separate repair used the closed prior
+release. A distinct repair control then failed because its legacy negative
+fixture had the same qualified source identity as the candidate. The corrected
+fixture binding passed all five operand controls without weakening assertions.
+Neither failed attempt made a provider request or deployment call. Earlier
+assertion/setup failures remain preserved separately; no native/API/publisher
+production activation or physical-wallet/public-chain proof is claimed.
 
 PR #229 consolidates generic batch Review into one explanation. Target and raw
 value precede the optional action overview and interpretation evidence; direct
@@ -944,7 +974,35 @@ release #227 also qualified current-nonce former-owner 422, using fifteen API
 calls, thirty-five Worker RPC reads and four checkpoints. The normal Node HTTP
 result remains separate. See the [dated SDK qualification](safe-client-qualification.md).
 
-This qualifies the tested local owner-write consumers, not App native integration
+The current confirmation-history candidate adds authenticated/scoped
+`GET /v1/multisig-transactions/{hash}/confirmations/` for API Kit 5
+`getTransactionConfirmations`. It projects retained owner, signature, admission
+time and Safe signature wire type through existing Core-validated record reads.
+It makes no fresh owner, quorum or execution claim and does not renew proposal
+bytes, revision or expiry. Read-rate and alarm housekeeping remain possible.
+Safe info, transaction detail, general/pending lists and next nonce remain 501;
+all confirmation-list query parameters are refused. Native coordination and API
+compatibility remain off in production.
+
+Fresh local qualification passed: all 43 focused HTTP cases, the required check
+and the five injected SDK profiles at their original 32/four/32/four/fifteen
+request counts. The original ordinary SDK/owned-Safe profile passed four HTTP
+requests, fourteen Worker RPC reads and three checkpoints. The new history
+profile separately passed seven HTTP requests, fourteen Worker RPC reads and
+three SQL/alarm checkpoints under its 120-second actor deadline. The same
+one-signer history, native record bytes and fixed expiry survived actual local
+owner removal and Worker restart; the removed signer's fresh write returned 422.
+The history GET did not trigger an inspection. Read-rate charges progressed
+3/6/7, while proposal evidence and expiry remained unchanged.
+
+An initial lint-only check failure was fixed with sequential reductions;
+assertions and limits were preserved. The workspace test command passed sixteen
+tasks, eleven cached, including 35 service files and 1,460 service tests. CI and
+deployment of this candidate remain pending at this update. Native/API
+production flags remain off. The earlier browser results retain their dated scope and do not
+qualify this new GET; local history reads confer no fresh Safe authority.
+
+The dated successful runs qualify the tested local owner-write consumers, not App native integration
 or drop-in Transaction Service compatibility. Complete indexed pending/history,
 filters, pagination and next-nonce semantics remain open; unsupported reads refuse
 instead of returning misleading empty history. See [native coordination](native-coordination.md)

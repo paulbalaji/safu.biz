@@ -12,6 +12,9 @@ credentials and dependencies are not included or executed here. There is no
 base-URL-only migration or complete Transaction Service compatibility claim.
 The current test dependency is API Kit 5.0.4; the dated 4.2.0 results below
 remain historical. The 25 October requalification is recorded separately below.
+The current source also implements a bounded retained-confirmation GET; its
+fresh local qualification is recorded in the final section. Earlier 501 observations
+remain dated results, not the current confirmation-list contract.
 
 ## Consumer contract matrix
 
@@ -21,22 +24,22 @@ explicit credentials and configured scope are required. A hash alone never
 selects a chain or Safe. The table describes authenticated requests; a missing
 credential returns 401 before routing or storage.
 
-| Consumer operation           | Method and endpoint                                        | Query/body and expected upstream meaning                                                                                     | Safu result and qualification                                                                                                                   |
-| ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| API Kit `proposeTransaction` | `POST /v2/safes/{safe}/multisig-transactions/`             | Flat ten signed fields plus `contractTransactionHash`, `sender`, `signature`; optional SDK `origin`                          | Empty 201; actual SDK serialization and native record roundtrip passed. `origin`, null data and unsafe numeric nonce return 400.                |
-| Legacy REST proposal         | `POST /v1/safes/{safe}/multisig-transactions/`             | One inspected client sends nested `safeTransactionData` plus `safeAddress`, `safeTxHash`, `senderAddress`, `senderSignature` | 404 before storage. The same nested shape on v2 returns 400. Argument names alone are insufficient to establish wire compatibility.             |
-| API Kit / REST confirmation  | `POST /v1/multisig-transactions/{hash}/confirmations/`     | Exactly `{ signature }`                                                                                                      | 201 `{ signature }`; shared current-owner validation, atomic append and exact retry. Native detail supplies retained evidence separately.       |
-| Safe info                    | `GET /v1/safes/{safe}/`                                    | Consumers need owners/threshold; API Kit also uses nonce                                                                     | 501, no storage or RPC. No fabricated version, extension state or nonce.                                                                        |
-| Transaction detail           | `GET /v2/multisig-transactions/{hash}/`                    | Signed fields, confirmations, submission/execution metadata                                                                  | 501. Native retained detail is a separate contract, not an upstream response.                                                                   |
-| Confirmation list            | `GET /v1/multisig-transactions/{hash}/confirmations/`      | Paginated owner/signature records                                                                                            | 501. No empty confirmations or inferred coverage.                                                                                               |
-| Pending helper               | `GET /v2/safes/{safe}/multisig-transactions/`              | `executed=false`, `nonce__gte`; optional `has_confirmations`, `ordering`, `limit`, `offset`                                  | Valid supported query forms return 501 without storage/RPC. Actual SDK query values were captured, including `limit=100&offset=100`.            |
-| Executed reconciliation      | Same multisig list GET                                     | One REST consumer uses `executed=true&ordering=-executionDate&limit=50&offset=0`                                             | 400 before storage; these filters are not supported. It cannot be treated as empty executed history.                                            |
-| Generic multisig page        | Same multisig list GET                                     | `count`, `next`, `previous`, `results`; 50/100-row consumers                                                                 | Unfiltered/pending-compatible queries return 501; unknown/repeated keys or unsupported values return 400. No compatible successful page exists. |
-| Estimation                   | `POST /v1/safes/{safe}/multisig-transactions/estimations/` | `{ to, value, data, operation }` to upstream `safeTxGas`                                                                     | 404 before storage. Safu simulation does not substitute for this response or rewrite signed gas fields.                                         |
-| Service metadata             | `GET /v1/about`                                            | Upstream service identity/version                                                                                            | 404; no impersonated upstream release. Actual SDK refusal passed.                                                                               |
-| Delegates                    | `GET /v2/delegates`                                        | `safe`, `delegate`, `delegator`, `label`, `limit`, `offset`                                                                  | 404; no delegate registry or empty-list claim. Actual SDK refusal passed.                                                                       |
-| Signed deletion              | `DELETE /v2/multisig-transactions/{hash}/`                 | `{ safeTxHash, signature }`; separate time-windowed EIP-712 deletion policy; expected upstream 204                           | 405 before storage. No deletion, cancellation or record-expiry translation.                                                                     |
-| Mixed history                | `GET /v2/safes/{safe}/all-transactions/`                   | Multisig/module/incoming variants with distinct pagination semantics                                                         | 404; actual SDK refusal passed. This additional SDK surface was not required by every inspected consumer.                                       |
+| Consumer operation           | Method and endpoint                                        | Query/body and expected upstream meaning                                                                                     | Safu result and qualification                                                                                                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| API Kit `proposeTransaction` | `POST /v2/safes/{safe}/multisig-transactions/`             | Flat ten signed fields plus `contractTransactionHash`, `sender`, `signature`; optional SDK `origin`                          | Empty 201; actual SDK serialization and native record roundtrip passed. `origin`, null data and unsafe numeric nonce return 400.                                                                                               |
+| Legacy REST proposal         | `POST /v1/safes/{safe}/multisig-transactions/`             | One inspected client sends nested `safeTransactionData` plus `safeAddress`, `safeTxHash`, `senderAddress`, `senderSignature` | 404 before storage. The same nested shape on v2 returns 400. Argument names alone are insufficient to establish wire compatibility.                                                                                            |
+| API Kit / REST confirmation  | `POST /v1/multisig-transactions/{hash}/confirmations/`     | Exactly `{ signature }`                                                                                                      | 201 `{ signature }`; shared current-owner validation, atomic append and exact retry. Native detail supplies retained evidence separately.                                                                                      |
+| Safe info                    | `GET /v1/safes/{safe}/`                                    | Consumers need owners/threshold; API Kit also uses nonce                                                                     | 501, no storage or RPC. No fabricated version, extension state or nonce.                                                                                                                                                       |
+| Transaction detail           | `GET /v2/multisig-transactions/{hash}/`                    | Signed fields, confirmations, submission/execution metadata                                                                  | 501. Native retained detail is a separate contract, not an upstream response.                                                                                                                                                  |
+| Confirmation list            | `GET /v1/multisig-transactions/{hash}/confirmations/`      | API Kit 5 `getTransactionConfirmations`; no query parameters                                                                 | Implemented bounded retained history: `count` and `results` with owner, admission timestamp, signature and wire type. Fresh local qualification passed; CI/release pending. No current-owner/quorum or complete history claim. |
+| Pending helper               | `GET /v2/safes/{safe}/multisig-transactions/`              | `executed=false`, `nonce__gte`; optional `has_confirmations`, `ordering`, `limit`, `offset`                                  | Valid supported query forms return 501 without storage/RPC. Actual SDK query values were captured, including `limit=100&offset=100`.                                                                                           |
+| Executed reconciliation      | Same multisig list GET                                     | One REST consumer uses `executed=true&ordering=-executionDate&limit=50&offset=0`                                             | 400 before storage; these filters are not supported. It cannot be treated as empty executed history.                                                                                                                           |
+| Generic multisig page        | Same multisig list GET                                     | `count`, `next`, `previous`, `results`; 50/100-row consumers                                                                 | Unfiltered/pending-compatible queries return 501; unknown/repeated keys or unsupported values return 400. No compatible successful page exists.                                                                                |
+| Estimation                   | `POST /v1/safes/{safe}/multisig-transactions/estimations/` | `{ to, value, data, operation }` to upstream `safeTxGas`                                                                     | 404 before storage. Safu simulation does not substitute for this response or rewrite signed gas fields.                                                                                                                        |
+| Service metadata             | `GET /v1/about`                                            | Upstream service identity/version                                                                                            | 404; no impersonated upstream release. Actual SDK refusal passed.                                                                                                                                                              |
+| Delegates                    | `GET /v2/delegates`                                        | `safe`, `delegate`, `delegator`, `label`, `limit`, `offset`                                                                  | 404; no delegate registry or empty-list claim. Actual SDK refusal passed.                                                                                                                                                      |
+| Signed deletion              | `DELETE /v2/multisig-transactions/{hash}/`                 | `{ safeTxHash, signature }`; separate time-windowed EIP-712 deletion policy; expected upstream 204                           | 405 before storage. No deletion, cancellation or record-expiry translation.                                                                                                                                                    |
+| Mixed history                | `GET /v2/safes/{safe}/all-transactions/`                   | Multisig/module/incoming variants with distinct pagination semantics                                                         | 404; actual SDK refusal passed. This additional SDK surface was not required by every inspected consumer.                                                                                                                      |
 
 The [pinned public SDK source][sdk] and [transport][transport] define the upstream
 request behavior. Its pending helper treats `currentNonce: 0` as absent and first
@@ -371,6 +374,94 @@ gate. It does not qualify the Safu App's native integration, complete Transactio
 Service reads, public transport, physical wallets, billed runtime or production
 activation. Native coordination, API compatibility, publishers and diagnostics
 remain off in production.
+
+## Retained confirmation-list local qualification — 25 October 2026
+
+The current source implements API Kit 5.0.4 `getTransactionConfirmations` at the
+v1 confirmations GET above. Both default-off feature gates, explicit bearer and
+configured chain/Safe scope remain required. The existing native detail action
+reads the retained record; shared Core validation and exact scope/hash checks
+precede projection. No new index, proposal storage, RPC inspection or TTL refresh
+is added. Read-rate ledger and alarm-repair bookkeeping may still occur.
+
+The response contains `count` and `results`; each row has `owner`,
+`submissionDate` from retained `confirmedAt`, the original `signature` and
+`signatureType`. Core validates Safe EOA wire encoding: v=27/28 maps to `EOA`,
+v=31/32 to `ETH_SIGN`. This labels the encoding, not the wallet's original method.
+Optional pagination links, transaction hash and confirmation type are omitted;
+no absent evidence is fabricated. The complete single retained record stays
+within the existing 256-confirmation and record-response bounds. Pagination and
+all other query parameters are refused rather than silently ignored.
+
+These are historical admissions, including signatures from a subsequently
+removed owner. They do not establish current membership, a usable quorum or
+execution status. Proposal bytes, revision and fixed expiry are not renewed by
+the GET. Missing retained identity returns 404, expired identity 410, disallowed
+scope 403 and missing credential 401; gates off return 404. Malformed paths,
+unknown or duplicate queries and invalid/oversized peer responses remain explicit
+refusals. Safe info, transaction detail, general/pending lists and next nonce
+remain unsupported with 501; no complete Transaction Service claim is introduced.
+
+All 43 focused HTTP tests and the required check passed. The cases cover EOA and
+ETH_SIGN history, restart, removed-owner refusal, unchanged proposal rows/expiry,
+authentication, cross-Safe scope, queries, missing/expired identity and malformed,
+wrong-hash, wrong-scope, non-200 or oversized peers. Aborting a blocked peer body
+canceled the reader and refused a DTO without inspection or SQL; this is a local
+cancellation case, not public-transport qualification. A DTO boundary case
+used 256 distinct genuine synthetic EOA signatures verified through shared Core,
+then checked all returned identities, signatures and the existing byte bound.
+It is not a full-store or 256-admission capacity result. An initial lint-only
+check failure was corrected with sequential reductions, preserving assertions
+and limits.
+
+All five injected SDK profiles passed again: 32 default, four configured-Safe,
+32 rate-limit, four current-owner and fifteen pagination-revision requests, or
+87 calls including native REST reads. The existing confirmation GET positions
+now assert retained history without growing those budgets. Earlier successful
+reports remain dated; they are not relabelled as testing the new endpoint.
+
+The original ordinary SDK/owned-Safe profile passed four functional HTTP requests,
+fourteen Worker RPC reads and three SQL/alarm checkpoints. A separate new
+`--confirmations-history` run passed seven functional HTTP requests with the same
+fourteen Worker RPC reads, three checkpoints and 120-second actor deadline. It
+used the unmodified installed API Kit 5.0.4 over real local Worker HTTP/SQLite and
+an owned official Safe 1.5.0. Its functional statuses were
+201/200/200/422/200/200/200. Three SDK history GETs, before actual local owner
+removal, after removal and after Worker restart, returned exactly the same
+one-signer owner/signature/admission-date/EOA record. Fresh current-owner admission
+still rejected that signer's write with 422. Native record bytes, original
+creation/expiry, index/revision and alarm evidence were unchanged. The history
+GETs added no Worker inspection RPC; the two seven-RPC waves remained admission
+and the refused write. Read-rate counts advanced 3/6/7 across the checkpoints,
+so this is not a zero-SQL/alarm-mutation claim.
+
+The new run used four health probes under the unchanged maximum of twenty, and
+retained the existing HTTP packet-response limits of 1 MiB each / 4 MiB aggregate
+and RPC request/response aggregates of 64 KiB each. Its `responseBytes` value was
+8,926 bytes for `packet()` reads, including readiness/native/checkpoints; it does
+not count SDK transport response bodies and is not combined HTTP traffic. The
+three SDK history values and actual Worker request census were checked
+separately. Source snapshots matched before and after; owned Workers were stopped
+intentionally, so successful cleanup is not an all-natural-child-exit claim.
+
+After frozen installation, building Core and selecting the repository's pinned
+Node, use a fresh absolute report path outside the repository for this separate
+profile:
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT="$CONFIRMATION_HISTORY_REPORT_PATH" \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --confirmations-history
+```
+
+Omitting the argument retains the original four-request profile. The new run
+adds no signing-method retry, hosted fallback, public-provider request, browser
+claim or production authority. It does not expand the release #227 browser
+qualification. The workspace test command passed sixteen tasks, eleven cached,
+including 35 service files and 1,460 service tests. A separate three-minute CI
+step is declared for the history profile; that declaration is not a CI result.
+CI and deployment of this candidate remain pending at this update; native
+coordination and API compatibility remain disabled in production. Full Transaction Service compatibility, App integration and
+activation are separate gates.
 
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts
