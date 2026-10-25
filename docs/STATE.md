@@ -10,10 +10,30 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), `83a6a566652aff8dff9519d97bd2f6013e370fd7`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), main `83a6a566652aff8dff9519d97bd2f6013e370fd7`, Worker `5e760fc7-f70c-4c39-8403-01e3d13115b2` at 100% traffic. |
+| CI baseline | [PR #228](https://github.com/paulbalaji/safu.biz/pull/228), `b74d2c61773e3ab23b53bf0d3a758c23a32af873`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #228](https://github.com/paulbalaji/safu.biz/pull/228), main `b74d2c61773e3ab23b53bf0d3a758c23a32af873`, Worker `c027faa0-3541-4687-b93e-eda363b6efe6` at 100% traffic. |
 | Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), Worker `894a999c-0ac9-49ed-9486-22c767e2822c` at 100%; both surfaces are independently closed.                  |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
+
+PR #228 simplifies transaction Review: it removes repeated headings and decorative batch
+dividers, keeps the routine checked-owner connection in its live status without an
+extra visible row, and places delegatecall ABI context inside the existing decode
+disclosure. The primary delegatecall warning, exact fields, stale-state feedback
+and current-owner checks remain. The Review campaign passed 34 geometry records
+and 36 captures across 1280, 768, 390 and 320 px, including native-value, refund,
+delegatecall and batch cases. ABI disclosure, owned-chain ABI/native-batch and
+quorum consumers passed; the quorum consumer passed in Chromium and WebKit.
+
+All sixteen final source and sixteen distinct merged-main checks passed. The
+immutable build reproduced all 714 source entries and 275 generated outputs.
+One App deployment passed nine BEFORE and nine AFTER reads plus 140 exact asset
+reads across both App and unchanged Marketing origins. CPU 250, all three
+namespace identities, disabled routes, original retained bytes and their
+27 October expiry were preserved. Two delivery-helper bookkeeping failures are
+preserved separately; the successful BEFORE reads were independently accepted
+without replay. The initial stale ABI assertion was corrected through the native
+disclosure rather than weakening its warning or request checks. Native
+coordination, API compatibility and publishers remain disabled in production.
 
 PR #218 updates the test-only Safe API Kit dependency to 5.0.4 with locked
 Protocol Kit 8.0.10 and Types Kit 4.0.1. All five original injected-transport

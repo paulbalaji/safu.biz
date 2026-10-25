@@ -4533,6 +4533,11 @@ export function App() {
     generation: `${currentActivityStore.generation}:${proposal ? safeActivityScopeState(currentActivityStore, proposal)?.epoch : ""}`,
   });
   const administrativeIntent = isAdministrativeIntentKind(intentAnalysis?.actions[0]?.kind);
+  const embeddedBatchOverview =
+    intentAnalysis?.actions[0]?.kind === "batch" &&
+    explanation?.root.children !== undefined &&
+    nativeBatchReview?.hash !== proposal?.safeTxHash &&
+    tokenReview?.hash !== proposal?.safeTxHash;
 
   const disconnectedOwnerApproval = !wallet && !signature;
   const ownerPanel = proposal ? (
@@ -6909,7 +6914,8 @@ export function App() {
                   )}
                   {transactionAnalysis &&
                     intentAnalysis?.actions[0]?.kind === "batch" &&
-                    nativeBatchReview?.hash !== proposal.safeTxHash && (
+                    nativeBatchReview?.hash !== proposal.safeTxHash &&
+                    !embeddedBatchOverview && (
                       <TransactionIntentActions
                         analysis={transactionAnalysis}
                         nestedEvidence={nestedReview.evidence}
@@ -6949,6 +6955,16 @@ export function App() {
                       <TransactionExplanation
                         key={explanation.safeTxHash}
                         rootDelegateRiskVisible={proposal.transaction.operation === 1}
+                        batchOverview={
+                          embeddedBatchOverview && transactionAnalysis ? (
+                            <TransactionIntentActions
+                              analysis={transactionAnalysis}
+                              nestedEvidence={nestedReview.evidence}
+                              currency={proposalChain}
+                              embeddedBatch
+                            />
+                          ) : undefined
+                        }
                         compact
                         explanation={explanation}
                         nestedEvidence={nestedReview.evidence}

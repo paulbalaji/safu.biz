@@ -12,7 +12,7 @@ import { isAbsolute, join, relative, resolve, extname } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
-import { createProposal, parseProposal, type SafeProposal } from "@safu/core";
+import { analyzeTransaction, createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import { encodeFunctionData, encodePacked, parseAbi, zeroAddress, type Hex } from "viem";
 
 // Layout/refusal-to-eager-act fixtures, not RPC or contract-behavior evidence.
@@ -63,6 +63,20 @@ const batch = encodeFunctionData({
   abi: parseAbi(["function multiSend(bytes)"]),
   args: [`${entry(transfer)}${entry("0xdeadbeef").slice(2)}`],
 });
+// One direct wrapper with two leaves; the second leaf has a recognized selector
+// but no arguments, so unknown intent and incomplete expansion must stay explicit.
+const incompleteTransfer: Hex = `0x${transfer.slice(2, 10)}`;
+const nestedLeafBatch = encodeFunctionData({
+  abi: parseAbi(["function multiSend(bytes)"]),
+  args: [`${entry(transfer)}${entry(incompleteTransfer).slice(2)}`],
+});
+const nestedBatch = make(
+  encodeFunctionData({
+    abi: parseAbi(["function multiSend(bytes)"]),
+    args: [entry(nestedLeafBatch)],
+  }),
+  1,
+);
 const scenarios = [
   { name: "native", proposal: native },
   {
@@ -328,7 +342,15 @@ async function inspect(
     if (mode === "baseline") await page.getByTestId("import-proposal-action").click();
     else await openTransactionAction(page, "import-proposal-action");
     const measurements: unknown[] = [];
-    await scenarios.reduce<Promise<void>>(async (previous, scenario) => {
+    const reviewScenarios =
+      mode === "candidate"
+        ? scenarios.flatMap((scenario) =>
+            scenario.name === "batch"
+              ? [{ name: "nested-batch", proposal: nestedBatch }, scenario]
+              : [scenario],
+          )
+        : scenarios;
+    await reviewScenarios.reduce<Promise<void>>(async (previous, scenario) => {
       await previous;
       console.log(`Reviewing ${mode}/${scenario.name}`);
       await importFile(page, scenario.proposal, scenario.name);
@@ -379,6 +401,91 @@ async function inspect(
             await status.evaluate((node) => node.classList.contains("sr-only")),
             true,
             "Routine healthy owner connection stays announced without adding a Review row",
+          );
+        }
+        if (scenario.name === "nested-batch") {
+          const analysis = analyzeTransaction(scenario.proposal);
+          assert.deepEqual(
+            analysis.explanation.root.children?.map((call) => call.path),
+            [[0]],
+          );
+          const leaves = analysis.intents.actions.filter((action) => action.kind !== "batch");
+          assert.deepEqual(
+            leaves.map((action) => ({ path: action.path, data: action.data })),
+            [
+              { path: [0, 0], data: transfer },
+              { path: [0, 1], data: incompleteTransfer },
+            ],
+          );
+          assert.equal(analysis.intents.unknownCalls, 1);
+          assert.equal(analysis.intents.structuralComplete, false);
+          assert.equal(
+            analysis.explanation.root.children?.[0]?.children?.[1]?.status,
+            "incomplete",
+          );
+          const explanation = page.getByTestId("transaction-explanation");
+          const overview = explanation.locator(":scope > [data-testid=transaction-intents]");
+          await overview.waitFor();
+          assert.equal(await overview.count(), 1);
+          const counts = await overview.locator(":scope > p").first().innerText();
+          assert.match(counts, /1 call in encoded order/);
+          assert.doesNotMatch(counts, /1 calls/);
+          assert.match(counts, /2 encoded actions/);
+          assert.match(counts, /1 undecoded/);
+          assert.match(counts, /incomplete expansion/);
+          assert.equal(await explanation.locator(":scope > .explanation-calls > li").count(), 1);
+          const facts = await explanation
+            .locator(":scope > .explanation-meaning-grid")
+            .boundingBox();
+          const optional = await overview.boundingBox();
+          assert.ok(
+            facts && optional && facts.y + facts.height <= optional.y + 1,
+            "Exact target/raw value precede optional batch evidence",
+          );
+          const before = {
+            api: calls.length,
+            wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          };
+          const actionOverview = overview.locator(":scope > .intent-action-list");
+          await openDisclosureWithKeyboard(actionOverview, "Nested action overview");
+          assert.equal(await actionOverview.locator(":scope > ol > li").count(), 2);
+          assert.match(
+            await actionOverview.innerText(),
+            /Encoded child; parent wrapper behavior is unverified/,
+          );
+          const actionSummary = actionOverview.locator(":scope > summary");
+          await actionSummary.press("Enter");
+          assert.equal(await actionOverview.getAttribute("open"), null);
+          assert.equal(
+            await actionSummary.evaluate((node) => node === document.activeElement),
+            true,
+          );
+          const evidence = overview.locator(":scope > .intent-evidence");
+          await openDisclosureWithKeyboard(evidence, "Nested interpretation evidence");
+          assert.match(
+            await evidence.innerText(),
+            /Contract identity, execution effects and current authority are unverified/,
+          );
+          const evidenceSummary = evidence.locator(":scope > summary");
+          await evidenceSummary.press("Enter");
+          assert.equal(await evidence.getAttribute("open"), null);
+          assert.equal(
+            await evidenceSummary.evaluate((node) => node === document.activeElement),
+            true,
+          );
+          assert.equal(
+            calls.length,
+            before.api,
+            "Native overview/evidence disclosures make no API request",
+          );
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            before.wallet,
+            "Native overview/evidence disclosures make no wallet request",
+          );
+          assert.equal(
+            (await page.getByTestId("proposal-hash").textContent())?.trim(),
+            scenario.proposal.safeTxHash,
           );
         }
         const data = page.getByTestId("transaction-data-disclosure");
@@ -596,6 +703,40 @@ async function inspect(
         assert.equal(
           await page.locator("[data-call-path='1'] textarea").inputValue(),
           "0xdeadbeef",
+        );
+      }
+      if (mode === "candidate" && scenario.name === "nested-batch") {
+        const before = {
+          api: calls.length,
+          wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+        };
+        const wrapper = page.locator('[data-call-path="0"]');
+        await openDisclosureWithKeyboard(wrapper, "Only direct nested wrapper");
+        const nestedCalls = wrapper.locator(
+          ":scope > .explanation-child-body > .explanation-calls",
+        );
+        await nestedCalls.waitFor({ state: "visible" });
+        assert.equal(await nestedCalls.locator(":scope > li").count(), 2);
+        const malformed = page.locator('[data-call-path="0.1"]');
+        await openDisclosureWithKeyboard(malformed, "Incomplete nested leaf");
+        const raw = malformed.locator(":scope > .explanation-child-body > .explanation-raw");
+        await raw.waitFor({ state: "visible" });
+        await openDisclosureWithKeyboard(raw, "Exact incomplete leaf calldata");
+        assert.equal(await raw.getByTestId("explanation-raw").inputValue(), incompleteTransfer);
+        const leaf = analyzeTransaction(scenario.proposal).explanation.root.children?.[0]
+          ?.children?.[1];
+        assert.ok(leaf && leaf.status === "incomplete" && leaf.issues.length > 0);
+        const malformedText = await malformed.innerText();
+        for (const issue of leaf.issues)
+          assert.ok(
+            malformedText.includes(issue.message),
+            "Every incomplete-leaf qualification remains rendered",
+          );
+        assert.equal(calls.length, before.api, "Expanding nested raw fields makes no API request");
+        assert.deepEqual(
+          await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+          before.wallet,
+          "Expanding nested raw fields makes no wallet request",
         );
       }
       await [320, 390, 768, 1280].reduce<Promise<void>>(async (last, width) => {
@@ -869,6 +1010,23 @@ await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true });
 try {
   const candidate = await inspect(browser, join(appRoot, "dist"), "candidate", output);
+  await writeFile(
+    join(output, "nested-batch-variant.json"),
+    JSON.stringify(
+      {
+        originalMeasurements: 34,
+        originalPNGs: 36,
+        addedScenario: "nested-batch",
+        addedMeasurements: 8,
+        addedPNGs: 9,
+        totalCandidateMeasurements: candidate.length,
+        plannedCandidatePNGs: 45,
+        scope: "One direct wrapper/two leaves, one incomplete; original34+2 retained separately",
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   const baselineDist = process.env.SAFU_REVIEW_BASELINE_DIST;
   if (baselineDist && !isAbsolute(baselineDist))
     throw new Error("SAFU_REVIEW_BASELINE_DIST must be absolute");
