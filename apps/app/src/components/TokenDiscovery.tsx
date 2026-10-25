@@ -19,6 +19,7 @@ interface Props {
   onFocusResults(): void;
   revision: string;
   visible: boolean;
+  hasVisibleHoldings?: boolean;
 }
 
 export function tokenDiscoveryFailure(failure: unknown): { message: string; retryable: boolean } {
@@ -82,6 +83,7 @@ function ScopedTokenDiscovery({
   onFocusResults,
   revision: assetsRevision,
   visible,
+  hasVisibleHoldings = false,
 }: Props) {
   const [pages, setPages] = useState<TokenDiscoveryPage[]>([]);
   const page = pages.at(-1);
@@ -193,7 +195,12 @@ function ScopedTokenDiscovery({
   }
 
   return (
-    <div className="token-discovery" data-testid="token-discovery" aria-busy={pending}>
+    <div
+      className="token-discovery"
+      data-testid="token-discovery"
+      aria-busy={pending}
+      data-candidate-count={page && !cancelled ? candidates.length : undefined}
+    >
       <div className="token-discovery-controls">
         <p role="status" data-testid="token-discovery-status" className="field-note">
           {pending ? (
@@ -201,7 +208,7 @@ function ScopedTokenDiscovery({
           ) : cancelled ? (
             "Asset search cancelled. Refresh to search again."
           ) : page ? (
-            candidates.length === 0 ? (
+            candidates.length === 0 && (!hasVisibleHoldings || coverage !== "complete") ? (
               "No additional assets found."
             ) : (
               ""

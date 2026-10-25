@@ -1418,8 +1418,8 @@ try {
           // Parsed terminal UI settles this scoped read before navigation;
           // fulfilled-route transport completion is not a reliable witness.
           await page
-            .getByTestId("token-discovery-status")
-            .filter({ hasText: "No additional assets found." })
+            .locator('[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]')
+            .getByText("Asset sources", { exact: true })
             .waitFor();
           await page.getByTestId("account-transactions-nav").click();
           await page.getByTestId("activity-tab-history").click();

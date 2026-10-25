@@ -299,9 +299,18 @@ async function start(name: string, width: number): Promise<Fixture> {
   await page.getByTestId("saved-safe-card").filter({ hasText: "Treasury" }).click();
   await page.getByTestId("account-overview").waitFor();
   await page
-    .getByTestId("token-discovery-status")
-    .filter({ hasText: "No additional assets found." })
+    .locator('[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]')
+    .getByText("Asset sources", { exact: true })
     .waitFor();
+  await page.getByTestId("native-asset-balance").filter({ hasText: "1 ETH" }).waitFor();
+  assert.equal((await page.getByTestId("token-discovery-status").textContent())?.trim(), "");
+  assert.equal(
+    await page
+      .getByTestId("token-discovery")
+      .getByText("Partial portfolio.", { exact: false })
+      .count(),
+    1,
+  );
   await openActivityCategory(page, "history");
   await page
     .getByTestId("safe-activity-history")

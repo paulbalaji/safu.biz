@@ -1276,9 +1276,26 @@ try {
               ]);
               await page.getByTestId("account-overview").filter({ hasText: other }).waitFor();
               await page
-                .getByTestId("token-discovery-status")
-                .filter({ hasText: "No additional assets found." })
+                .locator(
+                  '[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]',
+                )
+                .getByText("Asset sources", { exact: true })
                 .waitFor();
+              await page.getByTestId("native-asset-balance").filter({ hasText: "1 ETH" }).waitFor();
+              assert.equal(
+                (await page.getByTestId("token-discovery-status").textContent())?.trim(),
+                "No additional assets found.",
+                "A partial zero-candidate page retains guidance even beside current visible holdings",
+              );
+              assert.equal(
+                await page
+                  .getByTestId("token-discovery")
+                  .getByText("Partial portfolio.", { exact: false })
+                  .count(),
+                1,
+                "The bounded source disclosure remains present without a completeness claim",
+              );
+              assert.equal(await page.getByTestId("more-token-suggestions").isVisible(), true);
               assert.equal(
                 await page.locator(`[data-token="${first}"]`).count(),
                 0,
@@ -1323,6 +1340,12 @@ try {
               );
             } else if (mode === "unsupported") {
               await page.getByTestId("token-discovery-error").waitFor();
+              await page.getByTestId("native-asset-balance").filter({ hasText: "1 ETH" }).waitFor();
+              assert.equal(await page.getByTestId("token-discovery-error").isVisible(), true);
+              assert.notEqual(
+                (await page.getByTestId("token-discovery-error").textContent())?.trim(),
+                "",
+              );
               const before = fixture
                 .reads()
                 .filter((entry) => entry.path === "/api/token-discovery").length;

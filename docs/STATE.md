@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), `1b4a9f62af3ea0201a087179c2098ccf2df4d509`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #226](https://github.com/paulbalaji/safu.biz/pull/226), `43bc8f5816c4c194e0b292f089d265952d6f97c0`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), main `1b4a9f62af3ea0201a087179c2098ccf2df4d509`, Worker `a6c55d90-fb0e-45c7-a913-0a2b61b478dc` at 100% traffic. |
 | Marketing   | [PR #225](https://github.com/paulbalaji/safu.biz/pull/225), Worker `f8c09968-b35e-44a7-bfe9-b2da8aa04e18` at 100%; both surfaces are independently closed.                  |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
@@ -127,7 +127,7 @@ and disabled coordination routes survived. Operational and
 terminal evidence are closed. Release #224 is the App rollback; marketing's
 previous release #209 remains preserved separately.
 
-The development toolchain now pins Wrangler 4.152.0 in all three consumers. Its
+PR #226 pins Wrangler 4.152.0 in all three development consumers. Its
 Miniflare 5.20261019.2-beta child receives the existing Undici 7.30.1 override;
 the older selector remains because cf beta.20 still resolves Miniflare
 5.20261019.1-beta. Both lock documents were checked: all 591 locked package
@@ -139,7 +139,10 @@ passed with their existing limits
 and qualifiers. Default Wrangler front-door and abort-propagation limits remain
 open. The local CF marketing preview served all thirteen assets exactly.
 These development-tool checks do not establish new public transport or complete
-Transaction Service compatibility.
+Transaction Service compatibility. All sixteen source and sixteen distinct main
+checks passed. Immutable main `43bc8f5816c4c194e0b292f089d265952d6f97c0`
+reproduced the qualified source and all generated output from #225, so no
+deployment was needed.
 
 The App's Vitest file-worker pool is capped at two. All 77 files and 1,708 cases
 and the thirteen Node cleanup cases passed in the complete workspace command.
@@ -154,7 +157,29 @@ accepted findings remain unchanged.
 The configured browser SDK result above used Wrangler 4.151.3. Qualification on
 the updated development-server graph remains pending; the passed normal Node
 HTTP consumer is a separate result. Native coordination and API compatibility
-remain disabled.
+remain disabled. One later browser fixture attempt refused an inconsistent
+preload namespace before local Worker startup. No compatibility HTTP request,
+Worker RPC or browser step completed; local Anvil setup had already started.
+The failed attempt and its group-existence-probe error are preserved. Recorded
+processes settled and the exact source and pin bytes were restored. A corrected
+profile remains pending.
+
+The next presentation candidate hides the routine empty-discovery hint only
+beside current, usable, positive holdings in a completed search. Partial searches,
+loading, cancellation and errors retain their existing guidance and provenance.
+The Native asset disclosure and three ordinary marketing labels use the body
+font; exact token addresses and identifiers retain technical typography.
+Architecture's Roadmap card keeps four-pixel corners through hover and focus and
+uses a border change for hover. No read, retry, cache, storage or authorization
+behavior changes. Local component, Assets, complete-search feedback, owned-Worker
+discovery, workspace and marketing rendering checks passed. The original and
+candidate Assets campaigns each recorded 34 cases, 484 controlled API requests
+and 24 successful geometry checks; their request multisets matched. Marketing's
+eight candidate scenes passed paired review against a separately captured
+baseline. Eight populated Overview contexts also passed in both palettes and
+engines: 122 controlled API reads, eight original Overview images and eight
+footer target images, with no added reads, wallet work or non-theme storage
+changes. CI, deployment and broader route/device acceptance remain separate.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed

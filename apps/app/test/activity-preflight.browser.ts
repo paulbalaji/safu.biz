@@ -164,8 +164,8 @@ try {
           await page.getByTestId("saved-safe-card").click();
           await page.getByTestId("account-overview").waitFor();
           await page
-            .getByTestId("token-discovery-status")
-            .filter({ hasText: "No additional assets found." })
+            .locator('[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]')
+            .getByText("Asset sources", { exact: true })
             .waitFor();
           await openActivityCategory(page);
           const holder = await context.newPage();

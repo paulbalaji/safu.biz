@@ -234,6 +234,77 @@ describe("observed Safe asset table", () => {
   });
 });
 
+describe("visible holdings discovery context", () => {
+  const observed = () => vi.mocked(TokenDiscovery).mock.lastCall?.[0].hasVisibleHoldings;
+  it("uses the actually displayed positive current token or native observation without invoking actions", () => {
+    const input = props();
+    input.nativeAsset = undefined;
+    markup(input);
+    expect(observed()).toBe(true);
+    expect(input.onSend).not.toHaveBeenCalled();
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: {},
+      displayResults: {},
+      refreshing: false,
+    });
+    markup();
+    expect(observed()).toBe(true);
+  });
+  const uninformativeSnapshots: readonly SafeTokenSnapshot[] = [
+    { ...snapshot, balance: "0" },
+    { ...snapshot, balance: null },
+    { ...snapshot, decimals: null },
+    { ...snapshot, chainId: 2 },
+    { ...snapshot, safe: token },
+    { ...snapshot, token: safe },
+  ];
+  it.each(uninformativeSnapshots)(
+    "preserves the empty-result hint for zero, unusable or other-scope rows: %j",
+    (observation) => {
+      vi.mocked(useAssetTokenReadState).mockReturnValue({
+        results: { [token]: { snapshot: observation } },
+        displayResults: { [token]: { snapshot: observation } },
+        refreshing: false,
+      });
+      const input = props();
+      input.nativeAsset = undefined;
+      markup(input);
+      expect(observed()).toBe(false);
+    },
+  );
+  it("does not count retained refresh values or observations outside displayed holdings", () => {
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: {},
+      displayResults: { [token]: { snapshot } },
+      refreshing: true,
+    });
+    const input = props();
+    input.nativeAsset = undefined;
+    markup(input);
+    expect(observed()).toBe(false);
+    input.preferences = { records: [], warning: undefined, mutate: vi.fn() };
+    vi.mocked(useAssetTokenReadState).mockReturnValue({
+      results: { [token]: { snapshot } },
+      displayResults: { [token]: { snapshot } },
+      refreshing: false,
+    });
+    markup(input);
+    expect(observed()).toBe(false);
+  });
+  it("keeps zero or unavailable native-only portfolios informative", () => {
+    const input = props();
+    input.preferences = { records: [], warning: undefined, mutate: vi.fn() };
+    const native = input.nativeAsset;
+    if (!native || !native.snapshot) throw new Error("Missing native fixture");
+    input.nativeAsset = { ...native, snapshot: { ...native.snapshot, balance: "0" } };
+    markup(input);
+    expect(observed()).toBe(false);
+    input.nativeAsset = { ...native, status: "unavailable" };
+    markup(input);
+    expect(observed()).toBe(false);
+  });
+});
+
 describe("asset balance display", () => {
   it.each([
     ["0", 18, "0"],
