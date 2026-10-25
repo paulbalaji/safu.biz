@@ -64,10 +64,10 @@ const sdkRoot = resolve(dirname(sdkEntry), "../..");
 assert.equal(sdkEntry, join(sdkRoot, "dist/esm/index.mjs"));
 const sdkManifest = JSON.parse(await readFile(join(sdkRoot, "package.json"), "utf8"));
 assert.equal(sdkManifest.name, "@safe-global/api-kit");
-assert.equal(sdkManifest.version, "4.2.0");
+assert.equal(sdkManifest.version, "5.0.4");
 assert.equal(
   digest(await readFile(sdkEntry)),
-  "9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25",
+  "af5acfb92d1aece5b9417e8a3daad634e614eeb0f17813570cb4e08ff1a07535",
 );
 const { default: SafeApiKit } = await import(pathToFileURL(sdkEntry).href);
 const localRequire = createRequire(import.meta.url);
@@ -689,7 +689,7 @@ try {
   report = {
     passed: true,
     qualification:
-      "Unmodified APIKit4.2 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
+      "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
     sdkPins,
     functional,
     readyCalls,

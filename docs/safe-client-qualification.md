@@ -10,6 +10,8 @@ Kit 4.2.0 distribution and synthetic REST contracts. Concrete external consumers
 were inspected read-only to identify requirements; their implementations, data,
 credentials and dependencies are not included or executed here. There is no
 base-URL-only migration or complete Transaction Service compatibility claim.
+The current test dependency is API Kit 5.0.4; the dated 4.2.0 results below
+remain historical. The 25 October requalification is recorded separately below.
 
 ## Consumer contract matrix
 
@@ -95,8 +97,8 @@ continuation, mutation-race and resource policies before consumer migration.
 ## Reproducible local evidence
 
 The checked-in fixture resolves the workspace test dependency pinned to API Kit
-4.2.0 in `apps/service/package.json`, checks its unmodified ESM entry SHA-256
-`9ac79a07bf8f144e6d8b53b874b8ffd0c6563d75486a64aa9013a8c75e1abb25`, and records
+5.0.4 in `apps/service/package.json`, checks its unmodified ESM entry SHA-256
+`af5acfb92d1aece5b9417e8a3daad634e614eeb0f17813570cb4e08ff1a07535`, and records
 the workspace lockfile and transaction-type digests. It uses the SDK's browser
 transport branch with injected same-origin fetch, the actual Safu app/controller,
 real SQLite, local development owners and synthetic inspection. It opens no
@@ -262,6 +264,29 @@ the [profile](safe-transaction-service-compatibility.md); it is not a new Worker
 run. Remote CI, merge, production activation, complete indexed reads, socket
 disconnect propagation, real-provider latency/billed CPU, physical devices,
 contract-owner signing and public-chain transaction proof remain separate gates.
+
+## API Kit 5 requalification — 25 October 2026
+
+The test-only dependency is pinned to API Kit 5.0.4. Its lock resolves Protocol
+Kit 8.0.10, Types Kit 4.0.1 and the corresponding public deployment packages.
+Both existing consumer fixtures require the exact unmodified SDK entry above.
+The application, service runtime, credentials, gates and endpoint contracts are
+unchanged. This update does not enable native coordination or API compatibility.
+
+All five original injected-transport profiles passed with API Kit 5: 32 default,
+four configured-Safe, 32 rate-limit, four current-owner and fifteen pagination
+requests. These 87 calls include direct native REST checks; they are not all
+SDK methods. Original signed-field, refusal, current-owner, cursor, retained-byte,
+expiry and retry assertions and budgets remain in place.
+
+The separate normal Node HTTP consumer also passed against a local Worker,
+SQLite and an owned official Safe 1.5.0. After a real local owner-removal receipt,
+the SDK's exact former-owner confirmation returned 422. The four functional
+responses were 201, 200, 422 and 200, with fourteen Worker RPC reads and three
+SQL/alarm checkpoints. The retained transaction and original expiry survived
+Worker restart. This remains local SDK/Worker/owned-chain evidence; browser
+integration, public transport, physical wallets, complete Transaction Service
+compatibility and production activation are separate gates.
 
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts
