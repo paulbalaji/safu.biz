@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #219](https://github.com/paulbalaji/safu.biz/pull/219), `fac96efb5d9fd653c6e7adf7e886c789ef387f90`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), main `6c412187996f1369a5a5f193f2ee3511b4143020`, Worker `579b3f7d-f866-4b57-8aaf-22ad449b022b` at 100% traffic. |
+| CI baseline | [PR #220](https://github.com/paulbalaji/safu.biz/pull/220), `114b2c6e8dc44b66b45bcba7826270663ad346cf`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #220](https://github.com/paulbalaji/safu.biz/pull/220), main `114b2c6e8dc44b66b45bcba7826270663ad346cf`, Worker `ca2ce463-5d99-4e9d-a8a6-1e34e9a76a1f` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -39,11 +39,11 @@ layout correction retained the original equality assertion, which then passed.
 All request ledgers and report fields matched the baseline except four normal
 cases whose held-read concurrency rose from one to two, within the unchanged
 two-read limit. Focused unit tests and build passed. These are controlled built-App
-checks. All sixteen source and sixteen distinct main checks passed. Deployment
-is pending the configuration-tool security patch below; the live App remains
-release #217.
+checks. All sixteen source and sixteen distinct main checks passed. Release
+#220 delivers this change together with the configuration-tool security patch
+below; there was no separate #219 deployment.
 
-The configuration-tool security candidate overrides only
+PR #220 overrides only
 `@cloudflare/config@0.27.0 > zod` to 4.6.7 and `ajv@8.20.0 > fast-uri` to 3.1.9.
 This replaces the config package's exact Zod pin explicitly; upstream code stays
 unchanged. The full locked inventory audit found five known advisories before
@@ -52,8 +52,18 @@ covering all 590 locked package versions, including pnpm's fifteen entries.
 A forced build ran all ten tasks without cache hits and reproduced every
 qualified #219 App, staged asset, Site, Core and compiled backend file. The
 `checks` job now runs a failing dependency audit after frozen installation,
-including low-severity advisories. Required checks, CI and combined deployment
-remain separate gates for this candidate.
+including low-severity advisories. Required local checks, workspace tests, all
+sixteen PR and sixteen distinct main checks, and the immutable build comparison
+passed. Combined deployment with #219 passed nine before and nine after
+readbacks plus 140 exact public asset reads: 158 operator GETs and one deployment
+CLI. Protected settings, namespace identities, original retained bytes and
+expiry, and disabled coordination routes survived. Operational and terminal
+evidence were independently reviewed. Release #217 is the current rollback.
+
+The next tooling candidate updates Cloudflare Workers declarations from
+5.20261021.1 to 5.20261024.1. Runtime dependencies, service configuration and
+contract pins stay unchanged. Its local verification, CI and immutable output
+comparison remain separate gates; the live App remains release #220.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
@@ -67,7 +77,8 @@ comparison passed. Deployment passed 140 exact public asset reads and unchanged
 protected settings, disabled routes, and original retained bytes and expiry.
 Operational and terminal metadata evidence were independently reviewed and
 closed. Native coordination and API compatibility remain disabled. The PR #216
-checkout is retained as the current rollback after release #217.
+checkout supplied rollback for release #217; release #217 now supplies rollback
+for release #220.
 
 PR #217 uses the App body font and one Amount
 label for observed token quantities. Exact base units and addresses remain
