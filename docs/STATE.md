@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #221](https://github.com/paulbalaji/safu.biz/pull/221), `b5d864835c5c24ddfdb603fed6570328f24b382e`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #220](https://github.com/paulbalaji/safu.biz/pull/220), main `114b2c6e8dc44b66b45bcba7826270663ad346cf`, Worker `ca2ce463-5d99-4e9d-a8a6-1e34e9a76a1f` at 100% traffic. |
+| CI baseline | [PR #222](https://github.com/paulbalaji/safu.biz/pull/222), `5759b12b81a78f763c6e8cb12bb2f3b24228da4c`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #222](https://github.com/paulbalaji/safu.biz/pull/222), main `5759b12b81a78f763c6e8cb12bb2f3b24228da4c`, Worker `056155ab-5a86-4d1c-84d0-f89a3c4015b8` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -58,7 +58,7 @@ passed. Combined deployment with #219 passed nine before and nine after
 readbacks plus 140 exact public asset reads: 158 operator GETs and one deployment
 CLI. Protected settings, namespace identities, original retained bytes and
 expiry, and disabled coordination routes survived. Operational and terminal
-evidence were independently reviewed. Release #217 is the current rollback.
+evidence were independently reviewed. Release #217 supplied that deployment's rollback.
 
 PR #221 updates Cloudflare Workers declarations from 5.20261021.1 to
 5.20261024.1. The service typecheck, required local checks and build passed;
@@ -68,13 +68,24 @@ The immutable build reproduced all qualified source and every runtime output
 from release #220. No deployment was needed; service configuration, runtime
 dependency versions and contract pins remain unchanged.
 
-The next App candidate simplifies empty disconnected owner approval. When no
-wallet or recorded signature is present, the local Connect wallet control keeps
-its accessible Owner approval region without repeated heading and connection
-status text. Connected and recorded approvals retain their existing details.
-Readiness, source warnings, signing checks and exact transaction access stay
-unchanged. Fresh complete browser campaigns, visual review, CI and deployment
-remain separate gates for this candidate.
+PR #222 simplifies empty disconnected owner approval. When no wallet or
+recorded signature is present, the local Connect wallet control keeps its
+accessible Owner approval region without repeated heading, connection status or
+an empty inset. Connected and recorded approvals retain their existing details.
+Readiness, source warnings, signing checks and exact transaction access are
+unchanged. The complete Queue and both Quorum engine campaigns, four affected
+browser campaigns, required local checks, workspace tests and build passed;
+selected desktop and narrow images were reviewed. All sixteen source and sixteen
+distinct main checks passed, and the immutable build reproduced qualified source
+and output. App deployment passed nine before and nine after readbacks plus 140
+exact public asset reads: 158 operator GETs and one deployment CLI. Protected
+settings, namespace identities, original retained bytes and expiry, and disabled
+coordination routes survived. Marketing was unchanged. Operational and terminal
+evidence are closed; release #220 is the current rollback.
+
+The next UI candidate shortens only the healthy approval-status copy and adds a
+local Clear search control for unmatched Contacts searches. Its complete browser
+campaigns, independent visual review, CI and deployment remain separate gates.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
@@ -88,7 +99,7 @@ comparison passed. Deployment passed 140 exact public asset reads and unchanged
 protected settings, disabled routes, and original retained bytes and expiry.
 Operational and terminal metadata evidence were independently reviewed and
 closed. Native coordination and API compatibility remain disabled. The PR #216
-checkout supplied rollback for release #217; release #217 now supplies rollback
+checkout supplied rollback for release #217; release #217 supplied rollback
 for release #220.
 
 PR #217 uses the App body font and one Amount
@@ -761,13 +772,20 @@ outcome verification remain independent gates. An outer successful receipt alone
 is not Safe success; an inner failure can consume the nonce.
 
 Native durable proposal/EOA-confirmation storage and an owner-write compatibility
-profile are implemented but disabled in production. Local real API Kit 4.2.0
-transport through Worker/SQLite passed scoped submit/confirmation/restart and retry
-tests. This qualifies that owner-write consumer, not drop-in Transaction Service
-compatibility. Complete indexed pending/history, filters, pagination and next-nonce
-semantics remain open; unsupported reads refuse instead of returning misleading
-empty history. See [native coordination](native-coordination.md) and
-[the compatibility assessment](safe-transaction-service-compatibility.md).
+profile are implemented but disabled in production. Separate local API Kit 5.0.4
+and Core browser qualification on release #222 used genuine Buffer 6.0.3 and two
+isolated Chromium realms over real local Worker HTTP/SQLite. Twelve API calls,
+21 separately counted owned RPC reads and three SQL/alarm checkpoints qualified
+owner exchange, restart, browser reload and exact retry within 24 harness request
+attempts. Four actual
+browser refusals were 400/401/403/501; former-owner 422 remains separate normal
+Node HTTP evidence. See the [dated SDK qualification](safe-client-qualification.md).
+
+This qualifies the tested local owner-write consumers, not App native integration
+or drop-in Transaction Service compatibility. Complete indexed pending/history,
+filters, pagination and next-nonce semantics remain open; unsupported reads refuse
+instead of returning misleading empty history. See [native coordination](native-coordination.md)
+and [the compatibility assessment](safe-transaction-service-compatibility.md).
 
 Onchain publication and reconstruction have owned local-chain/browser fixtures;
 no publisher is publicly deployed. Production diagnostics, observability, logs and
@@ -786,9 +804,9 @@ activation.
   read, latency and capacity budgets. Deployed retention does not discover
   previously unobserved rows.
 - Complete native coordination's full-store/concurrency, billed runtime/cost,
-  public-transport cancellation, durable two-browser consumer and activation/rollback
-  gates. Broader API Kit/REST reads need an actual consumer contract and honest
-  coverage semantics.
+  public-transport cancellation, App integration of the qualified local two-browser
+  consumer, and activation/rollback gates. Broader API Kit/REST reads need an actual
+  consumer contract and honest coverage semantics.
 - Preserve the worklist's security/performance, diagnostic privacy, marketing
   cache/cost and unexplained availability findings. A zero-vulnerability package
   audit is a scoped dependency result, not a security audit; the managed runtime's

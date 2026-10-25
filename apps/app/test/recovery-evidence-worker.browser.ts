@@ -321,7 +321,7 @@ export async function runRecoveryEvidenceWorkerBrowser(
         .locator(".review-approvals")
         .getByTestId("review-approval-status")
         .textContent()) ?? "";
-    assert.match(approvalStatus, /current threshold is reached/i);
+    assert.match(approvalStatus, /^Current owners checked at block \d+\.$/);
     assert.match(approvalStatus, /block/i);
     assert.equal(
       (

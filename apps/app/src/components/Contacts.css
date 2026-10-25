@@ -4,6 +4,18 @@
 }
 .contacts-page > .empty-state {
   margin: 0;
+  padding: var(--space-4) 0;
+  border: 0;
+}
+.contacts-page .contacts-clear-search {
+  min-height: var(--target);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--border-subtle);
+}
+.contacts-page .contacts-clear-search:hover {
+  border-color: var(--border-strong);
+  background: transparent;
+  text-decoration: none;
 }
 .contacts-advisory {
   margin: 0;

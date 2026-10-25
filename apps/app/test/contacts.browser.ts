@@ -64,6 +64,77 @@ async function serial<T>(values: readonly T[], action: (value: T) => Promise<voi
   }, Promise.resolve());
 }
 
+async function checkNoMatchRecovery(
+  page: Page,
+  calls: readonly { method: string; path: string }[],
+  walletRequests: readonly unknown[],
+  tabKey: "Tab" | "Alt+Tab",
+  screenshotPath?: string,
+) {
+  const search = page.getByTestId("contacts-search");
+  const clearSearch = page.getByTestId("contacts-clear-search");
+  const retainedSearch = await search.elementHandle();
+  assert.ok(retainedSearch);
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await clearSearch.count(), 0, "An unfiltered book has no clear action");
+  const rows = await page.getByTestId("contact-row").allTextContents();
+  assert.ok(rows.length > 0);
+  const beforeCalls = [...calls];
+  const beforeWallet = [...walletRequests];
+  const contactState = () =>
+    page.evaluate(() => ({
+      contacts: localStorage.getItem("safu.contacts.v1"),
+      editorOpen: document.querySelector("[data-testid=contact-editor]")?.hasAttribute("open"),
+      name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
+      address: document.querySelector<HTMLInputElement>("[data-testid=contact-address]")?.value,
+      error: document.querySelector("[data-testid=contact-error]")?.textContent,
+      warning: document.querySelector("[data-testid=contacts-storage-warning]")?.textContent,
+    }));
+  const before = await contactState();
+  await search.fill("   ");
+  assert.deepEqual(await page.getByTestId("contact-row").allTextContents(), rows);
+  assert.equal(await clearSearch.count(), 0, "Whitespace is not a failed search");
+  await search.fill("no-local-contact-matches-this-query");
+  await clearSearch.waitFor();
+  assert.equal(await page.getByTestId("contact-row").count(), 0);
+  assert.ok(
+    (await page.getByTestId("contacts-empty").innerText()).includes(
+      "No contacts match this search.",
+    ),
+  );
+  assert.equal(await clearSearch.count(), 1);
+  assert.equal(await clearSearch.getAttribute("type"), "button");
+  assert.equal(await clearSearch.isEnabled(), true);
+  assert.equal(await clearSearch.evaluate((node) => node.closest("form") === null), true);
+  const target = await clearSearch.boundingBox();
+  assert.ok(target && target.height >= 44, "Clear search is a native 44px target");
+  if (screenshotPath) await page.screenshot({ path: screenshotPath, fullPage: true });
+  await search.focus();
+  await page.keyboard.press(tabKey);
+  assert.equal(await clearSearch.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await clearSearch.evaluate((node) => node.matches(":focus-visible")), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await search.inputValue(), "");
+  assert.equal(await clearSearch.count(), 0);
+  assert.deepEqual(await page.getByTestId("contact-row").allTextContents(), rows);
+  assert.equal(
+    await retainedSearch.evaluate(
+      (node) =>
+        node === document.querySelector("[data-testid=contacts-search]") &&
+        node === document.activeElement,
+    ),
+    true,
+    "Clear restores the same mounted search input and its focus",
+  );
+  assert.deepEqual(
+    await contactState(),
+    before,
+    "Search recovery preserves contact bytes, draft, editor, errors and warnings",
+  );
+  assert.deepEqual(calls, beforeCalls, "Search recovery performs no API work");
+  assert.deepEqual(walletRequests, beforeWallet, "Search recovery performs no wallet work");
+}
+
 async function chooseContact(page: Page, button: string) {
   await page.getByTestId(button).first().click();
   await page.getByTestId("contact-picker").waitFor();
@@ -74,6 +145,8 @@ async function chooseContact(page: Page, button: string) {
 
 try {
   await serial([chromium, webkit], async (engine) => {
+    const contactTabKey =
+      engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
     const browser = await engine.launch();
     try {
       await serial([1280, 390, 320], async (width) => {
@@ -256,6 +329,14 @@ try {
             true,
           );
 
+          await checkNoMatchRecovery(
+            page,
+            calls,
+            wallet,
+            contactTabKey,
+            resolve(output, `${engine.name()}-${width}-no-match.png`),
+          );
+
           const browserData = page.locator(".browser-data-entry");
           const browserDataSummary = browserData.locator(":scope > summary");
           await browserDataSummary.focus();
@@ -387,6 +468,7 @@ try {
           await page.getByTestId("contact-address").fill(recipient);
           await page.getByTestId("save-contact").click();
           await page.getByTestId("contacts-search").fill("recipient");
+          assert.equal(await page.getByTestId("contacts-clear-search").count(), 0);
           const addedRecipient = page.getByTestId("contact-row").filter({ hasText: recipient });
           await addedRecipient.waitFor();
           await addedRecipient.getByTestId("edit-contact").click();
@@ -622,6 +704,7 @@ try {
             .waitFor();
 
           const staleError = await page.getByTestId("contact-error").innerText();
+          await checkNoMatchRecovery(page, calls, wallet, contactTabKey);
           await editorSummary.focus();
           await page.keyboard.press("Enter");
           assert.equal(await editor.getAttribute("open"), null);
@@ -655,6 +738,7 @@ try {
           await page.getByTestId("contact-address").fill(rawTarget);
           await page.getByTestId("save-contact").click();
           await page.getByTestId("retry-save-contacts").waitFor();
+          await checkNoMatchRecovery(page, calls, wallet, contactTabKey);
           await peer.evaluate(
             ({ owner: currentOwner, recipient: currentRecipient, other: peerContact }) => {
               localStorage.setItem(

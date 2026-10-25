@@ -1471,7 +1471,7 @@ async function review(page: Page) {
   );
   assert.match(
     await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
-    /current threshold is reached/,
+    /^Current owners checked at block \d+\.$/,
   );
   assert.doesNotMatch(
     await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
@@ -3120,7 +3120,10 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
         await page.getByTestId("transaction-timeline").getByTestId("execution-actions").count(),
         0,
       );
-      assert.match(await page.getByTestId("review-approval-status").innerText(), /1 more/);
+      assert.match(
+        await page.getByTestId("review-approval-status").innerText(),
+        /^Current owners checked at block \d+\.$/,
+      );
       assert.equal(
         await page.getByRole("button", { name: "Simulate draft", exact: true }).isVisible(),
         false,
