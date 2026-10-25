@@ -138,6 +138,38 @@
 .incoming-transfer-record > .incoming-transfer-details > :last-child {
   margin-bottom: var(--space-2);
 }
+.incoming-transfer-details > .incoming-transfer-exact-amount {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.incoming-transfer-details > .incoming-transfer-party {
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+.incoming-transfer-party > .address-identity {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.incoming-transfer-data {
+  margin-top: var(--space-2);
+}
+.incoming-transfer-data > summary {
+  width: fit-content;
+  max-width: 100%;
+  min-height: var(--target);
+}
+.incoming-transfer-details > .incoming-transfer-data > summary:hover {
+  background: transparent;
+}
+.incoming-transfer-details > .incoming-transfer-data > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
+}
 .incoming-transfer-source-note {
   max-width: 70ch;
 }

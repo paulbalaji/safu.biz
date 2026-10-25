@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { dirname, extname, relative, resolve } from "node:path";
-import { chromium, webkit, type Page, type Route } from "playwright";
+import { chromium, webkit, type Locator, type Page, type Route } from "playwright";
 import { safeTransferActivityPageSchema } from "@safu/core/safe-transfer-activity";
 import { contractAbiEvidenceSchema, createProposal, normalizeContractAbi } from "@safu/core";
 import {
@@ -359,6 +359,152 @@ async function settle(page: import("playwright").Page) {
       new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
   );
 }
+async function revealIncomingData(page: Page, row: Locator) {
+  const data = row.getByTestId("incoming-transfer-data");
+  assert.equal(await data.count(), 1);
+  if ((await data.getAttribute("open")) === null) {
+    await data.locator(":scope > summary").focus();
+    await page.keyboard.press("Enter");
+  }
+  assert.notEqual(await data.getAttribute("open"), null);
+  await row.getByLabel("Incoming transfer transaction hash. Select to copy.").waitFor();
+}
+
+async function waitIncomingCaptureSettlement(page: Page, row: Locator, open: boolean) {
+  const node = await row.elementHandle();
+  assert.ok(node);
+  await page.waitForFunction(
+    ({ node: item, open: expected }) => {
+      const data = item.querySelector<HTMLDetailsElement>('[data-testid="incoming-transfer-data"]');
+      const summary = data?.querySelector("summary");
+      if (!item.isConnected || !data || data.open !== expected || !summary) return false;
+      // Resolve the native pseudo-element style before testing transition completion.
+      const transform = getComputedStyle(summary, "::before").transform;
+      if (
+        item
+          .getAnimations({ subtree: true })
+          .some((animation) => animation.pending || animation.playState === "running")
+      )
+        return false;
+      if (transform === "none") return false;
+      const matrix = new DOMMatrixReadOnly(transform);
+      const diagonal = Math.SQRT1_2;
+      return (
+        Math.abs(matrix.a - diagonal) < 0.01 &&
+        Math.abs(matrix.b - (expected ? diagonal : -diagonal)) < 0.01 &&
+        Math.abs(matrix.c - (expected ? -diagonal : diagonal)) < 0.01 &&
+        Math.abs(matrix.d - diagonal) < 0.01
+      );
+    },
+    { node, open },
+    { polling: "raf", timeout: 1_000 },
+  );
+}
+
+async function checkIncomingData(
+  page: Page,
+  row: Locator,
+  label: string,
+  ledger: readonly unknown[],
+  evidence: readonly unknown[],
+  wallet: readonly unknown[],
+) {
+  const outer = row.locator(":scope > .incoming-transfer-details");
+  const outerSummary = outer.locator(":scope > summary");
+  const data = row.getByTestId("incoming-transfer-data");
+  const summary = data.locator(":scope > summary");
+  const hash = row.getByLabel("Incoming transfer transaction hash. Select to copy.");
+  assert.notEqual(await outer.getAttribute("open"), null);
+  assert.equal(await data.getAttribute("open"), null, "Transfer data starts closed");
+  assert.equal(await hash.isVisible(), false);
+  assert.equal(await row.getByTestId("incoming-transfer-full-sender").isVisible(), true);
+  assert.equal(await row.getByTestId("incoming-transfer-recipient").isVisible(), true);
+  assert.equal(await row.locator(".incoming-transfer-source-note").isVisible(), true);
+  const visibleParties = [
+    await row.getByTestId("incoming-transfer-full-sender").innerText(),
+    await row.getByTestId("incoming-transfer-recipient").innerText(),
+  ];
+  const before = { ledger: [...ledger], evidence: [...evidence], wallet: [...wallet] };
+  const storage = await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1"));
+  const retainedHash = await hash.elementHandle();
+  const retainedSummary = await summary.elementHandle();
+  assert.ok(retainedHash && retainedSummary);
+  const exactHash = await hash.inputValue();
+  const measure = () =>
+    row.evaluate((item) => {
+      const card = item.getBoundingClientRect();
+      return [
+        ".incoming-transfer-summary",
+        ".incoming-transfer-from",
+        ".incoming-transfer-amount",
+        ".incoming-transfer-summary > time",
+        ".incoming-transfer-chevron",
+      ].map((selector) => {
+        const rect = item.querySelector(selector)?.getBoundingClientRect();
+        if (!rect) throw new Error(`Missing incoming header part: ${selector}`);
+        return {
+          top: rect.top - card.top,
+          left: rect.left - card.left,
+          width: rect.width,
+          height: rect.height,
+        };
+      });
+    });
+  const beforeHeader = await measure();
+  const stableHeader = async () => {
+    const after = await measure();
+    after.forEach((part, index) => {
+      const previous = beforeHeader[index];
+      assert.ok(previous);
+      for (const key of ["top", "left", "width", "height"] as const)
+        assert.ok(Math.abs(part[key] - previous[key]) <= 0.5, `Stable incoming ${key}`);
+    });
+  };
+  await waitIncomingCaptureSettlement(page, row, false);
+  await page.screenshot({
+    path: resolve(screenshotDirectory, `${label}-meaning.png`),
+    fullPage: true,
+  });
+  await revealIncomingData(page, row);
+  assert.equal(await hash.inputValue(), exactHash);
+  await stableHeader();
+  await waitIncomingCaptureSettlement(page, row, true);
+  await page.screenshot({
+    path: resolve(screenshotDirectory, `${label}-data.png`),
+    fullPage: true,
+  });
+  await outerSummary.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await outer.getAttribute("open"), null);
+  assert.notEqual(
+    await data.getAttribute("open"),
+    null,
+    "Outer collapse preserves the user's data choice",
+  );
+  await outerSummary.focus();
+  await page.keyboard.press("Enter");
+  assert.notEqual(await data.getAttribute("open"), null);
+  await stableHeader();
+  await summary.focus();
+  await page.keyboard.press("Enter");
+  assert.equal(await data.getAttribute("open"), null);
+  assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await row.locator(".incoming-transfer-source-note").isVisible(), true);
+  assert.deepEqual(
+    [
+      await row.getByTestId("incoming-transfer-full-sender").innerText(),
+      await row.getByTestId("incoming-transfer-recipient").innerText(),
+    ],
+    visibleParties,
+  );
+  assert.equal(await retainedHash.evaluate((node) => node.isConnected), true);
+  assert.equal(await retainedSummary.evaluate((node) => node === document.activeElement), true);
+  await stableHeader();
+  assert.equal(await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")), storage);
+  assert.deepEqual({ ledger: [...ledger], evidence: [...evidence], wallet: [...wallet] }, before);
+  await revealIncomingData(page, row);
+}
+
 async function assertNoHorizontalOverflow(page: Page, label: string) {
   const result = await page.evaluate(() => {
     const root = document.documentElement;
@@ -992,7 +1138,10 @@ try {
             true,
           );
           assert.equal(ledger.length, before, "clearing History filter makes no API request");
-          const firstDetails = page.getByTestId("incoming-transfer-row").first().locator("details");
+          const firstDetails = page
+            .getByTestId("incoming-transfer-row")
+            .first()
+            .locator(":scope > .incoming-transfer-details");
           const firstSummary = firstDetails.locator(":scope > summary");
           await firstSummary.focus();
           await page.keyboard.press("Enter");
@@ -1000,7 +1149,16 @@ try {
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
             true,
           );
+          await checkIncomingData(
+            page,
+            page.getByTestId("incoming-transfer-row").first(),
+            `incoming-${engine}-${mode}`,
+            ledger,
+            evidenceLedger,
+            wallet,
+          );
           assert.match(await firstDetails.innerText(), /Exact raw value/);
+          await firstSummary.focus();
           await page.keyboard.press("Enter");
           assert.equal(
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
@@ -1030,6 +1188,7 @@ try {
           );
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
           assert.equal(await page.getByTestId("history-filter").count(), 0);
+          await revealIncomingData(page, page.getByTestId("incoming-transfer-row"));
           assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
           assert.equal(await page.getByTestId("transaction-review").count(), 0);
           assert.equal(await page.getByTestId("open-imported-proposal").count(), 0);
@@ -1045,6 +1204,7 @@ try {
           assert.equal(ledger.length, before, "incoming navigation reuses the source observation");
           await page.reload();
           await page.getByTestId("incoming-transfer-row").waitFor();
+          await revealIncomingData(page, page.getByTestId("incoming-transfer-row"));
           assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 1/);
           assert.equal(creates, 2, "cold reload performs only the ordinary newest-page read");
           assert.deepEqual(
@@ -1154,6 +1314,7 @@ try {
             "The actual link receives an unprevented native modified click",
           );
           assert.equal(new URL(popup.url()).pathname, incomingPath("trace/root"));
+          await revealIncomingData(popup, popup.getByTestId("incoming-transfer-row"));
           assert.match(await popup.getByTestId("incoming-transfer-row").innerText(), /Root trace/);
           assert.equal(await popup.getByTestId("incoming-transfer-row").count(), 1);
           assert.equal(creates, 3);
@@ -1177,6 +1338,12 @@ try {
         } else if (positiveCold) {
           await page.getByTestId("incoming-transfer-row").waitFor();
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 1);
+          assert.equal(
+            await page.getByTestId("incoming-transfer-data").getAttribute("open"),
+            null,
+            "Cold incoming detail starts with technical data closed",
+          );
+          await revealIncomingData(page, page.getByTestId("incoming-transfer-row"));
           assert.match(await page.getByTestId("incoming-transfer-row").innerText(), /Log index 0/);
           assert.equal(await page.getByTestId("incoming-unavailable").count(), 0);
           assert.match(
@@ -1375,6 +1542,15 @@ try {
           await assertNoHorizontalOverflow(page, `${engine}/${mode}/expanded`);
           await rows.nth(0).locator(".incoming-transfer-details > summary").focus();
           await page.keyboard.press("Enter");
+          assert.equal(
+            await rows.nth(0).getByTestId("incoming-transfer-data").getAttribute("open"),
+            null,
+          );
+          assert.equal(
+            await rows.nth(0).getByTestId("incoming-transfer-exact-amount").isVisible(),
+            true,
+          );
+          await revealIncomingData(page, rows.nth(0));
           assert.match(
             await rows.nth(0).innerText(),
             new RegExp(`Exact raw value\\s+${maxUint256}`),
@@ -1397,7 +1573,7 @@ try {
           assert.match(row, /^Received from\s+0x2222…2222\s+1 ETH\n/);
           assert.equal(
             await page
-              .locator(".incoming-transfer-record details")
+              .locator(".incoming-transfer-record > .incoming-transfer-details")
               .evaluate((details) => (details as HTMLDetailsElement).open),
             false,
           );

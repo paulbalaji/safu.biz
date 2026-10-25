@@ -2365,13 +2365,13 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
         await row.getByTestId("toggle-activity-summary").click();
       });
       const incoming = history.getByTestId("incoming-transfer-row");
-      await incoming.locator("summary").first().focus();
-      await page.keyboard.press("Enter");
+      await incoming.locator("summary").first().press("Enter");
       assert.equal(await incoming.locator("details").first().getAttribute("open"), "");
       assert.match(
         await incoming.innerText(),
         /Source-reported transfer details are not a checked receipt, balance or finality proof/,
       );
+      await incoming.getByText("Transfer data").click();
       assert.match(await incoming.innerText(), /637383514000000000000000/);
       const sender = incoming.locator(
         ".incoming-transfer-details > p .address-identity.contact-match",

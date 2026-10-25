@@ -448,3 +448,59 @@ describe("unified received History summary", () => {
     expect(selected).toContain(`/transactions/history/incoming/${firstHash}/trace/root`);
   });
 });
+
+it.each([0, 1, 2])(
+  "keeps incoming row %s meaning and provenance visible outside initially closed Transfer data",
+  (index) => {
+    const transfer = page().rows[index];
+    if (!transfer) throw new Error("Missing incoming fixture");
+    const html = renderToStaticMarkup(
+      <ReceivedHistoryRow
+        row={transfer}
+        scope={scope}
+        currency={{ chainId: 1, nativeCurrencySymbol: "ETH", nativeCurrencyDecimals: 18 }}
+        layout="transactions"
+        selected
+        transactionUrl={(hash) => `https://explorer.invalid/tx/${hash}`}
+      />,
+    );
+    const data =
+      /<details class="disclosure incoming-transfer-data" data-testid="incoming-transfer-data">([\s\S]*?)<\/details>/.exec(
+        html,
+      );
+    expect(data).not.toBeNull();
+    if (!data) throw new Error("Missing closed technical disclosure");
+    const outside = html.replace(data[0], "");
+    expect(outside).toContain('data-testid="incoming-transfer-exact-amount"');
+    expect(outside).toContain(`Recipient <code>${transfer.to}</code>`);
+    expect(outside).toContain(transfer.from);
+    expect(outside).toContain("Reported");
+    expect(outside).toContain("not a checked receipt, balance or finality proof");
+    expect(outside).not.toContain("Exact raw value");
+    expect(outside).not.toContain("Source-reported block");
+    expect(outside).not.toContain(
+      'aria-label="Incoming transfer transaction hash. Select to copy."',
+    );
+    expect(data[1]).toContain(transfer.value);
+    expect(data[1]).toContain(transfer.transactionHash);
+    expect(data[1]).toContain("Source-reported execution");
+    expect(data[1]).toContain('target="_blank" rel="noopener noreferrer"');
+    if (transfer.type === "erc20") expect(data[1]).toContain(transfer.token.address);
+    if (index === 2) expect(outside).toContain("Unknown units");
+  },
+);
+
+it("shows the actual incoming recipient field rather than inferring it from selected scope", () => {
+  const transfer = page().rows[1];
+  if (!transfer) throw new Error("Missing incoming fixture");
+  const html = renderToStaticMarkup(
+    <ReceivedHistoryRow
+      row={{ ...transfer, to: sender }}
+      scope={scope}
+      layout="transactions"
+      selected
+    />,
+  );
+  expect(html).toContain(`Recipient <code>${sender}</code>`);
+  expect(html).not.toContain(`Recipient <code>${scope.safe}</code>`);
+});

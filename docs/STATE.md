@@ -10,8 +10,8 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #223](https://github.com/paulbalaji/safu.biz/pull/223), `a7d9e2031bf4ee059b8bcbb92ede48b4006e428f`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #223](https://github.com/paulbalaji/safu.biz/pull/223), main `a7d9e2031bf4ee059b8bcbb92ede48b4006e428f`, Worker `d823b647-7f5d-455b-8c08-6081276c8057` at 100% traffic. |
+| CI baseline | [PR #224](https://github.com/paulbalaji/safu.biz/pull/224), `1b0f7f015fa2a3784a2265f69926eea39ad93e3f`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #224](https://github.com/paulbalaji/safu.biz/pull/224), main `1b0f7f015fa2a3784a2265f69926eea39ad93e3f`, Worker `a27940c3-bc52-4c46-ab13-6d76672a9636` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
 
@@ -93,13 +93,32 @@ source and output. Deployment passed nine before and nine after readbacks plus
 140 exact public asset reads: 158 operator GETs and one deployment CLI. Protected
 settings, namespace identities, retained bytes and original expiry survived;
 native coordination and API compatibility remain disabled. Operational and
-terminal evidence are closed. Release #222 is the current rollback.
+terminal evidence are closed. Release #222 supplied that deployment's rollback.
 
-The next dependency candidate pins viem 2.57.11 across the root, App, CLI, service
-and Core, with ox 0.14.57 in the generated lockfile. Both releases satisfy the
-24-hour age policy. Qualification keeps shared transaction hashing, signatures,
-owned Safe execution and the configured SDK consumer separate from production
-activation; the package update does not enable coordination or compatibility.
+PR #224 pins viem 2.57.11 across the root, App, CLI, service and Core, with ox
+0.14.57 in the generated lockfile. Both releases satisfy the 24-hour age policy.
+Twenty-three local campaigns passed, including owned Safe execution, all eight
+Safe runtime fixtures, approval/history and App signing/execution. Five SDK
+profiles passed 87 injected calls; separate real Worker HTTP/SQLite and owned Safe
+owner-removal qualification passed four API calls, fourteen Worker RPC reads and
+three checkpoints. A separate private browser qualification passed with API Kit 5.0.4, Protocol
+Kit 8.0.10 and Buffer 6.0.3 on this graph: two isolated Chromium clients made
+twelve API calls and twenty-one Worker RPC reads across three checkpoints,
+including restart/reload, exact retry and refusal cases. The dated release #222
+result below remains historical. This does not claim full Transaction Service
+compatibility or production activation.
+All sixteen PR and sixteen distinct main checks passed. The immutable build
+reproduced source and outputs. Deployment passed nine before and nine after
+readbacks and 140 exact public asset reads: 158 operator GETs and one deployment
+CLI. Original retained bytes and expiry, the three namespace identities, CPU limit
+and disabled features survived. Operational and terminal evidence are closed.
+Marketing was unchanged; release #223 is the current rollback.
+
+The next presentation candidate keeps incoming-transfer meaning and provenance
+visible while placing exact technical fields in a native Transfer data disclosure.
+Overview asset controls and the marketing Open app link use border changes on
+hover, with consistent focus corners. Full behavior and visual qualification,
+CI and deployment remain separate gates.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed
