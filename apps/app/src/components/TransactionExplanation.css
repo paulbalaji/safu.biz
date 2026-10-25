@@ -402,6 +402,10 @@
 .activity-explanation code {
   user-select: all;
 }
+.activity-explanation .explanation-heading-quantity {
+  font: inherit;
+  font-variant-numeric: inherit !important;
+}
 .activity-explanation .explanation-evidence,
 .activity-explanation .explanation-issues {
   margin: var(--space-1) 0;

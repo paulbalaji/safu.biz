@@ -8,12 +8,31 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                      |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #231](https://github.com/paulbalaji/safu.biz/pull/231), `19279133e57e5ea8225181b4464009ea0fdc5e2c`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #231](https://github.com/paulbalaji/safu.biz/pull/231), main `19279133e57e5ea8225181b4464009ea0fdc5e2c`, Worker `3da95d77-9f93-4c87-adf7-9d20bcf97ceb` at 100% traffic. |
-| Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), Worker `894a999c-0ac9-49ed-9486-22c767e2822c` at 100%; both surfaces are independently closed.                  |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
+| Surface     | Current verified state                                                                                                                                                                                                                |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #232](https://github.com/paulbalaji/safu.biz/pull/232), `1d5cc53ab4203a347b8ae7a8249c71475aa82aac`; all sixteen PR and sixteen distinct main checks passed.                                                                       |
+| App         | [PR #232](https://github.com/paulbalaji/safu.biz/pull/232), main `1d5cc53ab4203a347b8ae7a8249c71475aa82aac`, Worker `6e7a95fb-5aeb-421d-be2e-58f6309a5357` at 100% traffic.                                                           |
+| Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c`; App #232 verified unchanged assets without redeploying or refreshing Marketing version metadata. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                      |
+
+PR #232 deploys bounded retained-confirmation history for API Kit 5 behind the
+existing disabled native/API gates. Local qualification is recorded
+[separately](safe-client-qualification.md).
+All sixteen source and sixteen distinct main checks passed. The fresh immutable
+build matched all 714 qualified source entries and 275 generated output roles;
+only the service Worker bundle and map changed among the compiled roles. Core,
+App static and Marketing assets stayed unchanged.
+
+One App deployment passed nine BEFORE, nine AFTER and 140 exact static GETs:
+158 operator GETs and one App CLI, with the new Worker at 100% traffic. All 140
+asset responses across four App/Marketing origins were 200 and matched qualified
+bytes/SHA-256 (3,399,936 bytes). Original 4,340-byte capture and 1,789-byte
+observation with their 27 October expiry were preserved, alongside CPU 250,
+three namespace identities, Alchemy server-secret binding and disabled routes. The configured
+invocation-logging flag stayed true; diagnostic and observability boundaries
+were unchanged. No Marketing CLI or fresh Marketing version query ran. This
+deploys the code; it does not activate native coordination, API compatibility,
+publishers or fresh Safe authority.
 
 PR #231 puts the generic batch's numbered call tree before one native Decoding
 details disclosure. Human-readable action meaning, direct/leaf counts, unknown
@@ -974,7 +993,7 @@ release #227 also qualified current-nonce former-owner 422, using fifteen API
 calls, thirty-five Worker RPC reads and four checkpoints. The normal Node HTTP
 result remains separate. See the [dated SDK qualification](safe-client-qualification.md).
 
-The current confirmation-history candidate adds authenticated/scoped
+PR #232 implements authenticated/scoped
 `GET /v1/multisig-transactions/{hash}/confirmations/` for API Kit 5
 `getTransactionConfirmations`. It projects retained owner, signature, admission
 time and Safe signature wire type through existing Core-validated record reads.
@@ -997,10 +1016,11 @@ The history GET did not trigger an inspection. Read-rate charges progressed
 
 An initial lint-only check failure was fixed with sequential reductions;
 assertions and limits were preserved. The workspace test command passed sixteen
-tasks, eleven cached, including 35 service files and 1,460 service tests. CI and
-deployment of this candidate remain pending at this update. Native/API
-production flags remain off. The earlier browser results retain their dated scope and do not
-qualify this new GET; local history reads confer no fresh Safe authority.
+tasks, eleven cached, including 35 service files and 1,460 service tests. PR #232
+then passed all 32 source/main checks, immutable qualification and App deployment
+readback. Native/API production flags remain off. Earlier browser results retain
+their dated scope and do not qualify this new GET; the fresh Node profile above
+qualifies retained history reads, without fresh Safe authority.
 
 The dated successful runs qualify the tested local owner-write consumers, not App native integration
 or drop-in Transaction Service compatibility. Complete indexed pending/history,
