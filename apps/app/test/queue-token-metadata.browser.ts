@@ -904,7 +904,11 @@ async function runQueueCampaign() {
                   assert.equal(url.searchParams.get("address"), safe);
                   active++;
                   maximum = Math.max(maximum, active);
-                  if (["clear", "navigate", "held-hidden", "switch"].includes(mode)) await held;
+                  if (
+                    (!baseline && mode === "normal") ||
+                    ["clear", "navigate", "held-hidden", "switch"].includes(mode)
+                  )
+                    await held;
                   active--;
                   if (mode === "failure")
                     return route.fulfill({
@@ -965,6 +969,33 @@ async function runQueueCampaign() {
               const sourceBefore = await page.evaluate(() =>
                 localStorage.getItem("safu.safe-activity.v1"),
               );
+              let loadingRowHeight: number | undefined;
+              if (!baseline && mode === "normal") {
+                await until(() => active === 2);
+                const pendingAmount = row.getByTestId("activity-token-amount-pending");
+                await pendingAmount.getByText("Loading amount…", { exact: true }).waitFor();
+                assert.equal(await pendingAmount.getAttribute("aria-busy"), "true");
+                assert.doesNotMatch(await row.innerText(), /Token amount unavailable/);
+                await page.evaluate(
+                  () =>
+                    new Promise<void>((done) =>
+                      requestAnimationFrame(() => requestAnimationFrame(() => done())),
+                    ),
+                );
+                const pendingBounds = await row.boundingBox();
+                assert.ok(pendingBounds);
+                loadingRowHeight = pendingBounds.height;
+                await page.screenshot({
+                  path: resolve(output, `${engine}-${width}-normal-loading.png`),
+                  fullPage: true,
+                });
+                assert.equal(
+                  await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                  sourceBefore,
+                  "Loading display preserves exact source bytes",
+                );
+                release();
+              }
               if (baseline || mode === "hidden" || mode === "admin") {
                 await page.waitForTimeout(250);
                 if (mode !== "admin")
@@ -977,6 +1008,16 @@ async function runQueueCampaign() {
                 );
                 await until(() => active >= 2);
                 assert.equal(active, 2);
+                // The existing held request must be represented as pending, not failed.
+                const pendingAmount = row.getByTestId("activity-token-amount-pending");
+                await pendingAmount.getByText("Loading amount…", { exact: true }).waitFor();
+                assert.equal(await pendingAmount.getAttribute("aria-busy"), "true");
+                assert.doesNotMatch(await row.innerText(), /Token amount unavailable/);
+                assert.equal(
+                  await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")),
+                  sourceBefore,
+                  "Pending display reads preserve exact source bytes",
+                );
                 if (mode === "clear") {
                   page.on("dialog", (dialog) => void dialog.accept());
                   await page.getByTestId("toggle-activity-source").click();
@@ -1015,6 +1056,11 @@ async function runQueueCampaign() {
                 release();
                 await page.waitForTimeout(250);
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 2);
+                assert.equal(
+                  await page.getByTestId("activity-token-amount-pending").count(),
+                  0,
+                  "Cleared, hidden, navigated and switched-away rows do not retain pending state",
+                );
               } else if (mode === "direct") {
                 await row
                   .getByTestId("toggle-activity-summary")
@@ -1033,6 +1079,10 @@ async function runQueueCampaign() {
                 assert.equal(ledger.filter((path) => path.startsWith("/api/token?")).length, 8);
                 if (mode !== "normal" && mode !== "overview")
                   assert.match(await row.innerText(), /Token amount unavailable/);
+                if (mode === "failure" || mode === "mismatch") {
+                  assert.equal(await row.getByTestId("activity-token-amount-pending").count(), 0);
+                  assert.doesNotMatch(await row.innerText(), /Loading amount…/);
+                }
                 if (mode === "normal") {
                   const settledLedger = [...ledger];
                   const rowAmount = await row
@@ -1040,6 +1090,15 @@ async function runQueueCampaign() {
                     .getByText("1.5 UNIT", { exact: true })
                     .innerText();
                   assert.equal(rowAmount, "1.5 UNIT");
+                  assert.equal(await row.getByTestId("activity-token-amount-pending").count(), 0);
+                  const settledBounds = await row.boundingBox();
+                  assert.ok(settledBounds);
+                  assert.ok(loadingRowHeight !== undefined);
+                  assert.equal(
+                    settledBounds.height,
+                    loadingRowHeight,
+                    "Loading and observed amount keep the row height",
+                  );
                   const toggle = row.getByTestId("toggle-activity-details");
                   await toggle.click();
                   const details = row.getByTestId("activity-calldata-details");

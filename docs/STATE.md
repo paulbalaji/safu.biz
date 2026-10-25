@@ -10,10 +10,36 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), `6c412187996f1369a5a5f193f2ee3511b4143020`; all sixteen PR and sixteen distinct main checks passed.             |
+| CI baseline | [PR #218](https://github.com/paulbalaji/safu.biz/pull/218), `c58c0dfc35d635fbceeb260220e1e3a3eef5ac0e`; all sixteen PR and sixteen distinct main checks passed.             |
 | App         | [PR #217](https://github.com/paulbalaji/safu.biz/pull/217), main `6c412187996f1369a5a5f193f2ee3511b4143020`, Worker `579b3f7d-f866-4b57-8aaf-22ad449b022b` at 100% traffic. |
 | Marketing   | [PR #209](https://github.com/paulbalaji/safu.biz/pull/209), Worker `67c21ddb-12a7-4663-8011-819984645a96` at 100%; the App remained unchanged.                              |
 | Toolchain   | Node 26.12.1, pnpm 12.14.0 and Foundry 1.5.0; use the repository pins.                                                                                                      |
+
+PR #218 updates the test-only Safe API Kit dependency to 5.0.4 with locked
+Protocol Kit 8.0.10 and Types Kit 4.0.1. All five original injected-transport
+profiles and the separate normal Node HTTP/owned-Safe consumer passed, followed
+by the required local checks, workspace tests and build. All sixteen source and
+sixteen distinct main checks passed. The immutable merged build reproduced the
+qualified source and every App, Site, Core and compiled output from release
+#217; no deployment was needed. Native coordination and API compatibility remain
+disabled. The dated [SDK qualification](safe-client-qualification.md) separates
+current results from the earlier 4.2.0 checks.
+
+The next local App candidate distinguishes an eligible pending token metadata
+read from unavailable metadata with “Loading amount…”. It uses the existing
+selected-scope reader and settled cache, preserves actual failures, and keeps the
+decoded transfer in its settled layout while the amount loads. It adds no read,
+retry, cache, persistence or signing behavior.
+
+The full 44-context Queue metadata campaign passed against a fresh baseline and
+the candidate in Chromium and WebKit. All 62 original captures remain, with four
+explicit loading captures added. Selected loading and settled narrow images were
+independently reviewed. The first candidate run caught a row-height change; the
+layout correction retained the original equality assertion, which then passed.
+All request ledgers and report fields matched the baseline except four normal
+cases whose held-read concurrency rose from one to two, within the unchanged
+two-read limit. Focused unit tests and build passed. These are controlled built-App
+checks; remote CI and deployment remain separate.
 
 PR #216 puts the existing source warning and transaction actions before the
 Audit log in expanded History rows. Pending keeps its existing order; signed

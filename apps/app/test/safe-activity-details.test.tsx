@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { createProposal, decodeProposal, analyzeTransaction, type SafeProposal } from "@safu/core";
+import {
+  createProposal,
+  decodeProposal,
+  analyzeTransaction,
+  type SafeProposal,
+  type SafeTokenReference,
+  type SafeTokenSnapshot,
+} from "@safu/core";
 import {
   safeImportPageSchema,
   type SafeImportPage,
@@ -944,4 +951,107 @@ it("leads Activity transfer details with quantity while preserving candidate and
   );
   expect(review).not.toContain('data-testid="activity-transfer-lead"');
   expect(render(make(transfer, 1))).not.toContain('data-testid="activity-transfer-lead"');
+});
+
+it("distinguishes eligible scoped token reads from unavailable metadata without changing the proposal", () => {
+  const proposal = createProposal({
+    chainId: 31337,
+    safe,
+    transaction: { ...make().transaction, value: "0" },
+  });
+  const reference: SafeTokenReference = { chainId: proposal.chainId, safe, token: target };
+  const snapshot: SafeTokenSnapshot = {
+    ...reference,
+    blockNumber: "123",
+    blockHash: `0x${"44".repeat(32)}`,
+    balance: "1",
+    decimals: 0,
+    symbol: "UNIT",
+  };
+  const page = safeImportPageSchema.parse({
+    schemaVersion: "safu.safe-import.v1",
+    chainId: proposal.chainId,
+    safe,
+    kind: "pending",
+    offset: 0,
+    source: "safe-transaction-service",
+    retrievedAt: "2026-10-16T00:00:00Z",
+    status: "ok",
+    coverage: "source-page",
+    rows: [
+      {
+        proposal,
+        approvalCandidates: [],
+        examinedApprovals: 0,
+        invalidApprovals: 0,
+        unsupportedApprovals: 0,
+        source: {
+          isExecuted: false,
+          isSuccessful: null,
+          transactionHash: null,
+          blockNumber: null,
+          submissionDate: null,
+          executionDate: null,
+        },
+      },
+    ],
+    examined: 1,
+    rejected: 0,
+    duplicates: 0,
+    nextOffset: null,
+    hasMore: false,
+  });
+  const original = JSON.stringify(page);
+  const fetcher = vi.spyOn(globalThis, "fetch");
+  const callbacks = {
+    onContinue: vi.fn(),
+    onReview: vi.fn(),
+    onClear: vi.fn(),
+    onExportTransient: vi.fn(),
+  };
+  const list = (
+    pendingTokenReads: readonly SafeTokenReference[],
+    tokenSnapshots: readonly SafeTokenSnapshot[] = [],
+    active = true,
+  ) =>
+    renderToStaticMarkup(
+      <SafeActivity
+        scope={{ chainId: proposal.chainId, safe }}
+        account={{ chainId: proposal.chainId, safe, entries: [{ role: "ordinary", page }] }}
+        layout="transactions"
+        selectedKind="pending"
+        pendingTokenReads={pendingTokenReads}
+        tokenSnapshots={tokenSnapshots}
+        active={active}
+        busy={false}
+        paused={false}
+        {...callbacks}
+      />,
+    );
+  const loading = list([reference]);
+  expect(loading).toContain("Loading amount…");
+  expect(loading).toContain('aria-busy="true"');
+  expect(loading).toContain('data-transfer="true"');
+  expect(loading).not.toContain("Token amount unavailable");
+  const refusedPending: readonly (readonly SafeTokenReference[])[] = [
+    [],
+    [{ ...reference, chainId: 1 }],
+    [{ ...reference, safe: recipient }],
+    [{ ...reference, token: recipient }],
+  ];
+  for (const pending of refusedPending) {
+    const unavailable = list(pending);
+    expect(unavailable).toContain("Token amount unavailable");
+    expect(unavailable).not.toContain("Loading amount…");
+  }
+  expect(list([reference], [], false)).not.toContain("Loading amount…");
+  const observed = list([reference], [snapshot]);
+  expect(observed).toContain("7 UNIT");
+  expect(observed).not.toContain("Loading amount…");
+  const foreign = list([], [{ ...snapshot, safe: recipient }]);
+  expect(foreign).toContain("Token amount unavailable");
+  expect(foreign).not.toContain("7 UNIT");
+  expect(JSON.stringify(page)).toBe(original);
+  expect(fetcher).not.toHaveBeenCalled();
+  for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();
 });

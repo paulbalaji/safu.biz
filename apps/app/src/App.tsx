@@ -4308,6 +4308,12 @@ export function App() {
       incomingReference,
     ],
   );
+  // The existing reader owns these eligible queued/in-flight targets. Settled
+  // failures remain cache entries and must never be presented as loading.
+  const pendingTokenReads =
+    safe && tokenReadCache.scope === activityScope(safe)
+      ? transactionTokens.filter((entry) => tokenReadCache.results[entry.token] === undefined)
+      : [];
   const currentPendingWindow = safe ? pendingActivityWindow(currentActivityStore, safe) : [];
   const importedPendingCount = currentActivityAccount
     ? safeActivityRows(currentActivityAccount).filter((item) =>
@@ -6210,6 +6216,7 @@ export function App() {
                             !safePickerOpen
                           }
                           tokenSnapshots={knownTokenSnapshots}
+                          pendingTokenReads={pendingTokenReads}
                           currentNonce={accountSafe.nonce}
                           selectedKind={transactionKind}
                           selectedHash={transactionHash}
