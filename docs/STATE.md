@@ -10,10 +10,34 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                      |
 | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #228](https://github.com/paulbalaji/safu.biz/pull/228), `b74d2c61773e3ab23b53bf0d3a758c23a32af873`; all sixteen PR and sixteen distinct main checks passed.             |
-| App         | [PR #228](https://github.com/paulbalaji/safu.biz/pull/228), main `b74d2c61773e3ab23b53bf0d3a758c23a32af873`, Worker `c027faa0-3541-4687-b93e-eda363b6efe6` at 100% traffic. |
+| CI baseline | [PR #229](https://github.com/paulbalaji/safu.biz/pull/229), `4fbee40c880998c9586b03da7d569ea0aeee4447`; all sixteen PR and sixteen distinct main checks passed.             |
+| App         | [PR #229](https://github.com/paulbalaji/safu.biz/pull/229), main `4fbee40c880998c9586b03da7d569ea0aeee4447`, Worker `527c52df-6a33-4dca-9461-5653e706a579` at 100% traffic. |
 | Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), Worker `894a999c-0ac9-49ed-9486-22c767e2822c` at 100%; both surfaces are independently closed.                  |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                            |
+
+PR #229 consolidates generic batch Review into one explanation. Target and raw
+value precede the optional action overview and interpretation evidence; direct
+wrapper calls and encoded leaf actions remain distinct. Undecoded/incomplete
+qualifications, exact fields, root/nested warnings, and the specialized native,
+token and activity views remain. The fresh Review campaign passed 42 geometry
+records and 45 captures at four widths. It retained every original case and
+added a nested wrapper with an incomplete leaf. All 18 changed/new frames were independently reviewed; 27 prior
+frames and all non-batch geometry were identical. The compact batch document
+was 63–89 px shorter across the tested widths.
+
+Required checks, all ten uncached build tasks and sixteen workspace test tasks
+passed, including 1,718 App tests and thirteen App Node tests. Nested decoding
+passed in eight Chromium/WebKit contexts, with eight images and eight context
+records. Owned-Worker/Safe batch execution and quorum lifecycle consumers also
+passed; quorum ran in both engines. The merged-main build reproduced all 714
+qualified source entries and 275 output roles. All sixteen source and sixteen
+distinct main checks passed. One App deployment then passed nine BEFORE, nine
+AFTER and 140 exact asset reads; Marketing stayed unchanged. Original retained
+bytes/expiry, CPU, namespace identities and disabled routes were preserved.
+The first pending-input control setup failed before any cases or HTTP requests;
+its distinct bound-input successor passed all four checks. The failed setup is
+preserved. No production native/API/publisher activation or physical-wallet/
+public-chain execution is established by these checks.
 
 PR #228 simplifies transaction Review: it removes repeated headings and decorative batch
 dividers, keeps the routine checked-owner connection in its live status without an
@@ -25,7 +49,7 @@ delegatecall and batch cases. ABI disclosure, owned-chain ABI/native-batch and
 quorum consumers passed; the quorum consumer passed in Chromium and WebKit.
 
 All sixteen final source and sixteen distinct merged-main checks passed. The
-immutable build reproduced all 714 source entries and 275 generated outputs.
+immutable build reproduced all 714 source entries and 275 output roles.
 One App deployment passed nine BEFORE and nine AFTER reads plus 140 exact asset
 reads across both App and unchanged Marketing origins. CPU 250, all three
 namespace identities, disabled routes, original retained bytes and their
