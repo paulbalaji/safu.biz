@@ -4671,9 +4671,7 @@ export function App() {
           ? `Owner set checked at block ${matchingInspection.blockNumber}. Proposal nonce ${proposal.transaction.nonce} has been consumed; the Safe is at nonce ${matchingInspection.nonce}.`
           : !matchingInspection.nonceMatches
             ? `Owner set checked at block ${matchingInspection.blockNumber}. The account check reports inconsistent nonce evidence; refresh before execution.`
-            : quorumCollected
-              ? `Owner set checked at block ${matchingInspection.blockNumber}. The current threshold is reached.`
-              : `Owner set checked at block ${matchingInspection.blockNumber}. ${matchingInspection.threshold - executionSignatures.length} more current-owner ${matchingInspection.threshold - executionSignatures.length === 1 ? "approval is" : "approvals are"} required.`
+            : `Current owners checked at block ${matchingInspection.blockNumber}.`
       : "Current owner approvals are not checked. Refresh the account check.";
   const accountCheckNeedsAttention =
     !governancePolicyChanged &&

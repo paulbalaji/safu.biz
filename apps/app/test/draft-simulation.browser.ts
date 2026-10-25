@@ -344,7 +344,7 @@ try {
     async function noAuthority() {
       assert.match(
         await page.locator(".review-approvals").getByTestId("review-approval-status").innerText(),
-        /^Owner set checked at block .+\. 2 more current-owner approvals are required\.$/,
+        /^Current owners checked at block \d+\.$/,
       );
       assert.equal(
         (

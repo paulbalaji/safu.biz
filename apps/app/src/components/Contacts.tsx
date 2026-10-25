@@ -22,6 +22,7 @@ export function Contacts({
   const [draft, setDraft] = useState<Draft>(emptyDraft);
   const [editing, setEditing] = useState<Contact>();
   const [error, setError] = useState<string>();
+  const search = useRef<HTMLInputElement>(null);
   const addName = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDetailsElement>(null);
   function closeEditor() {
@@ -161,6 +162,7 @@ export function Contacts({
           </span>
         </div>
         <input
+          ref={search}
           type="search"
           aria-label="Search contacts"
           data-testid="contacts-search"
@@ -171,11 +173,26 @@ export function Contacts({
         />
       </div>
       {matching.length === 0 ? (
-        <p className="empty-state" data-testid="contacts-empty">
-          {contacts.length === 0
-            ? "No contacts saved on this chain."
-            : "No contacts match this search."}
-        </p>
+        <div className="empty-state" data-testid="contacts-empty">
+          <span>
+            {contacts.length === 0
+              ? "No contacts saved on this chain."
+              : "No contacts match this search."}
+          </span>
+          {contacts.length > 0 && term.length > 0 && (
+            <button
+              type="button"
+              className="text-button contacts-clear-search"
+              data-testid="contacts-clear-search"
+              onClick={() => {
+                setQuery("");
+                search.current?.focus();
+              }}
+            >
+              Clear search
+            </button>
+          )}
+        </div>
       ) : (
         <div className="contacts-list-surface">
           <div className="contacts-list-columns" aria-hidden="true">

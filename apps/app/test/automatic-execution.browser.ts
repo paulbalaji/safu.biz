@@ -931,7 +931,7 @@ try {
                 );
                 assert.match(
                   (await f.page.getByTestId("review-approval-status").textContent()) ?? "",
-                  /1 more current-owner approval/,
+                  /^Current owners checked at block \d+\.$/,
                 );
                 const requestCount = f.requests.length;
                 const walletCount = f.calls.length;

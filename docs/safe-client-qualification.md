@@ -284,9 +284,39 @@ SQLite and an owned official Safe 1.5.0. After a real local owner-removal receip
 the SDK's exact former-owner confirmation returned 422. The four functional
 responses were 201, 200, 422 and 200, with fourteen Worker RPC reads and three
 SQL/alarm checkpoints. The retained transaction and original expiry survived
-Worker restart. This remains local SDK/Worker/owned-chain evidence; browser
+Worker restart. This remains local SDK/Worker/owned-chain evidence; App
 integration, public transport, physical wallets, complete Transaction Service
 compatibility and production activation are separate gates.
+
+### Configured browser consumer on release #222
+
+A separate configured API Kit 5.0.4 and Core browser consumer passed on main
+`5759b12b81a78f763c6e8cb12bb2f3b24228da4c`. It used the unmodified SDK and genuine
+Buffer 6.0.3 in two isolated Chromium realms, with the SDK's intrinsic browser
+fetch, real local Worker HTTP/SQLite, public local test owners and an owned
+official Safe 1.5.0. Only the three setup documents were fulfilled locally;
+API responses came from the Worker. This is distinct from injected transport.
+
+The consumer made 24 harness request attempts: twelve API calls, including direct
+native metadata/detail reads, six readiness probes, three SQL/alarm checkpoint
+reads and three setup-document requests. Its 21 owned RPC reads were counted
+separately. B discovered the proposal hash from native metadata and read its
+canonical detail before confirming. Independent Core/EOA checks verified the
+exact proposal fields and two-current-owner packed quorum. Worker restart and a
+fresh B reload preserved the proposal, first confirmation evidence and original
+creation/expiry; an explicit exact-signature retry retained the canonical state.
+The browser run refused bad hash, missing Bearer, wrong outer scope and an
+unsupported operation with actual 400/401/403/501 responses. Owner-removal 422
+belongs only to the separate normal Node HTTP result above, not this browser run.
+
+The browser profile retains a 32-request ceiling, 21 RPC reads, three checkpoints
+and a 120-second actor deadline. Owned setup documents have their own
+3 MiB each / 9 MiB aggregate class, separate from JSON HTTP responses at 1 MiB
+each / 4 MiB aggregate and RPC responses at 16 KiB each / 64 KiB aggregate. Input
+integrity and teardown checks passed. The browser harness is not a checked-in fixture; no additional supported command is
+introduced here. This does not qualify the Safu App's native integration, full
+Transaction Service reads, public transport, physical wallets, billed runtime or
+production activation. Native coordination and API compatibility remain off.
 
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts

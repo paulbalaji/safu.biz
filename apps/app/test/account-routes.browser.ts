@@ -581,10 +581,7 @@ async function run(browser: Browser, engine: string, width: number) {
       )?.trim(),
       simulationDisabled: await page.getByTestId("simulate-execution").isDisabled(),
     };
-    assert.equal(
-      beforeDisclosure.readiness,
-      "Owner set checked at block 123. The current threshold is reached.",
-    );
+    assert.equal(beforeDisclosure.readiness, "Current owners checked at block 123.");
     assert.equal(beforeDisclosure.currentOwners, `Current owners (${owners.length})`);
     const exactApprovals = await validateOwnerSignatures(
       proposal,
