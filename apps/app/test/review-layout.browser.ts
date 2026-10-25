@@ -309,8 +309,8 @@ async function inspect(
     await page.getByTestId("account-overview").waitFor();
     if (mode === "candidate") {
       await page
-        .getByTestId("token-discovery-status")
-        .filter({ hasText: "No additional assets found." })
+        .locator('[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]')
+        .getByText("Asset sources", { exact: true })
         .waitFor();
       await openActivityCategory(page, "history");
       await page

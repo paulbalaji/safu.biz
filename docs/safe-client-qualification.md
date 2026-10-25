@@ -336,5 +336,15 @@ including current-nonce former-owner refusal and exact retained record/expiry
 through restart. These scopes remain separate; no production feature was
 activated by the toolchain update.
 
+A later configured-browser extension attempt stopped before local Worker startup:
+the driver selected an old sibling preload that the current sealed namespace
+correctly refused. It completed no compatibility HTTP calls, Worker RPC reads,
+browser steps or checkpoints. Owned Anvil setup had already started, so these
+zero counts do not describe all local setup RPC work. Cleanup recorded a group
+signal-zero probe error; its cause remains unproven. The failed attempt is
+preserved, recorded processes settled, and source/pin bytes were restored.
+The corrected namespace selector has passed source review; its browser profile
+and former-owner refusal remain unqualified. Production flags remain off.
+
 [sdk]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/SafeApiKit.ts
 [transport]: https://github.com/safe-global/safe-core-sdk/blob/acdc766b59d2799d9a87f82f0d3e76d1e6f3abe4/packages/api-kit/src/utils/httpRequests.ts

@@ -133,6 +133,9 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
+.tracked-token-identity .tracked-token-native-details {
+  font-family: var(--sans);
+}
 .tracked-token-details-trigger[aria-expanded="true"] .ui-icon {
   transform: rotate(180deg);
 }

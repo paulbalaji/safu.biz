@@ -320,6 +320,30 @@ export function TrackedTokens({
         .slice(0, Math.max(1, Math.min(5, previewLimit)))
     : allAssets;
 
+  const hasVisibleHoldings = displayedAssets.some((entry) => {
+    if (entry === null)
+      return (
+        nativeAsset?.status === "ready" &&
+        nativeSnapshot !== undefined &&
+        BigInt(nativeSnapshot.balance) > 0n
+      );
+    const current = results[entry.token];
+    const displayed = displayResults[entry.token];
+    const snapshot = current && "snapshot" in current ? current.snapshot : undefined;
+    return (
+      snapshot !== undefined &&
+      displayed !== undefined &&
+      "snapshot" in displayed &&
+      displayed.snapshot === snapshot &&
+      snapshot.chainId === safe.chainId &&
+      snapshot.safe === safe.safe &&
+      snapshot.token === entry.token &&
+      snapshot.balance !== null &&
+      snapshot.decimals !== null &&
+      BigInt(snapshot.balance) > 0n
+    );
+  });
+
   function refreshAssets() {
     nativeAsset?.onRefresh?.();
     tokenSuggestions.invalidate(safe);
@@ -368,7 +392,7 @@ export function TrackedTokens({
               <strong>{nativeAsset.currency.nativeCurrencySymbol}</strong>
             </span>
             <button
-              className="text-button tracked-token-details-trigger"
+              className="text-button tracked-token-details-trigger tracked-token-native-details"
               type="button"
               data-testid="asset-details"
               aria-label={`Details for ${nativeAsset.currency.nativeCurrencySymbol}`}
@@ -776,6 +800,7 @@ export function TrackedTokens({
             disabled={disabled}
             revision={revision}
             visible={visible}
+            hasVisibleHoldings={hasVisibleHoldings}
             onCandidates={candidatesChanged}
             onCoverage={coverageChanged}
             onFocusResults={() => heading.current?.focus()}

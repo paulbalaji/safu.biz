@@ -1047,8 +1047,10 @@ async function runQueueCampaign() {
                   // Wait for the parsed, current-scope terminal UI before
                   // navigation; fulfilled-route transport completion can stall.
                   await page
-                    .getByTestId("token-discovery-status")
-                    .filter({ hasText: "No additional assets found." })
+                    .locator(
+                      '[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]',
+                    )
+                    .getByText("Asset sources", { exact: true })
                     .waitFor();
                 } else {
                   await page.getByTestId("account-settings-nav").click();
@@ -1192,8 +1194,10 @@ async function runQueueCampaign() {
                   // Wait for the parsed, current-scope terminal UI before
                   // navigation; fulfilled-route transport completion can stall.
                   await page
-                    .getByTestId("token-discovery-status")
-                    .filter({ hasText: "No additional assets found." })
+                    .locator(
+                      '[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]',
+                    )
+                    .getByText("Asset sources", { exact: true })
                     .waitFor();
                   await page.getByTestId("token-balance").first().waitFor();
                 }

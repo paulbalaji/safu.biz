@@ -670,12 +670,20 @@ export async function runTokenDiscoveryWorkerBrowser(browser: Browser, input: In
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 4);
           await late.page.getByTestId("close-wallet-chooser").click();
         } else if (mode === "close") {
+          assert.equal(
+            await late.page.getByTestId("token-discovery-status").textContent(),
+            "Asset search cancelled. Refresh to search again.",
+          );
+          assert.equal(
+            await late.page.getByTestId("token-discovery").getAttribute("data-candidate-count"),
+            null,
+          );
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
           assert.equal(await late.page.getByTestId("cancel-token-discovery").count(), 0);
         } else {
           await late.page
-            .getByTestId("token-discovery-status")
-            .filter({ hasText: "No additional assets found." })
+            .locator('[data-testid="token-discovery"][aria-busy="false"][data-candidate-count="0"]')
+            .getByText("Asset sources", { exact: true })
             .waitFor();
           assert.equal(await late.page.getByTestId("token-suggestion").count(), 0);
           assert.equal(
