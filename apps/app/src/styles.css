@@ -1749,7 +1749,6 @@ summary {
 }
 .advanced-fields {
   margin-top: var(--space-5);
-  border-top: 1px solid var(--line);
   padding-top: var(--space-2);
 }
 .advanced-fields textarea {

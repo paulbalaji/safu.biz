@@ -339,3 +339,40 @@ the captured mobile toolbar, and the open mobile panel extends below the initial
 Tab navigation, applied filtering or a complete workflow. The hosted commit is
 unknown. This separate supplement leaves the frozen 501-image atlas and its
 26-page / 13-workflow gaps unchanged; earlier partial captures are not promoted.
+
+## Contacts to ordinary Send counterpart — 26 October 2026
+
+A current-network contact's Send entry opens the existing Send form for the
+current Safe with its exact recipient and saved label, leaving the amount blank.
+Cancel restores Contacts search, editor draft/error and trigger focus from
+temporary return state. Existing CRUD, storage limits and chain scope remain.
+Entry and Cancel add no API or wallet work; Review keeps the ordinary fresh Safe
+and exact-proposal inspection path.
+
+A stale Safe/network/route or changed saved contact is refused while that contact
+remains associated with the draft. The added in-flight scenario holds the actual
+Review Safe response, removes the exact current-network contact, then releases
+the response: inspection and Review must stay absent while the amount is retained.
+An intentional recipient edit instead releases the old contact association and
+continues through ordinary manual Review. Labels are advisory; current Safe state,
+complete transaction fields, signing and execution keep their separate checks.
+
+Native positive-value CALLs without calldata are labeled Send in summaries and
+Review. Zero-value calls, delegatecalls, token and unknown interpretations retain
+their existing classifications. Source-reported outcomes remain qualified; the
+label does not establish an executed transfer.
+
+Use the existing six-context Contacts consumer in Chromium and WebKit at 1280,
+390 and 320 px. Its full profile retains the eighteen existing captures. The
+separate Send/Cancel visual profile keeps all scenarios and instead records twelve
+frames at prefilled Send and restored Contacts. Compare the exact recipient/label,
+blank amount, restored draft/error/search and settled focus. The in-flight case
+adds one deliberate Safe GET per context within the unchanged thirty-request cap;
+wallet allowance and all original refusal cases remain unchanged. Added browser
+scenarios exercise these behaviors; local results, CI and deployment are separate
+records.
+
+These are controlled Safu counterparts. The hosted Send wallet gate and original
+pinned synthetic references retain their original scope; no new genuine hosted
+Send form or full workflow is inferred. The frozen 501-image atlas and its
+26-page / 13-workflow gaps are unchanged.

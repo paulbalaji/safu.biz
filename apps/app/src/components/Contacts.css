@@ -100,7 +100,7 @@
 .contacts-list-columns,
 .contacts-list > li {
   display: grid;
-  grid-template-columns: minmax(8rem, 0.75fr) minmax(0, 1.5fr) 8rem;
+  grid-template-columns: minmax(8rem, 0.75fr) minmax(0, 1.5fr) 11rem;
   align-items: center;
   column-gap: var(--space-4);
 }

@@ -271,7 +271,7 @@ describe("overview pending actions", () => {
       expect(proposal).toBeDefined();
       const markup = render([source]);
       expect(markup).toContain(`/safes/1/${safe}/transactions/${proposal?.safeTxHash}`);
-      expect(markup).toContain("Native transfer");
+      expect(markup).toContain('class="overview-pending-headline tx-row-title">Send</span>');
       expect(markup).toContain("1 ETH");
       expect(markup).toContain('src="/logos/chains/ethereum.svg"');
       expect(markup).toContain('class="overview-pending-amount"');

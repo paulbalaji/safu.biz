@@ -17,6 +17,11 @@ import {
 // Built app, synthetic public data and a controlled request ledger. No external
 // provider, wallet permission, signing, source service or transaction submission.
 const project = fileURLToPath(new URL("../../..", import.meta.url));
+const profile = process.env.SAFU_CONTACTS_PROFILE ?? "full";
+assert(
+  profile === "full" || profile === "send-visual",
+  "Unknown Contacts profile; choose full or send-visual",
+);
 const output = process.env.SAFU_CONTACTS_REPORT;
 if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."))
   throw new Error("Set SAFU_CONTACTS_REPORT to an absolute scratch directory outside the repo");
@@ -135,6 +140,168 @@ async function checkNoMatchRecovery(
   assert.deepEqual(walletRequests, beforeWallet, "Search recovery performs no wallet work");
 }
 
+async function checkContactSendEntry(
+  page: Page,
+  calls: readonly { method: string; path: string }[],
+  walletRequests: readonly unknown[],
+  visual?: {
+    prefilledPath: string;
+    cancelPath: string;
+    captured: { state: string; path: string }[];
+  },
+) {
+  const row = page.getByTestId("contact-row").filter({ hasText: recipient });
+  const send = row.getByTestId("send-to-contact");
+  assert.equal(await send.count(), 1);
+  assert.equal(await send.getAttribute("type"), "button");
+  assert.equal(await send.isEnabled(), true);
+  const bounds = await send.boundingBox();
+  assert(bounds && bounds.height >= 44 && bounds.width >= 44);
+  const beforeCalls = [...calls],
+    beforeWallet = [...walletRequests];
+  const stored = await page.evaluate(() => localStorage.getItem("safu.contacts.v1"));
+  assert(stored);
+  const contactsUrl = page.url();
+  const contactName = (await row.locator(".contact-name").innerText()).trim();
+  assert(contactName);
+  const replaceContacts = (remove: boolean) =>
+    page.evaluate(
+      ({ value, address: recipientAddress, removeContact }) => {
+        const saved: unknown = JSON.parse(value);
+        if (
+          typeof saved !== "object" ||
+          saved === null ||
+          !Array.isArray(Reflect.get(saved, "contacts"))
+        )
+          throw new Error("Missing controlled contact fixture");
+        const entries: unknown[] = Reflect.get(saved, "contacts");
+        localStorage.setItem(
+          "safu.contacts.v1",
+          removeContact
+            ? JSON.stringify({
+                schemaVersion: "safu.contacts.v1",
+                contacts: entries.filter(
+                  (entry) =>
+                    typeof entry !== "object" ||
+                    entry === null ||
+                    Reflect.get(entry, "address") !== recipientAddress,
+                ),
+              })
+            : value,
+        );
+      },
+      { value: stored, address: recipient, removeContact: remove },
+    );
+  // Actual stale attached native button: URL changes without a React route commit.
+  // It must refuse each old closure instead of selecting another account/network.
+  await serial(
+    [`/safes/1/${safe}/contacts`, `/safes/31337/${rawTarget}/contacts`, "/"],
+    async (staleRoute) => {
+      await page.evaluate((path) => history.replaceState(history.state, "", path), staleRoute);
+      await send.click();
+      await page
+        .getByTestId("contact-error")
+        .filter({ hasText: "current Safe and network" })
+        .waitFor();
+      assert.equal(await page.getByTestId("send-view").count(), 0);
+      await page.evaluate((url) => history.replaceState(history.state, "", url), contactsUrl);
+    },
+  );
+  await replaceContacts(true);
+  await send.click();
+  await page.getByTestId("contact-error").filter({ hasText: "saved contact changed" }).waitFor();
+  assert.equal(await page.getByTestId("send-view").count(), 0);
+  await replaceContacts(false);
+  // Retain a real invalid duplicate-add error, search and editor draft through Cancel.
+  const editor = page.getByTestId("contact-editor");
+  if ((await editor.getAttribute("open")) === null)
+    await editor.locator(":scope > summary").click();
+  await page.getByTestId("contact-name").fill("Unsubmitted contact draft");
+  await page.getByTestId("contact-address").fill(recipient);
+  await page.getByTestId("save-contact").click();
+  const snapshot = () =>
+    page.evaluate(() => ({
+      query: document.querySelector<HTMLInputElement>("[data-testid=contacts-search]")?.value,
+      name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
+      address: document.querySelector<HTMLInputElement>("[data-testid=contact-address]")?.value,
+      error: document.querySelector("[data-testid=contact-error]")?.textContent,
+      editorOpen: document.querySelector("[data-testid=contact-editor]")?.hasAttribute("open"),
+      stored: localStorage.getItem("safu.contacts.v1"),
+    }));
+  const retained = await snapshot();
+  assert(retained.error?.includes("already saved"));
+  assert.equal(retained.query, "recipient");
+  assert.equal(retained.editorOpen, true);
+  await send.focus();
+  await page.keyboard.press("Enter");
+  await page.getByTestId("send-view").waitFor();
+  assert.equal(new URL(page.url()).pathname, `${base}/send`);
+  assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+  assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
+  assert.equal(await page.getByTestId("transaction-data").inputValue(), "0x");
+  assert.equal(await page.getByTestId("compose-proposal").isDisabled(), true);
+  assert.equal(
+    await page.getByTestId("contact-send-label").innerText(),
+    `${contactName} · Saved contact`,
+  );
+  assert.deepEqual(calls, beforeCalls, "Contacts entry performs no API work");
+  assert.deepEqual(walletRequests, beforeWallet);
+  if (visual) {
+    await page.screenshot({ path: visual.prefilledPath, fullPage: true });
+    visual.captured.push({ state: "contact-send-prefilled", path: visual.prefilledPath });
+  }
+  await page.getByTestId("cancel-transaction").click();
+  await page.getByTestId("contacts-page").waitFor();
+  assert.equal(new URL(page.url()).pathname, `${base}/contacts`);
+  assert.deepEqual(
+    await snapshot(),
+    retained,
+    "Cancel preserves search/form/error/storage exactly",
+  );
+  await page.waitForFunction((target) => {
+    const active = document.activeElement;
+    return (
+      active instanceof HTMLButtonElement &&
+      active.dataset.testid === "send-to-contact" &&
+      active.closest("li")?.textContent?.includes(target)
+    );
+  }, recipient);
+  if (visual) {
+    await page.screenshot({ path: visual.cancelPath, fullPage: true });
+    visual.captured.push({ state: "contacts-cancel-restored", path: visual.cancelPath });
+  }
+  // Removal after opening is refused at actual Review before its ordinary API wave.
+  await send.click();
+  await page.getByTestId("transaction-value").fill("0.1");
+  const sendUrl = page.url();
+  await serial([`/safes/1/${safe}/send`, `/safes/31337/${rawTarget}/send`], async (staleRoute) => {
+    await page.evaluate((path) => history.replaceState(history.state, "", path), staleRoute);
+    await page.getByTestId("compose-proposal").click();
+    await page
+      .getByTestId("send-review-error")
+      .filter({ hasText: "contact or Safe context changed" })
+      .waitFor();
+    assert.equal(await page.getByTestId("transaction-review").count(), 0);
+    assert.deepEqual(calls, beforeCalls, "Changed network/Safe Review refuses locally");
+    await page.evaluate((url) => history.replaceState(history.state, "", url), sendUrl);
+  });
+  await replaceContacts(true);
+  await page.getByTestId("compose-proposal").click();
+  await page
+    .getByTestId("send-review-error")
+    .filter({ hasText: "contact or Safe context changed" })
+    .waitFor();
+  assert.equal(await page.getByTestId("transaction-review").count(), 0);
+  assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.1");
+  assert.deepEqual(calls, beforeCalls, "Removed-contact Review refuses before Safe/inspect work");
+  await replaceContacts(false);
+  await page.getByTestId("cancel-transaction").click();
+  await page.getByTestId("contacts-page").waitFor();
+  assert.deepEqual(await snapshot(), retained);
+  assert.deepEqual(walletRequests, beforeWallet);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+}
+
 async function chooseContact(page: Page, button: string) {
   await page.getByTestId(button).first().click();
   await page.getByTestId("contact-picker").waitFor();
@@ -152,6 +319,47 @@ try {
       await serial([1280, 390, 320], async (width) => {
         const context = await browser.newContext({ viewport: { width, height: 900 } });
         const calls: { method: string; path: string }[] = [];
+        const captured: { state: string; path: string }[] = [];
+        // One-use fixture hold, armed only for the explicit contact Review race.
+        let contactSafeRefreshHold:
+          | { notifyEntered: () => void; released: Promise<void> }
+          | undefined;
+        const holdNextContactSafeRefresh = () => {
+          assert.equal(contactSafeRefreshHold, undefined);
+          const callbacks: { entered?: () => void; released?: () => void } = {};
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const entered = new Promise<void>((resolveEntry, rejectEntry) => {
+            callbacks.entered = resolveEntry;
+            // Same12s per-action bound as page.setDefaultTimeout below; no added sleep.
+            timer = setTimeout(
+              () => rejectEntry(new Error("Contact Review did not enter its Safe refresh")),
+              12_000,
+            );
+          });
+          const released = new Promise<void>((resolveResponse) => {
+            callbacks.released = resolveResponse;
+          });
+          assert(callbacks.entered && callbacks.released);
+          const notify = callbacks.entered,
+            releaseResponse = callbacks.released;
+          const hold = {
+            notifyEntered: () => {
+              if (timer !== undefined) clearTimeout(timer);
+              notify();
+            },
+            released,
+          };
+          contactSafeRefreshHold = hold;
+          return {
+            entered,
+            release: releaseResponse,
+            dispose: () => {
+              if (timer !== undefined) clearTimeout(timer);
+              releaseResponse();
+              if (contactSafeRefreshHold === hold) contactSafeRefreshHold = undefined;
+            },
+          };
+        };
         try {
           await context.exposeFunction("contactsFixtureWallet", (input: unknown) =>
             wallet.push(input),
@@ -220,7 +428,19 @@ try {
               owners: [owner],
               threshold: 1,
             };
-            if (url.pathname === "/api/safe") return route.fulfill({ json: state });
+            if (url.pathname === "/api/safe") {
+              const hold = contactSafeRefreshHold;
+              if (hold) {
+                contactSafeRefreshHold = undefined;
+                assert.equal(request.method(), "GET");
+                assert.equal(url.searchParams.get("chainId"), "31337");
+                assert.equal(url.searchParams.get("address"), safe);
+                assert.equal(request.postData(), null);
+                hold.notifyEntered();
+                await hold.released;
+              }
+              return route.fulfill({ json: state });
+            }
             if (url.pathname === "/api/balance")
               return route.fulfill({
                 json: { chainId: 31337, safe, blockNumber: "123", balance: "1000000000000000000" },
@@ -239,6 +459,9 @@ try {
               assert.equal(proposal.chainId, 31337);
               assert.equal(proposal.safe, safe);
               assert.equal(proposal.transaction.to, recipient);
+              assert.equal(proposal.transaction.value, "100000000000000000");
+              assert.equal(proposal.transaction.data, "0x");
+              assert.equal(proposal.transaction.nonce, "7");
               return route.fulfill({
                 json: { ...state, contractHash: proposal.safeTxHash, nonceMatches: true },
               });
@@ -255,6 +478,11 @@ try {
             errors.push(`${engine.name()}/${width}: ${error.message}`),
           );
           await page.goto(origin);
+          assert.equal(
+            await page.getByTestId("send-to-contact").count(),
+            0,
+            "No Contacts Send without a loaded Safe",
+          );
           await page.locator(`[data-testid=saved-safe-card][data-safe-address='${safe}']`).click();
           await settleAutomaticAccountReads(page);
           await page.getByTestId("native-balance").filter({ hasText: "1" }).waitFor();
@@ -334,8 +562,15 @@ try {
             calls,
             wallet,
             contactTabKey,
-            resolve(output, `${engine.name()}-${width}-no-match.png`),
+            profile === "full"
+              ? resolve(output, `${engine.name()}-${width}-no-match.png`)
+              : undefined,
           );
+          if (profile === "full")
+            captured.push({
+              state: "contacts-no-match",
+              path: resolve(output, `${engine.name()}-${width}-no-match.png`),
+            });
 
           const browserData = page.locator(".browser-data-entry");
           const browserDataSummary = browserData.locator(":scope > summary");
@@ -395,10 +630,16 @@ try {
           assert.equal(importFocused.focusVisible, true);
           assert.equal(importFocused.outlineWidth, "2px");
           assert.equal(importFocused.outlineOffset, "2px");
-          await page.screenshot({
-            path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
-            fullPage: true,
-          });
+          if (profile === "full") {
+            await page.screenshot({
+              path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
+              fullPage: true,
+            });
+            captured.push({
+              state: "browser-data",
+              path: resolve(output, `${engine.name()}-${width}-browser-data.png`),
+            });
+          }
           await page.keyboard.press("Enter");
           await importInput.waitFor();
           const importOpened = await measureImportSummary();
@@ -520,6 +761,24 @@ try {
 
           await page.getByTestId("contacts-search").fill("recipient");
           assert.equal(calls.length, beforeContacts, "Contact CRUD and search perform no API work");
+          await checkContactSendEntry(
+            page,
+            calls,
+            wallet,
+            profile === "send-visual"
+              ? {
+                  prefilledPath: resolve(
+                    output,
+                    `${engine.name()}-${width}-contact-send-prefilled.png`,
+                  ),
+                  cancelPath: resolve(
+                    output,
+                    `${engine.name()}-${width}-contacts-cancel-restored.png`,
+                  ),
+                  captured,
+                }
+              : undefined,
+          );
 
           await page.getByTestId("account-settings-nav").click();
           const ownerIdentity = page.getByTestId("owner-address");
@@ -630,9 +889,283 @@ try {
             "Manual recipient entry performs no API work",
           );
           await chooseContact(page, "choose-send-contact");
+          await page.getByTestId("cancel-transaction").click();
+          await page.getByTestId("account-contacts-nav").click();
+          // A deliberate recipient edit detaches the saved-contact intent. Even if
+          // that old contact disappears, the explicit manual draft follows ordinary Core Review.
+          await page
+            .getByTestId("contact-row")
+            .filter({ hasText: recipient })
+            .getByTestId("send-to-contact")
+            .click();
+          assert.equal(await page.getByTestId("contact-send-label").count(), 1);
+          await page.getByTestId("transaction-to").fill(rawTarget);
+          assert.equal(await page.getByTestId("contact-send-label").count(), 0);
+          await page.getByTestId("transaction-to").fill(recipient);
+          assert.equal(
+            await page.getByTestId("contact-send-label").count(),
+            0,
+            "Typing a saved address does not silently rebind the old contact intent",
+          );
+          const manualContacts = await page.evaluate(() =>
+            localStorage.getItem("safu.contacts.v1"),
+          );
+          assert(manualContacts);
+          await page.evaluate((recipientAddress) => {
+            const raw = localStorage.getItem("safu.contacts.v1");
+            if (!raw) throw new Error("Missing fixture contacts");
+            const value: unknown = JSON.parse(raw);
+            if (typeof value !== "object" || value === null)
+              throw new Error("Invalid fixture contacts");
+            const entries: unknown = Reflect.get(value, "contacts");
+            if (!Array.isArray(entries)) throw new Error("Missing fixture contacts");
+            localStorage.setItem(
+              "safu.contacts.v1",
+              JSON.stringify({
+                schemaVersion: "safu.contacts.v1",
+                contacts: entries.filter(
+                  (entry) =>
+                    typeof entry !== "object" ||
+                    entry === null ||
+                    Reflect.get(entry, "address") !== recipientAddress,
+                ),
+              }),
+            );
+          }, recipient);
+          const manualReviewBefore = calls.length;
           await page.getByTestId("transaction-value").fill("0.1");
           await page.getByTestId("compose-proposal").click();
           await page.getByTestId("transaction-review").waitFor();
+          assert.deepEqual(
+            calls.slice(manualReviewBefore),
+            [
+              { method: "GET", path: "/api/safe" },
+              { method: "POST", path: "/api/proposal/inspect" },
+            ],
+            "Explicit manual Review keeps the ordinary exact two-read path after detaching old contact",
+          );
+          assert.equal(wallet.length, 0);
+          await page.evaluate(
+            (value) => localStorage.setItem("safu.contacts.v1", value),
+            manualContacts,
+          );
+          await page.getByTestId("edit-transaction").click();
+          await page.getByTestId("send-view").waitFor();
+          assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+          // Hold app RAF callbacks through Cancel so deferred return focus cannot
+          // win the gap between fill's input focus and its separate text insertion.
+          const returnFrames = await page.evaluateHandle<() => void>(String.raw`(() => {
+            const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+            const pending = new Map();
+            let next = 0, restored = false, flushQueued = false;
+            const restore = () => {
+              restored = true;
+              window.requestAnimationFrame = request;
+              window.cancelAnimationFrame = cancel;
+              document.removeEventListener("focusin", onFocus, true);
+            };
+            function onFocus(event) {
+              if (!(event.target instanceof HTMLInputElement) ||
+                  event.target.dataset.testid !== "contacts-search" || flushQueued) return;
+              flushQueued = true;
+              // selectText may itself focus before its final input.focus call.
+              // A microtask flush runs after both, before the next protocol input.
+              queueMicrotask(() => {
+                if (restored) return;
+                const frames = [...pending.values()]; pending.clear(); restore();
+                for (const callback of frames) callback(performance.now());
+              });
+            }
+            window.requestAnimationFrame = (callback) => {
+              if (pending.size >= 32) throw new Error("Unexpected Cancel RAF callback volume");
+              const id = --next; pending.set(id, callback); return id;
+            };
+            window.cancelAnimationFrame = (id) => {
+              if (!pending.delete(id)) cancel.call(window, id);
+            };
+            document.addEventListener("focusin", onFocus, true);
+            return () => {
+              const frames = [...pending.values()]; pending.clear(); restore();
+              for (const callback of frames) request.call(window, callback);
+            };
+          })()`);
+          try {
+            await page.getByTestId("cancel-transaction").click();
+            await page.getByTestId("contacts-page").waitFor();
+            assert.equal(
+              await page.evaluate((target) => {
+                const active = document.activeElement;
+                return (
+                  active instanceof HTMLButtonElement &&
+                  active.dataset.testid === "send-to-contact" &&
+                  active.closest("li")?.textContent?.includes(target)
+                );
+              }, recipient),
+              true,
+              "Cancel restores Send focus before another input can be edited",
+            );
+            await page.getByTestId("contacts-search").fill("recipient");
+            assert.equal(
+              await page
+                .getByTestId("contacts-search")
+                .evaluate((input) => input === document.activeElement),
+              true,
+              "Typing keeps search focus after pending return frames are released",
+            );
+          } finally {
+            try {
+              await returnFrames.evaluate((release) => release());
+            } finally {
+              await returnFrames.dispose();
+            }
+          }
+          // Remove the bound contact AFTER explicit Review has actually entered its
+          // ordinary Safe GET, but BEFORE that response reaches the post-refresh guard.
+          const inFlightContactsState = await page.evaluate(() => ({
+            query: document.querySelector<HTMLInputElement>("[data-testid=contacts-search]")?.value,
+            name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
+            address: document.querySelector<HTMLInputElement>("[data-testid=contact-address]")
+              ?.value,
+            error: document.querySelector("[data-testid=contact-error]")?.textContent,
+            editorOpen: document
+              .querySelector("[data-testid=contact-editor]")
+              ?.hasAttribute("open"),
+            stored: localStorage.getItem("safu.contacts.v1"),
+          }));
+          assert(inFlightContactsState.stored);
+          assert.equal(inFlightContactsState.query, "recipient");
+          const inFlightContactRow = page.getByTestId("contact-row").filter({ hasText: recipient });
+          assert.equal(await inFlightContactRow.count(), 1);
+          await inFlightContactRow.getByTestId("send-to-contact").click();
+          await page.getByTestId("send-view").waitFor();
+          assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+          assert.equal(await page.getByTestId("contact-send-label").count(), 1);
+          await page.getByTestId("transaction-value").fill("0.1");
+          assert.equal(await page.getByTestId("send-review-error").count(), 0);
+          const inFlightSendUrl = page.url(),
+            inFlightBefore = calls.length;
+          const inFlightWalletBefore = [...wallet];
+          const heldContactRefresh = holdNextContactSafeRefresh();
+          try {
+            await Promise.all([
+              page.getByTestId("compose-proposal").click(),
+              heldContactRefresh.entered,
+            ]);
+            assert.deepEqual(
+              calls.slice(inFlightBefore),
+              [{ method: "GET", path: "/api/safe" }],
+              "The actual Review Safe refresh is held; inspection has not started",
+            );
+            assert.equal(await page.getByTestId("transaction-review").count(), 0);
+            assert.equal(await page.getByTestId("send-review-error").count(), 0);
+            const removedContactCount = await page.evaluate((recipientAddress) => {
+              const raw = localStorage.getItem("safu.contacts.v1");
+              if (!raw) throw new Error("Missing contacts during held Safe refresh");
+              const value: unknown = JSON.parse(raw);
+              if (typeof value !== "object" || value === null || Array.isArray(value))
+                throw new Error("Invalid controlled contacts object");
+              const contacts: unknown = Reflect.get(value, "contacts");
+              if (!Array.isArray(contacts)) throw new Error("Missing controlled contact entries");
+              const selected = contacts.filter(
+                (entry: unknown) =>
+                  typeof entry === "object" &&
+                  entry !== null &&
+                  Reflect.get(entry, "chainId") === 31337 &&
+                  Reflect.get(entry, "address") === recipientAddress,
+              );
+              if (selected.length !== 1)
+                throw new Error("Expected exactly one bound current-network contact");
+              localStorage.setItem(
+                "safu.contacts.v1",
+                JSON.stringify({
+                  ...value,
+                  contacts: contacts.filter(
+                    (entry: unknown) =>
+                      typeof entry !== "object" ||
+                      entry === null ||
+                      Reflect.get(entry, "chainId") !== 31337 ||
+                      Reflect.get(entry, "address") !== recipientAddress,
+                  ),
+                }),
+              );
+              return selected.length;
+            }, recipient);
+            assert.equal(removedContactCount, 1);
+            assert.notEqual(
+              await page.evaluate(() => localStorage.getItem("safu.contacts.v1")),
+              inFlightContactsState.stored,
+            );
+            heldContactRefresh.release();
+            await page
+              .getByTestId("send-review-error")
+              .filter({ hasText: "contact or Safe context changed" })
+              .waitFor();
+            assert.equal(await page.getByTestId("transaction-review").count(), 0);
+            assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.1");
+            assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+            assert.equal(page.url(), inFlightSendUrl);
+            assert.deepEqual(
+              calls.slice(inFlightBefore),
+              [{ method: "GET", path: "/api/safe" }],
+              "Contact removal during Safe refresh refuses before inspect or any second API wave",
+            );
+            assert.deepEqual(wallet, inFlightWalletBefore);
+          } finally {
+            heldContactRefresh.dispose();
+            await page.evaluate(
+              (value) => localStorage.setItem("safu.contacts.v1", value),
+              inFlightContactsState.stored,
+            );
+          }
+          await page.getByTestId("cancel-transaction").click();
+          await page.getByTestId("contacts-page").waitFor();
+          assert.equal(new URL(page.url()).pathname, `${base}/contacts`);
+          assert.deepEqual(
+            await page.evaluate(() => ({
+              query: document.querySelector<HTMLInputElement>("[data-testid=contacts-search]")
+                ?.value,
+              name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
+              address: document.querySelector<HTMLInputElement>("[data-testid=contact-address]")
+                ?.value,
+              error: document.querySelector("[data-testid=contact-error]")?.textContent,
+              editorOpen: document
+                .querySelector("[data-testid=contact-editor]")
+                ?.hasAttribute("open"),
+              stored: localStorage.getItem("safu.contacts.v1"),
+            })),
+            inFlightContactsState,
+            "Race refusal and Cancel restore the existing Contacts state exactly",
+          );
+          assert.equal(
+            calls.length,
+            inFlightBefore + 1,
+            "Exactly one deliberate GET per context is added by the race",
+          );
+          assert.deepEqual(wallet, inFlightWalletBefore);
+          const directSendBefore = calls.length;
+          await page
+            .getByTestId("contact-row")
+            .filter({ hasText: recipient })
+            .getByTestId("send-to-contact")
+            .click();
+          assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+          assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
+          assert.equal(
+            calls.length,
+            directSendBefore,
+            "Direct Contacts Send opens without API work",
+          );
+          await page.getByTestId("transaction-value").fill("0.1");
+          await page.getByTestId("compose-proposal").click();
+          await page.getByTestId("transaction-review").waitFor();
+          assert.deepEqual(
+            calls.slice(directSendBefore),
+            [
+              { method: "GET", path: "/api/safe" },
+              { method: "POST", path: "/api/proposal/inspect" },
+            ],
+            "Bound Contacts Review adds only the ordinary explicit Safe/inspect wave",
+          );
           const reviewIdentity = page.locator(".transaction-explanation .address-identity").first();
           await reviewIdentity.getByText("Recipient treasury updated", { exact: true }).waitFor();
           assert.ok((await reviewIdentity.textContent())?.includes(recipient));
@@ -672,6 +1205,7 @@ try {
           assert.equal(wallet.length, 0);
 
           await page.getByTestId("account-contacts-nav").click();
+          await page.getByTestId("contacts-search").fill("");
           const recipientRow = page.getByTestId("contact-row").filter({ hasText: recipient });
           await recipientRow.getByTestId("edit-contact").click();
           assert.equal(await editor.getAttribute("open"), "");
@@ -826,18 +1360,38 @@ try {
             await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
             true,
           );
-          await page.screenshot({
-            path: resolve(output, `${engine.name()}-${width}.png`),
-            fullPage: true,
-          });
+          if (profile === "full") {
+            await page.screenshot({
+              path: resolve(output, `${engine.name()}-${width}.png`),
+              fullPage: true,
+            });
+            captured.push({
+              state: "contacts-repaired",
+              path: resolve(output, `${engine.name()}-${width}.png`),
+            });
+          }
+          assert.deepEqual(
+            captured.map((entry) => entry.state),
+            profile === "full"
+              ? ["contacts-no-match", "browser-data", "contacts-repaired"]
+              : ["contact-send-prefilled", "contacts-cancel-restored"],
+          );
           await peer.close();
           results.push({
+            profile,
+            captured,
             engine: engine.name(),
             width,
             requests: calls,
             contactNavigationCrudRequests: 0,
             batchTokenTargetSelectionRequests: 1,
             sendSelectionRequests: 0,
+            contactSendEntryCancelAndLocalRefusals: true,
+            contactSendUsesExistingReviewWave: true,
+            explicitManualRecipientEditDetachesContactBinding: true,
+            addedExplicitManualReviewRequests: 2,
+            contactRemovedDuringSafeRefreshRefused: true,
+            addedInFlightContactSafeRefreshRequests: 1,
             remoteLabelRequests: 0,
             walletRequests: 0,
             browserDataControls,
@@ -858,6 +1412,6 @@ assert.deepEqual(external, []);
 assert.deepEqual(wallet, []);
 await writeFile(
   resolve(output, "report.json"),
-  `${JSON.stringify({ results, errors, external, wallet }, null, 2)}\n`,
+  `${JSON.stringify({ profile, results, errors, external, wallet }, null, 2)}\n`,
 );
-console.log(`contacts browser acceptance passed: ${output}`);
+console.log(`contacts browser acceptance passed (${profile}): ${output}`);
