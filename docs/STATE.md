@@ -10,12 +10,35 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #233](https://github.com/paulbalaji/safu.biz/pull/233), `651af0ed763dbf40e36a93724375a44e84ac05eb`; all sixteen PR and sixteen distinct main checks passed.                                                                    |
-| App         | [PR #233](https://github.com/paulbalaji/safu.biz/pull/233), main `651af0ed763dbf40e36a93724375a44e84ac05eb`, tree `d05c2770af11839036082d50266eb3c32f70e61e`, Worker `2f267b6f-e5bd-4817-8004-2b4643d6cdfb` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #233 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #234](https://github.com/paulbalaji/safu.biz/pull/234), source `646da5341f542bf61dc0e207323f7a46106b7eec`, main `e219b7f4deb27196f3420f6dbdcb9b8f28d1c301`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #234](https://github.com/paulbalaji/safu.biz/pull/234), main `e219b7f4deb27196f3420f6dbdcb9b8f28d1c301`, tree `36402f53f1849ba8e33af80a205b25b84a4c1242`, Worker `c2d322a2-8a30-482a-86a6-910e58f90cc5` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #234 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
 
-### Closed release #233
+### Closed release #234
+
+PR #234 deploys the bounded SafeInfo read behind the existing disabled Native/API
+gates. All 32 distinct source/main checks passed. The immutable build matched
+716 source entries and 275 output roles: 991 roles and 22,014,116 bytes. Only the
+service Worker bundle and map changed; App, Core, Site and Marketing outputs
+remain literal #233. Its deployment `8ebb549e-4254-42b1-88de-86d47bfbce3f` at
+`2026-10-26T00:44:35.843083Z` placed the Worker above at 100% traffic.
+
+Nine BEFORE, nine AFTER and 140 static GETs passed: 158 operator GETs, one App CLI
+and zero Marketing CLI. All 140 asset responses were 200 and matched 3,400,144
+qualified bytes. The original 4,340-byte capture, 1,789-byte observation, proposal
+bytes and `2026-10-27T04:25:22.793Z` expiry remain unchanged without TTL renewal.
+CPU 250, three namespace identities and the Alchemy server-secret binding were
+preserved. Native coordination, owner API, publishers, diagnostics, observability,
+logs and traces remain off; invocation logging stays configured true. Known
+owned processes closed and used copies were disarmed. Marketing version metadata
+remains historical; 26 static asset rows were freshly checked.
+
+Keyboard recovery and Queue action placement are separate source-reviewed UI
+candidates. Their integration qualification, CI and deployment are outside this
+release; they do not change its evidence or production activation state.
+
+### Prior release #233
 
 PR #233 makes expanded Activity native amounts use the surrounding human-readable
 font and numeric style while retaining exact quantity/unit text and detailed raw
@@ -39,22 +62,23 @@ traces remain off; the configured invocation-logging flag stayed true. Known
 owned processes closed and used copies were disarmed. Marketing version metadata
 was not refreshed; its 26 static asset rows were freshly verified.
 
-### SafeInfo candidate: local qualification only
+### SafeInfo deployed contract and dated local qualification
 
-The separate current candidate implements authenticated, chain/Safe-scoped
+Release #234 implements authenticated, chain/Safe-scoped
 `GET /v1/safes/{safe}/` with nine validated fields. A read uses at most 17 client
 RPC methods and four in flight, complete extensions and official runtime checks,
 with matching opening/final numeric-height headers. It refuses 1.4.0, incomplete
 modules and malformed peers; observed metadata does not authorize signing, quorum
 or execution. Production Native/API gates remain off. See the exact
-[contract and local evidence](safe-client-qualification.md#safeinfo-candidate-local-qualification).
+[contract and dated local evidence](safe-client-qualification.md#safeinfo-qualification-and-release-234).
 
 Its fixed code epoch passed check, 76 focused cases, ten forced build tasks and
 sixteen workspace test tasks, including 1,493 service tests in 36 files. Five
 injected SDK profiles passed 90 requests; the original four-HTTP and seven-HTTP
 owned profiles passed again, and the new SafeInfo profile passed nine HTTP,
-82 Worker RPC reads and three checkpoints. These are local results only: this
-candidate's source/main CI, immutable release build and deployment remain pending.
+82 Worker RPC reads and three checkpoints. These local counts retain their
+original code epoch; later #234 CI, immutable qualification and deployment are
+recorded separately above. Neither evidence category activates Native/API routes.
 
 ### Prior release #232
 
@@ -1043,7 +1067,7 @@ time and Safe signature wire type through existing Core-validated record reads.
 It makes no fresh owner, quorum or execution claim and does not renew proposal
 bytes, revision or expiry. Read-rate and alarm housekeeping remain possible.
 At release #232, Safe info, transaction detail, general/pending lists and next
-nonce remained 501. The current SafeInfo candidate separately qualifies info 200;
+nonce remained 501. Release #234 separately deploys info 200 behind disabled gates;
 pending, detail and next-nonce operations still refuse. All confirmation-list query parameters are
 refused. Native coordination and API compatibility remain off in production.
 

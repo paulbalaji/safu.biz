@@ -2,11 +2,11 @@
 
 A default-off owner-write profile and bounded native retained-record reads are
 implemented. The current test dependency is unmodified API Kit 5.0.4; dated 4.2
-results below remain historical. Release #233 is closed, as recorded in
-[implementation state](STATE.md). The separate SafeInfo candidate has passed
-local tests and consumers, but its source/main CI, immutable release and
-deployment remain pending. Neither Native coordination nor owner API is active
-in production. This is not a drop-in Transaction Service or a completed migration.
+results below remain historical. Release #234 is closed after local qualification,
+32 distinct source/main checks, immutable qualification and App deployment, as
+recorded in [implementation state](STATE.md). Its scoped SafeInfo read is deployed
+with Native coordination and owner API still off in production. This is not a
+drop-in Transaction Service or a completed migration.
 
 The assessment below was recorded on 2026-10-20 against
 `a9b320c285e72f25589d40b30b6d4158eec35831`; its gap matrix preserves that baseline.
@@ -22,15 +22,15 @@ The nested Safe in a submission URL must match this bound scope. Requests never
 select another object, infer scope by scanning records or fall back to a hosted
 Transaction Service.
 
-| Method and path relative to that base                  | Implemented contract                                                                                                                                                         |
-| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v2/safes/{safe}/multisig-transactions/`         | Flat canonical transaction fields plus `contractTransactionHash`, `sender` and `signature`; successful admission returns empty 201.                                          |
-| `POST /v1/multisig-transactions/{hash}/confirmations/` | Strict `{ signature }`; recover one current EOA owner and append through the existing native store; successful admission returns 201 `{ signature }`.                        |
-| `GET /v1/safes/{safe}/`                                | SafeInfo candidate 200 with nine validated scoped fields and bounded current reads; local qualification passed, CI/deployment pending. No authority or complete queue claim. |
-| `GET /v1/multisig-transactions/{hash}/confirmations/`  | Bounded retained admission history deployed behind disabled gates in #232; no fresh owner/quorum/execution claim.                                                            |
-| Recognized transaction-detail and pending-list GETs    | Explicit 501; no fabricated records, complete queue or suggested nonce. Unknown methods/paths and malformed/repeated queries refuse.                                         |
+| Method and path relative to that base                  | Implemented contract                                                                                                                                                                                 |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/safes/{safe}/multisig-transactions/`         | Flat canonical transaction fields plus `contractTransactionHash`, `sender` and `signature`; successful admission returns empty 201.                                                                  |
+| `POST /v1/multisig-transactions/{hash}/confirmations/` | Strict `{ signature }`; recover one current EOA owner and append through the existing native store; successful admission returns 201 `{ signature }`.                                                |
+| `GET /v1/safes/{safe}/`                                | SafeInfo 200 with nine validated scoped fields and bounded current reads; deployed in #234 behind disabled gates after local qualification and source/main CI. No authority or complete queue claim. |
+| `GET /v1/multisig-transactions/{hash}/confirmations/`  | Bounded retained admission history deployed behind disabled gates in #232; no fresh owner/quorum/execution claim.                                                                                    |
+| Recognized transaction-detail and pending-list GETs    | Explicit 501; no fabricated records, complete queue or suggested nonce. Unknown methods/paths and malformed/repeated queries refuse.                                                                 |
 
-The candidate's info 200 does not complete `getNextNonce`: its pending dependency
+The info 200 does not complete `getNextNonce`: its pending dependency
 still returns 501. It cannot interpret retained-only coverage as a complete pending queue. Continue
 using the strict native detail/metadata schemas for retained records, whose
 finite retention and coverage are explicit. A successful write is coordination
@@ -61,9 +61,9 @@ actual application/controller with SQLite through injected transport. The
 query/error/refusal qualification and exact evidence boundary. The separate
 actual Worker HTTP result is recorded below.
 
-## SafeInfo candidate contract
+## SafeInfo contract deployed in #234
 
-The candidate admits only the authenticated, configured chain/Safe GET above,
+The implementation admits only the authenticated, configured chain/Safe GET above,
 with no queries. Both DO and gateway validate nine fields and 16 KiB DTO scope;
 256-owner/16-module bounds, complete extension state, current nonce and matching
 opening/final headers surround official runtime attestation. One read uses 17
@@ -78,7 +78,7 @@ historical 87. Actual ordinary Worker/Safe profiles separately passed 4/14/3,
 owners 3→2 at threshold 2 after real local removal and restart without renewing
 retained bytes/expiry. Fixture byte counters, budgets and remaining cancellation
 and activation gates are detailed in
-[the local qualification](safe-client-qualification.md#safeinfo-candidate-local-qualification).
+[the dated local qualification](safe-client-qualification.md#safeinfo-qualification-and-release-234).
 No complete indexed pending/history, next nonce, public transport, billing,
 physical-device or full STS compatibility claim is added.
 

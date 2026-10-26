@@ -2193,8 +2193,9 @@ describe("Activity action placement", () => {
       const actions = html.indexOf('class="safe-activity-row-actions"');
       expect(timeline).toBeGreaterThan(0);
       expect(actions).toBeGreaterThan(0);
-      if (kind === "history") expect(actions).toBeLessThan(timeline);
-      else expect(actions).toBeGreaterThan(end);
+      expect(end).toBeGreaterThan(timeline);
+      expect(actions).toBeLessThan(timeline);
+      expect(html.match(/class="safe-activity-row-actions"/g)).toHaveLength(1);
       expect(html.slice(timeline, end)).not.toContain('data-testid="send-again"');
       expect(html.slice(timeline, end)).not.toContain('data-testid="prepare-rejection"');
       if (action) {
