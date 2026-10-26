@@ -488,10 +488,26 @@ summary {
     .explanation-candidates,
     .explanation-encoded-calls,
     .explanation-child,
-    .collection-raw
+    .collection-raw,
+    .decoded-argument-disclosure,
+    .transaction-timeline-actor
   )
   > summary:hover {
-  background: var(--surface-hover);
+  background: transparent;
+}
+:is(
+    .disclosure,
+    .safe-activity-transaction-data,
+    .explanation-candidates,
+    .explanation-encoded-calls,
+    .explanation-child,
+    .collection-raw,
+    .decoded-argument-disclosure,
+    .transaction-timeline-actor
+  )
+  > summary:hover:not(:focus-visible) {
+  outline: 1px solid var(--border-focus-hover);
+  outline-offset: -1px;
 }
 :is(
     .disclosure,
@@ -2674,13 +2690,6 @@ summary {
   align-self: start;
   justify-self: end;
   min-width: 0;
-}
-.managed-safe-row > .managed-safe-actions > summary:hover {
-  background: transparent;
-}
-.managed-safe-row > .managed-safe-actions > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-focus-hover);
-  outline-offset: -1px;
 }
 .managed-safe-action-controls {
   display: grid;

@@ -37,11 +37,6 @@
   min-width: 0;
   padding-inline: var(--space-3);
 }
-.safe-activity-details
-  :is(.safe-activity-transaction-data, .explanation-candidates, .intent-evidence)
-  > summary:hover {
-  background: transparent;
-}
 .safe-activity-details-context {
   padding-bottom: var(--space-2);
 }

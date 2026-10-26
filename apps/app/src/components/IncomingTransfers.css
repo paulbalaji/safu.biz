@@ -163,13 +163,6 @@
   max-width: 100%;
   min-height: var(--target);
 }
-.incoming-transfer-details > .incoming-transfer-data > summary:hover {
-  background: transparent;
-}
-.incoming-transfer-details > .incoming-transfer-data > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-strong);
-  outline-offset: -1px;
-}
 .incoming-transfer-source-note {
   max-width: 70ch;
 }

@@ -227,27 +227,6 @@
   min-height: var(--target);
   padding: var(--space-2) var(--space-4);
 }
-.review-page
-  :is(
-    .review-transaction-data,
-    .batch-review-action,
-    .safe-builder-source,
-    .decoded-argument-disclosure
-  )
-  > summary:hover {
-  background: transparent;
-}
-.review-page
-  :is(
-    .review-transaction-data,
-    .batch-review-action,
-    .safe-builder-source,
-    .decoded-argument-disclosure
-  )
-  > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-focus-hover);
-  outline-offset: -1px;
-}
 @media (max-width: 1049px) {
   .review-page .review-grid {
     grid-template-columns: minmax(0, 1fr);

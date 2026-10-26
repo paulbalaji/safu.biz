@@ -663,19 +663,9 @@ async function campaign(engine: string, width: number) {
     assert.equal(await page.getByTestId("native-payment-recipient").first().isVisible(), true);
     const summaryBox = await summary.boundingBox();
     assert.ok(summaryBox && summaryBox.height >= 44 && summaryBox.width <= width);
-    await page.mouse.move(0, 0);
-    const neutralSummary = await summary.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return { background: style.backgroundColor, stroke: style.boxShadow };
-    });
-    await summary.hover();
-    const hoveredSummary = await summary.evaluate((node) => {
-      const style = getComputedStyle(node);
-      return { background: style.backgroundColor, stroke: style.boxShadow };
-    });
-    assert.equal(hoveredSummary.background, neutralSummary.background);
-    assert.notEqual(hoveredSummary.stroke, neutralSummary.stroke);
-    assert.match(hoveredSummary.stroke, /inset/);
+    const importFeedback = await borderFeedback(page, summary, "builder-import-tools");
+    const neutralSummary = importFeedback.neutral;
+    const hoveredSummary = importFeedback.hovered;
     await page.mouse.move(0, 0);
     await summary.focus();
     await page.keyboard.press("Enter");
@@ -975,6 +965,12 @@ async function campaign(engine: string, width: number) {
         `Compact desktop action rows: ${rowHeights}`,
       );
     await noOverflow(page, `${name}-review-default`);
+    const previewFeedback = await borderFeedback(
+      page,
+      page.getByTestId("draft-preview-options").locator(":scope > summary"),
+      "draft-preview",
+    );
+    importPresentation.push(previewFeedback);
     await exactReview(page, manualProposal());
     assert.equal(api().length, initial + 1, "Exactly one full proposal inspection");
     assert.equal(await page.getByTestId("native-batch-payment").count(), 8);

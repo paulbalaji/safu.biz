@@ -35,13 +35,6 @@
   border-radius: var(--radius-control);
   font-size: var(--text-xs);
 }
-.asset-list-footer .token-discovery-source > summary:hover {
-  background: transparent;
-}
-.asset-list-footer .token-discovery-source > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-strong);
-  outline-offset: -1px;
-}
 .token-discovery > .token-discovery-source[open],
 .token-discovery > p {
   flex-basis: 100%;
