@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { inspectNativeProposal } from "./native-coordination-inspection.js";
+import { readNativeSafeInfo } from "./native-safe-info.js";
 import {
   NativeCoordinationController,
   NATIVE_COORDINATION_NAME,
@@ -39,6 +40,12 @@ export class NativeCoordination extends DurableObject<NativeWorkerBindings> {
         );
         if (!chain) throw new Error("Native chain is unavailable");
         return inspectNativeProposal(proposal, createRpcClient(chain, signal), signal);
+      },
+      readSafeInfo: async (scope, signal) => {
+        signal.throwIfAborted();
+        const chain = configuredChains(this.env).find((entry) => entry.chainId === scope.chainId);
+        if (!chain) throw new Error("Native chain is unavailable");
+        return readNativeSafeInfo(scope, createRpcClient(chain, signal), signal);
       },
       alarms: {
         get: () => this.ctx.storage.getAlarm(),

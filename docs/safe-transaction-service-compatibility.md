@@ -1,12 +1,12 @@
 # Safe Transaction Service compatibility
 
-A default-off owner-write profile is implemented locally, alongside the existing
-native retained-record APIs. Source tests, types, lint and build pass. A local
-unmodified API Kit 4.2 Node client passed actual Worker/SQLite HTTP qualification
-with synthetic RPC. Protected CI and its default-off rollout passed, as recorded
-in [implementation state](STATE.md); production activation remains open.
-Neither native coordination nor this profile is activated in production. This is
-not a drop-in Transaction Service or a completed consumer migration.
+A default-off owner-write profile and bounded native retained-record reads are
+implemented. The current test dependency is unmodified API Kit 5.0.4; dated 4.2
+results below remain historical. Release #233 is closed, as recorded in
+[implementation state](STATE.md). The separate SafeInfo candidate has passed
+local tests and consumers, but its source/main CI, immutable release and
+deployment remain pending. Neither Native coordination nor owner API is active
+in production. This is not a drop-in Transaction Service or a completed migration.
 
 The assessment below was recorded on 2026-10-20 against
 `a9b320c285e72f25589d40b30b6d4158eec35831`; its gap matrix preserves that baseline.
@@ -15,21 +15,23 @@ The current bounded implementation is described here and in
 
 ## Experimental owner-write profile
 
-The selected API Kit 4.2.0 consumer uses a base ending in
+The selected API Kit 5.0.4 test consumer uses a base ending in
 `/api/native/compat/v1/chains/{chainId}/safes/{safe}/api`. Binding both chain and
 Safe supplies the context missing from upstream hash-only confirmation requests.
 The nested Safe in a submission URL must match this bound scope. Requests never
 select another object, infer scope by scanning records or fall back to a hosted
 Transaction Service.
 
-| Method and path relative to that base                                             | Implemented contract                                                                                                                                                            |
-| --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v2/safes/{safe}/multisig-transactions/`                                    | Flat canonical transaction fields plus `contractTransactionHash`, `sender` and `signature`; successful admission returns empty 201.                                             |
-| `POST /v1/multisig-transactions/{hash}/confirmations/`                            | Strict `{ signature }`; recover one current EOA owner and append through the existing native store; successful admission returns 201 `{ signature }`.                           |
-| Recognized Safe info, transaction detail, confirmation-list and pending-list GETs | Explicit 501 with a fixed explanation; no fabricated records, complete queue or suggested nonce. Other unsupported paths/methods and malformed/repeated query keys are refused. |
+| Method and path relative to that base                  | Implemented contract                                                                                                                                                         |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v2/safes/{safe}/multisig-transactions/`         | Flat canonical transaction fields plus `contractTransactionHash`, `sender` and `signature`; successful admission returns empty 201.                                          |
+| `POST /v1/multisig-transactions/{hash}/confirmations/` | Strict `{ signature }`; recover one current EOA owner and append through the existing native store; successful admission returns 201 `{ signature }`.                        |
+| `GET /v1/safes/{safe}/`                                | SafeInfo candidate 200 with nine validated scoped fields and bounded current reads; local qualification passed, CI/deployment pending. No authority or complete queue claim. |
+| `GET /v1/multisig-transactions/{hash}/confirmations/`  | Bounded retained admission history deployed behind disabled gates in #232; no fresh owner/quorum/execution claim.                                                            |
+| Recognized transaction-detail and pending-list GETs    | Explicit 501; no fabricated records, complete queue or suggested nonce. Unknown methods/paths and malformed/repeated queries refuse.                                         |
 
-API Kit's `getNextNonce` depends on unsupported reads and therefore fails; it
-cannot interpret retained-only coverage as a complete pending queue. Continue
+The candidate's info 200 does not complete `getNextNonce`: its pending dependency
+still returns 501. It cannot interpret retained-only coverage as a complete pending queue. Continue
 using the strict native detail/metadata schemas for retained records, whose
 finite retention and coverage are explicit. A successful write is coordination
 evidence, not signing readiness, a quorum, nonce reservation or execution.
@@ -59,7 +61,28 @@ actual application/controller with SQLite through injected transport. The
 query/error/refusal qualification and exact evidence boundary. The separate
 actual Worker HTTP result is recorded below.
 
-## Local SDK transport qualification
+## SafeInfo candidate contract
+
+The candidate admits only the authenticated, configured chain/Safe GET above,
+with no queries. Both DO and gateway validate nine fields and 16 KiB DTO scope;
+256-owner/16-module bounds, complete extension state, current nonce and matching
+opening/final headers surround official runtime attestation. One read uses 17
+client RPC methods and at most four in flight. Versions 1.3.0, 1.4.1 and 1.5.0 are
+supported here; 1.4.0, incomplete/malformed or mismatched snapshots refuse.
+Numeric-height bracketing is not an atomic/finality/quorum or execution proof.
+
+Local qualification passed 76 focused cases and all required local check/test/build
+tasks. Current five injected SDK profiles total 90 requests, separate from the
+historical 87. Actual ordinary Worker/Safe profiles separately passed 4/14/3,
+7/14/3 and new 9/82/3 HTTP/RPC/checkpoint counts; SafeInfo observed nonce 0→1 and
+owners 3→2 at threshold 2 after real local removal and restart without renewing
+retained bytes/expiry. Fixture byte counters, budgets and remaining cancellation
+and activation gates are detailed in
+[the local qualification](safe-client-qualification.md#safeinfo-candidate-local-qualification).
+No complete indexed pending/history, next nonce, public transport, billing,
+physical-device or full STS compatibility claim is added.
+
+## Historical API Kit 4.2 local SDK transport qualification
 
 An unmodified API Kit 4.2 Node client used its normal node-fetch transport against
 an owned local Worker, the actual gateway/controller and Durable Object SQLite.

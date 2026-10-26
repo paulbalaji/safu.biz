@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timingSafeEqual } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../src/index.js";
-import { createPublicClient, custom, decodeFunctionData, numberToHex } from "viem";
+import { createPublicClient, custom, decodeFunctionData, numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   safeAbi,
@@ -22,7 +23,9 @@ import {
   nativeCoordinationRecordSchema,
   nativeCoordinationListSchema,
   nativeCoordinationWriteSchema,
+  nativeCoordinationScopeSchema,
   NATIVE_COORDINATION_LIMITS,
+  type NativeCoordinationScope,
 } from "@safu/core/native-coordination";
 import {
   CoordinationSqlite,
@@ -33,9 +36,27 @@ import {
   coordinationOwners,
 } from "./native-coordination-sqlite.js";
 
+import { NATIVE_SAFE_INFO_ENVELOPE_BYTES } from "../src/native-safe-info.js";
+
 const key = Buffer.alloc(32, 7).toString("base64url");
-const scope = { chainId: 31337, safe: coordinationSafe };
+const scope = nativeCoordinationScopeSchema.parse({ chainId: 31337, safe: coordinationSafe });
 const base = `https://native.test/api/native/v1/chains/${scope.chainId}/safes/${scope.safe}/proposals`;
+function safeInfoEnvelope(selected: NativeCoordinationScope = scope) {
+  return {
+    scope: selected,
+    info: {
+      address: selected.safe,
+      nonce: "7",
+      threshold: 2,
+      owners: coordinationOwners.map(({ address }) => address),
+      singleton: "0x2222222222222222222222222222222222222222",
+      modules: [],
+      fallbackHandler: zeroAddress,
+      guard: zeroAddress,
+      version: "1.5.0",
+    },
+  };
+}
 const close: (() => void)[] = [];
 afterEach(() => {
   for (const action of close.splice(0).reverse()) action();
@@ -57,6 +78,12 @@ function fixture(file?: string) {
   const inspect = vi.fn<
     (proposal: SafeProposal, signal: AbortSignal) => Promise<ProposalInspectionSnapshot>
   >(async (proposal) => coordinationInspection(proposal));
+  const readSafeInfo = vi.fn<
+    (selected: NativeCoordinationScope, signal: AbortSignal) => Promise<unknown>
+  >(async (selected, signal) => {
+    signal.throwIfAborted();
+    return safeInfoEnvelope(selected);
+  });
   const controllers: NativeCoordinationController[] = [];
   const getByName = vi.fn((name: string) => {
     expect(name).toBe(NATIVE_COORDINATION_NAME);
@@ -79,6 +106,7 @@ function fixture(file?: string) {
     const controller = new NativeCoordinationController(database, env, {
       now: () => time.now,
       inspect,
+      readSafeInfo,
       equal: timingSafeEqual,
       alarms,
     });
@@ -105,6 +133,7 @@ function fixture(file?: string) {
     time,
     alarms,
     inspect,
+    readSafeInfo,
     env,
     getByName,
     restart,
@@ -820,6 +849,7 @@ describe("configured native HTTP consumer", () => {
 });
 
 const ownerBase = `https://native.test/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api`;
+const infoPath = `${ownerBase}/v1/safes/${scope.safe}/`;
 const proposePath = `${ownerBase}/v2/safes/${scope.safe}/multisig-transactions/`;
 const confirmationPath = (hash: string) =>
   `${ownerBase}/v1/multisig-transactions/${hash}/confirmations/`;
@@ -1310,11 +1340,10 @@ describe("explicit API Kit owner-write/native-read profile", () => {
       f.database.connection.prepare("SELECT * FROM native_coordination_proposals").all(),
     ).toEqual(rows);
   });
-  it("returns meaningful501 for info/detail/pending without inventing coverage or nonce", async () => {
+  it("returns meaningful501 for detail/pending without inventing coverage or nonce", async () => {
     const f = ownerFixture();
     const hash = coordinationProposal().safeTxHash;
     await [
-      `${ownerBase}/v1/safes/${scope.safe}/`,
       `${ownerBase}/v2/multisig-transactions/${hash}/`,
       proposePath,
       `${proposePath}?executed=false&nonce__gte=0&limit=100&offset=0&ordering=-nonce`,
@@ -1326,7 +1355,7 @@ describe("explicit API Kit owner-write/native-read profile", () => {
       expect(await response.json()).toEqual({
         code: "native_compat_unsupported",
         detail:
-          "Safe info, transaction detail, pending lists and next nonce are unavailable; use native retained-record reads.",
+          "Transaction detail, pending lists and next nonce are unavailable; use native retained-record reads.",
       });
     }, Promise.resolve());
     expect(f.getByName).not.toHaveBeenCalled();
@@ -1582,4 +1611,400 @@ describe("explicit API Kit owner-write/native-read profile", () => {
     expect(detail.confirmations).toHaveLength(1);
     expect(f.inspect).toHaveBeenCalledTimes(3);
   });
+});
+
+describe("explicit API Kit SafeInfo routed native read profile", () => {
+  it("returns nine scoped SDK fields without any proposal and rereads instead of caching", async () => {
+    const f = ownerFixture();
+    const first = safeInfoEnvelope();
+    const second = { ...first, info: { ...first.info, nonce: "8" } };
+    f.readSafeInfo.mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    await [first.info, second.info].reduce(async (previous, expected) => {
+      await previous;
+      const response = await f.request(infoPath);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.has("x-safu-native-owner-signature")).toBe(false);
+      const body: unknown = await response.json();
+      expect(body).toEqual(expected);
+      expect(Object.keys(z.record(z.string(), z.unknown()).parse(body)).sort()).toEqual(
+        [
+          "address",
+          "nonce",
+          "threshold",
+          "owners",
+          "singleton",
+          "modules",
+          "fallbackHandler",
+          "guard",
+          "version",
+        ].sort(),
+      );
+    }, Promise.resolve());
+    expect(f.readSafeInfo).toHaveBeenCalledTimes(2);
+    for (const [selected, signal] of f.readSafeInfo.mock.calls) {
+      expect(selected).toEqual(scope);
+      expect(signal.aborted).toBe(false);
+    }
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(
+      f.database.connection.prepare("SELECT * FROM native_coordination_proposals").all(),
+    ).toEqual([]);
+    expect(f.database.connection.prepare("SELECT * FROM native_coordination_scopes").all()).toEqual(
+      [],
+    );
+    expect(
+      f.database.connection
+        .prepare("SELECT revision,records,bytes,scopes FROM native_coordination_meta")
+        .get(),
+    ).toEqual({ revision: 0, records: 0, bytes: 0, scopes: 0 });
+    expect(f.alarms.get).not.toHaveBeenCalled();
+    expect(f.alarms.set).not.toHaveBeenCalled();
+  });
+
+  it("refuses gates, auth, outer/nested scope, methods and every query before callback or SQL", async () => {
+    const f = ownerFixture();
+    await [
+      { ...f.env, SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "0" },
+      { ...f.env, SAFU_NATIVE_COORDINATION_ENABLED: "0" },
+    ].reduce(async (previous, env) => {
+      await previous;
+      expect((await f.app.request(infoPath, { headers: f.headers }, env)).status).toBe(404);
+    }, Promise.resolve());
+    await ["", `Bearer ${Buffer.alloc(32, 8).toString("base64url")}`].reduce(
+      async (previous, authorization) => {
+        await previous;
+        expect(
+          (await f.request(infoPath, { headers: { Authorization: authorization } })).status,
+        ).toBe(401);
+      },
+      Promise.resolve(),
+    );
+    expect((await f.request(infoPath.replace("/chains/31337/", "/chains/1/"))).status).toBe(403);
+    expect(
+      (
+        await f.request(
+          infoPath.replace(
+            `/safes/${scope.safe}/api/`,
+            "/safes/0x2222222222222222222222222222222222222222/api/",
+          ),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await f.request(
+          infoPath.replace(
+            `/v1/safes/${scope.safe}/`,
+            "/v1/safes/0x2222222222222222222222222222222222222222/",
+          ),
+        )
+      ).status,
+    ).toBe(400);
+    await ["?limit=1", "?limit=1&limit=2", "?executed=false", "?unknown=1"].reduce(
+      async (previous, suffix) => {
+        await previous;
+        expect((await f.request(infoPath + suffix)).status).toBe(400);
+      },
+      Promise.resolve(),
+    );
+    expect((await f.request(infoPath, postOwner({}))).status).toBe(405);
+    expect((await f.request(`${ownerBase}/v2/safes/${scope.safe}/`)).status).toBe(404);
+    const controller = f.restart();
+    expect((await controller.fetch(new Request(infoPath))).status).toBe(401);
+    f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "0";
+    expect((await f.direct(infoPath)).status).toBe(404);
+    f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "1";
+    f.env.SAFU_NATIVE_COORDINATION_ENABLED = "0";
+    expect((await f.direct(infoPath)).status).toBe(404);
+    f.env.SAFU_NATIVE_COORDINATION_ENABLED = "1";
+    expect((await f.direct(infoPath + "?limit=1")).status).toBe(400);
+    expect(f.readSafeInfo).not.toHaveBeenCalled();
+    expect(f.getByName).not.toHaveBeenCalled();
+    expect(f.database.statements).toBe(0);
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.alarms.get).not.toHaveBeenCalled();
+  });
+
+  it("independently refuses invalid callback envelopes inside the DO before SDK projection", async () => {
+    const f = ownerFixture(),
+      good = safeInfoEnvelope();
+    const invalid: unknown[] = [
+      { info: good.info },
+      { ...good, scope: { ...scope, chainId: 1 } },
+      { ...good, info: { ...good.info, address: "0x2222222222222222222222222222222222222222" } },
+      { ...good, info: { ...good.info, version: "1.4.0" } },
+      { ...good, info: { ...good.info, threshold: 4 } },
+      { ...good, info: { ...good.info, nonce: 7 } },
+      { ...good, info: { ...good.info, owners: Array.from({ length: 257 }, () => scope.safe) } },
+    ];
+    await invalid.reduce(async (previous, value) => {
+      await previous;
+      f.readSafeInfo.mockResolvedValueOnce(value);
+      const response = await f.request(infoPath);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        code: "native_safe_info_response",
+        detail: "Native owner API request failed.",
+      });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    }, Promise.resolve());
+    expect(f.readSafeInfo).toHaveBeenCalledTimes(invalid.length);
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(
+      f.database.connection.prepare("SELECT * FROM native_coordination_proposals").all(),
+    ).toEqual([]);
+  });
+
+  it("rejects same-scope unsupported/oversized and wrong-scope/status/header front peers", async () => {
+    const f = ownerFixture(),
+      good = safeInfoEnvelope();
+    const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };
+    const peers = [
+      Response.json({ ...good, info: { ...good.info, version: "1.4.0" } }, { headers }),
+      Response.json({ ...good, info: { ...good.info, version: "1.6.0" } }, { headers }),
+      Response.json({ ...good, scope: { ...scope, chainId: 1 } }, { headers }),
+      Response.json(
+        { ...good, scope: { ...scope, safe: "0x2222222222222222222222222222222222222222" } },
+        { headers },
+      ),
+      Response.json(
+        { ...good, info: { ...good.info, address: "0x2222222222222222222222222222222222222222" } },
+        { headers },
+      ),
+      Response.json({ ...good, info: { ...good.info, guard: undefined } }, { headers }),
+      Response.json(
+        { ...good, info: { ...good.info, extra: "Synthetic private provider" } },
+        { headers },
+      ),
+      Response.json({ ...good, info: { ...good.info, nonce: 7 } }, { headers }),
+      Response.json(good, { status: 201, headers }),
+      Response.json(good, {
+        headers: { ...headers, "x-safu-native-owner-signature": `0x${"00".repeat(65)}` },
+      }),
+      Response.json(good, { headers: { ...headers, "cache-control": "public,max-age=60" } }),
+      Response.json(good, { headers: { "x-content-type-options": "nosniff" } }),
+      Response.json(good, { headers: { "cache-control": "no-store" } }),
+      new Response(JSON.stringify(good), { headers: { ...headers, "content-type": "text/plain" } }),
+      new Response(" ".repeat(NATIVE_SAFE_INFO_ENVELOPE_BYTES + 1), {
+        headers: { ...headers, "content-type": "application/json" },
+      }),
+      new Response("{}", {
+        headers: {
+          ...headers,
+          "content-type": "application/json",
+          "content-length": String(NATIVE_SAFE_INFO_ENVELOPE_BYTES + 1),
+        },
+      }),
+    ];
+    await peers.reduce(async (previous, peer) => {
+      await previous;
+      f.getByName.mockReturnValue({ fetch: async () => peer });
+      const response = await f.request(infoPath);
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        code: "native_response",
+        detail: "Native owner API request failed.",
+      });
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+      expect(response.headers.has("x-safu-native-owner-signature")).toBe(false);
+    }, Promise.resolve());
+    expect(f.readSafeInfo).not.toHaveBeenCalled();
+    expect(f.inspect).not.toHaveBeenCalled();
+    expect(f.database.statements).toBe(0);
+  });
+
+  it("cancels an unfinished SafeInfo front peer instead of exposing a partial DTO", async () => {
+    const f = ownerFixture(),
+      abort = new AbortController(),
+      canceled = vi.fn();
+    let reading = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          reading = true;
+        },
+        cancel: canceled,
+      },
+      { highWaterMark: 0 },
+    );
+    f.getByName.mockReturnValue({
+      fetch: async () =>
+        new Response(body, {
+          headers: {
+            "content-type": "application/json",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff",
+          },
+        }),
+    });
+    const pending = f.request(infoPath, { signal: abort.signal });
+    try {
+      await vi.waitUntil(() => reading, { timeout: 1000, interval: 1 });
+      abort.abort();
+      const response = await pending;
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({
+        code: "native_unavailable",
+        detail: "Native owner API request failed.",
+      });
+      expect(canceled).toHaveBeenCalledOnce();
+      expect(f.readSafeInfo).not.toHaveBeenCalled();
+      expect(f.database.statements).toBe(0);
+    } finally {
+      abort.abort();
+      await pending;
+    }
+  });
+
+  it("does not treat fresh SafeInfo as a supported pending page or next nonce", async () => {
+    const f = ownerFixture();
+    const info = await f.request(infoPath);
+    expect(info.status).toBe(200);
+    expect(await info.json()).toEqual(safeInfoEnvelope().info);
+    await [
+      proposePath,
+      `${proposePath}?executed=false&nonce__gte=7&has_confirmations=true`,
+      `${ownerBase}/v2/multisig-transactions/${coordinationProposal().safeTxHash}/`,
+    ].reduce(async (previous, path) => {
+      await previous;
+      const response = await f.request(path);
+      expect(response.status).toBe(501);
+      expect(await response.json()).toEqual({
+        code: "native_compat_unsupported",
+        detail:
+          "Transaction detail, pending lists and next nonce are unavailable; use native retained-record reads.",
+      });
+    }, Promise.resolve());
+    expect(f.readSafeInfo).toHaveBeenCalledOnce();
+    expect(f.getByName).toHaveBeenCalledOnce();
+    expect(f.inspect).not.toHaveBeenCalled();
+  });
+
+  it("keeps proposal/index/revision/expiry bytes exact across fresh SafeInfo and restart", async () => {
+    const f = ownerFixture(),
+      submission = await coordinationSubmission();
+    expect((await f.request(proposePath, postOwner(flatOwnerSubmission(submission)))).status).toBe(
+      201,
+    );
+    const records = () => ({
+      proposals: f.database.connection
+        .prepare("SELECT * FROM native_coordination_proposals ORDER BY id")
+        .all(),
+      scopes: f.database.connection
+        .prepare("SELECT * FROM native_coordination_scopes ORDER BY scope")
+        .all(),
+      meta: f.database.connection
+        .prepare("SELECT * FROM native_coordination_meta ORDER BY id")
+        .all(),
+      indexes: f.database.connection
+        .prepare(
+          "SELECT name,sql FROM sqlite_master WHERE type='index' AND tbl_name='native_coordination_proposals' ORDER BY name",
+        )
+        .all(),
+    });
+    const saved = records(),
+      alarm = f.alarms.at;
+    const rate = z
+      .object({ count: z.number() })
+      .parse(f.database.connection.prepare("SELECT count FROM native_http_rate").get());
+    const first = safeInfoEnvelope();
+    const current = {
+      ...first,
+      info: { ...first.info, nonce: "8", owners: first.info.owners.slice(1) },
+    };
+    f.readSafeInfo
+      .mockResolvedValueOnce(current)
+      .mockResolvedValueOnce({ ...current, info: { ...current.info, nonce: "9" } });
+    f.time.now += 1000;
+    expect(await (await f.request(infoPath)).json()).toEqual(current.info);
+    f.restart();
+    expect(await (await f.request(infoPath)).json()).toEqual({ ...current.info, nonce: "9" });
+    expect(records()).toEqual(saved);
+    expect(f.alarms.at).toBe(alarm);
+    expect(f.alarms.set).toHaveBeenCalledTimes(1);
+    expect(f.readSafeInfo).toHaveBeenCalledTimes(2);
+    expect(f.inspect).toHaveBeenCalledOnce();
+    expect(f.database.connection.prepare("SELECT count FROM native_http_rate").get()?.count).toBe(
+      rate.count + 2,
+    );
+  });
+
+  it.each(["abort", "deadline"])(
+    "holds both physical SafeInfo slots after %s until every sibling settles",
+    async (mode) => {
+      const f = ownerFixture();
+      const cancellations = [new AbortController(), new AbortController()];
+      const held: { first: () => void; second: () => void; signal: AbortSignal }[] = [];
+      f.readSafeInfo.mockImplementation(async (selected, signal) => {
+        expect(selected).toEqual(scope);
+        let first: () => void = () => {
+          throw new Error("First gate was not initialized");
+        };
+        let second: () => void = () => {
+          throw new Error("Second gate was not initialized");
+        };
+        const siblings = [
+          new Promise<void>((resolve) => {
+            first = resolve;
+          }),
+          new Promise<void>((resolve) => {
+            second = resolve;
+          }),
+        ];
+        held.push({ first, second, signal });
+        await Promise.allSettled(siblings);
+        signal.throwIfAborted();
+        return safeInfoEnvelope(selected);
+      });
+      const pending = cancellations.map((controller) =>
+        f.direct(infoPath, { signal: controller.signal }, mode === "deadline" ? 80 : 10_000),
+      );
+      try {
+        await vi.waitUntil(() => held.length === 2, { timeout: 1000, interval: 1 });
+        if (mode === "abort") for (const controller of cancellations) controller.abort();
+        const responses = await Promise.all(pending);
+        expect(responses.map((response) => response.status)).toEqual([504, 504]);
+        await responses.reduce(async (previous, response) => {
+          await previous;
+          expect(await response.json()).toMatchObject({ error: { code: "native_timeout" } });
+        }, Promise.resolve());
+        await setImmediate();
+        for (const action of held) expect(action.signal.aborted).toBe(true);
+        const blocked = await f.direct(infoPath);
+        expect(blocked.status).toBe(429);
+        expect(await blocked.json()).toMatchObject({ error: { code: "native_busy" } });
+        expect(f.readSafeInfo).toHaveBeenCalledTimes(2);
+        for (const action of held) action.first();
+        await setImmediate();
+        const stillBlocked = await f.direct(infoPath);
+        expect(stillBlocked.status).toBe(429);
+        expect(await stillBlocked.json()).toMatchObject({ error: { code: "native_busy" } });
+        expect(f.readSafeInfo).toHaveBeenCalledTimes(2);
+        f.readSafeInfo.mockResolvedValue(safeInfoEnvelope());
+        for (const action of held) action.second();
+        await setImmediate();
+        const recovered = await f.direct(infoPath);
+        expect(recovered.status).toBe(200);
+        expect(await recovered.json()).toEqual(safeInfoEnvelope());
+        expect(f.readSafeInfo).toHaveBeenCalledTimes(3);
+        expect(f.inspect).not.toHaveBeenCalled();
+        expect(
+          f.database.connection.prepare("SELECT * FROM native_coordination_proposals").all(),
+        ).toEqual([]);
+      } finally {
+        for (const controller of cancellations) controller.abort();
+        for (const action of held) {
+          action.first();
+          action.second();
+        }
+        await Promise.all(pending);
+        await setImmediate();
+      }
+    },
+  );
 });
