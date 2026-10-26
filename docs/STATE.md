@@ -10,10 +10,24 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #251](https://github.com/paulbalaji/safu.biz/pull/251), source `a7afcb1e5067216aeea1044787d2a76e9a020655`, main `83503ad397ced77cf0d289dab7f0e416504fe6cc`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #250](https://github.com/paulbalaji/safu.biz/pull/250), main `911c8b42d49681ecb5d98e161254cd81879520c6`, tree `3678ed760207386cc98c1e7cf4c3a4b4e61d5fc2`, Worker `ce811a30-8b66-4a1d-8966-37a41c2d259a` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #250 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #252](https://github.com/paulbalaji/safu.biz/pull/252), source `6c0aed87c5692e3bd6b78878c6221d5674d218d8`, main `1f63b540f1b7827a63a79da9af35f59862679be9`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #252](https://github.com/paulbalaji/safu.biz/pull/252), main `1f63b540f1b7827a63a79da9af35f59862679be9`, tree `72da8b46921b0d155bfd1c23bd12cbe9cf3bcf15`, Worker `10c5e4bf-be45-4d4a-b653-c7abf5741041` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #252 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                 |
+
+### Marketing transaction example under qualification
+
+The homepage example hides its decorative account-header divider while retaining
+the one-pixel footprint, spacing, typography, corners and example content. The
+before campaign generated eight Chromium/WebKit scenes across Overview and
+Architecture at desktop and narrow widths; four were independently inspected.
+All eight offline checks, the fresh tooling integrity check and ten ownership
+controls passed. Candidate rendering and delivery remain pending.
+
+The baseline preserves an unrelated capture discrepancy: selected Architecture
+full-page images show Skip to content despite the passive pre-capture measurement
+reporting it unfocused and above the viewport. That does not establish a product
+regression or physical-device fit; it remains an unresolved capture limitation.
 
 ### Closed tooling release #251
 
@@ -54,7 +68,7 @@ and the [Node security release](https://nodejs.org/en/blog/vulnerability/october
 The [pnpm age policy](https://pnpm.io/settings/dependency-resolution#minimumreleaseageexclude)
 supports exact version exceptions.
 
-### Review exact units under qualification
+### Closed release #252
 
 The native Exact base units disclosure keeps the visible amount, Amount label
 and summary anchored as it opens and closes. The Review-only layout preserves
@@ -67,8 +81,17 @@ candidate fixed the amount but still moved wider labels; those failures remain
 preserved. The corrected candidate passed all twelve cases, with zero measured
 movement and exactly matching closed text positions. Eight current expanded
 images passed independent visual review. Required checks and all 5,128 Vitest
-cases passed. Final build, CI and delivery remain separate gates; this is scoped
-Review evidence rather than full hosted route or physical-device qualification.
+cases passed. The final forced build and all sixteen source plus sixteen
+distinct main CI checks passed. The fresh merged build matched 724 source files
+and 296 output roles, including the accepted rendered outputs.
+
+Normal prebuilt delivery used the qualified Cloudflare tooling and passed 158
+operator GETs: nine before, nine after and 140 matching asset responses totaling
+3,416,108 bytes across four origins, with one App CLI and zero Marketing CLI.
+Independent operational and terminal reviews passed. Original retained data,
+proposal, fixed expiry and protected settings remained unchanged. Native/API
+routes and publishers remain disabled. This is scoped Review evidence rather
+than complete hosted parity or physical-device qualification.
 
 ### Closed release #250
 
