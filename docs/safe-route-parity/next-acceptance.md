@@ -400,3 +400,31 @@ These are controlled Safu counterparts. The hosted Send wallet gate and original
 pinned synthetic references retain their original scope; no new genuine hosted
 Send form or full workflow is inferred. The frozen 501-image atlas and its
 26-page / 13-workflow gaps are unchanged.
+
+## Empty Address book import reference supplement — 26 October 2026
+
+Four fresh genuine hosted Safe images show the Address book and empty Import
+dialog at 1280 and 390 px in one disconnected Chromium context. The hosted
+commit and displayed version were not established by this capture. The ordinary
+Watch action creates one browser-local account row; this is not a synchronized
+contacts inventory.
+
+At both widths, native Import opened the empty dialog and native Cancel dismissed
+it with focus returned to the trigger. No file was selected, import confirmed,
+contact saved, export performed or wallet connected. All four content observations
+and images passed independent review. The closed lists were loaded and settled;
+the dialogs were loaded with their empty-state controls observed, while the
+separate settlement check remained false and the timeout flag remained false.
+That limitation and the missing `aria-modal` attribute remain recorded.
+
+The bounded run recorded 200 request attempts, 10,155,650 observed response bytes
+and four images totaling 226,470 bytes. Eight policy-allowed read-only RPC POSTs
+carried ten calls and returned 200. The twelve native actions, process cleanup
+and exact source restoration were reviewed. Earlier partial captures and the
+offline stale-source-pin refusal remain separate evidence.
+
+The narrow dialog is a useful full-width visual reference, with stacked Import
+and Cancel actions. It does not qualify physical-device fit, accessibility,
+actual CSV import or a complete workflow. Safe CSV and Safu browser-data JSON
+remain different formats. The frozen 501-image atlas and its 26-page /
+13-workflow gaps remain unchanged.

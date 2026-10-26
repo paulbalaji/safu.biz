@@ -84,6 +84,7 @@ const foregroundBudgets: {
 }[] = [];
 const assetRowMeasurements: Record<string, unknown>[] = [];
 const assetRowFailures: string[] = [];
+const assetIdentityMeasurements: Record<string, unknown>[] = [];
 const errors: string[] = [],
   external: string[] = [],
   wallet: unknown[] = [],
@@ -177,6 +178,13 @@ async function measureAssetRows(page: Page, engine: string, checkpoint: string) 
           balanceCell: measurements.rect(element.querySelector(":scope > td:nth-child(2)")),
           actionCell: measurements.rect(element.querySelector(":scope > td:nth-child(3)")),
           action: measurements.rect(element.querySelector(".tracked-token-actions .button")),
+          identityName: measurements.rect(element.querySelector(".tracked-token-name strong")),
+          identityDisclosure: measurements.rect(
+            element.querySelector('[data-testid="asset-details"]'),
+          ),
+          identityDisclosureText: measurements.textRects(
+            element.querySelector('[data-testid="asset-details"]'),
+          ),
           primary: measurements.textRects(element.querySelector(".tracked-token-balance")),
           fiat: measurements.textRects(element.querySelector('[data-testid="asset-usd-value"]')),
         })),
@@ -188,6 +196,14 @@ async function measureAssetRows(page: Page, engine: string, checkpoint: string) 
   if (geometry.rows.length === 0 || geometry.rows.length > 16) failures.push("visible-row-bound");
   for (const [index, row] of geometry.rows.entries()) {
     const { balanceCell, actionCell, action } = row;
+    if (geometry.width <= 620) {
+      if (!row.identityName || !row.identityDisclosure)
+        failures.push(`row${index}:missing-identity`);
+      else if (Math.abs(row.identityName.left - row.identityDisclosure.left) > 1)
+        failures.push(`row${index}:identity-alignment`);
+      if (row.identityDisclosureText.length !== 1)
+        failures.push(`row${index}:compact-identity-wrapped`);
+    }
     if (!balanceCell || !actionCell || !action) {
       failures.push(`row${index}:missing-cell-or-action`);
       continue;
@@ -902,10 +918,48 @@ try {
               await details(page, second).getByTestId("token-exact-balance").isVisible(),
               false,
             );
+            const identityReads = ledger.length;
+            const identityPosition = () =>
+              row.evaluate((element) => {
+                const name = element.querySelector(".tracked-token-name strong");
+                const disclosure = element.querySelector('[data-testid="asset-details"]');
+                if (!name || !disclosure) throw new Error("Missing actual asset identity");
+                const nameBox = name.getBoundingClientRect();
+                const disclosureBox = disclosure.getBoundingClientRect();
+                const text = disclosure.firstChild;
+                if (!text || text.nodeType !== Node.TEXT_NODE)
+                  throw new Error("Missing compact asset disclosure text");
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                const textLines = [...range.getClientRects()].filter(
+                  (bounds) => bounds.width > 0 && bounds.height > 0,
+                ).length;
+                return {
+                  textLines,
+                  nameLeft: nameBox.left,
+                  disclosureLeft: disclosureBox.left,
+                  disclosureWidth: disclosureBox.width,
+                  disclosureHeight: disclosureBox.height,
+                  expanded: disclosure.getAttribute("aria-expanded"),
+                };
+              });
+            const identityClosed = await identityPosition();
+            assert.equal(identityClosed.expanded, "false");
             await row.getByTestId("asset-details").click();
+            const identityOpen = await identityPosition();
+            assert.equal(identityOpen.expanded, "true");
+            assert.equal(identityOpen.nameLeft, identityClosed.nameLeft);
+            assert.equal(identityOpen.disclosureLeft, identityClosed.disclosureLeft);
+            if (width <= 620) {
+              assert(Math.abs(identityOpen.nameLeft - identityOpen.disclosureLeft) <= 1);
+              assert(identityOpen.disclosureHeight >= 44);
+              assert.equal(identityClosed.textLines, 1, "Compact identity stays on one line");
+              assert.equal(identityOpen.textLines, 1, "Expanded identity stays on one line");
+            }
             assert.equal(
-              await row.getByTestId("asset-details").getAttribute("aria-expanded"),
-              "true",
+              ledger.length,
+              identityReads,
+              "Opening asset identity starts no API reads",
             );
             const detailsBox = await details(page, second).boundingBox();
             const tableBox = await page
@@ -937,6 +991,24 @@ try {
               fullPage: true,
             });
             await row.getByTestId("asset-details").click();
+            const identityReclosed = await identityPosition();
+            assert.deepEqual(
+              identityReclosed,
+              identityClosed,
+              "Closing restores the same identity geometry",
+            );
+            assert.equal(
+              ledger.length,
+              identityReads,
+              "Inspecting and closing details starts no API reads",
+            );
+            assetIdentityMeasurements.push({
+              engine,
+              width,
+              closed: identityClosed,
+              open: identityOpen,
+              reclosed: identityReclosed,
+            });
             await suggestion(page, zero)
               .getByTestId("suggested-token-balance")
               .filter({ hasText: "0" })
@@ -1913,6 +1985,11 @@ try {
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
   assert.equal(assetRowMeasurements.length, 24, "Every existing selected viewport was measured");
+  assert.equal(
+    assetIdentityMeasurements.length,
+    8,
+    "Existing four widths in both engines exercise identity open/close",
+  );
   assert.deepEqual(assetRowFailures, [], "Asset balance text and actions retain a four-pixel gap");
   await writeFile(
     resolve(output, "results.json"),
@@ -1930,6 +2007,7 @@ try {
     {
       casesCompleted: results.length,
       measurements: assetRowMeasurements,
+      identityMeasurements: assetIdentityMeasurements,
       failures: assetRowFailures,
     },
     null,

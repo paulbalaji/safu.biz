@@ -329,8 +329,24 @@
   .tracked-token-surface {
     padding: var(--space-3);
   }
+  .tracked-token-identity {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: var(--space-2);
+    align-items: center;
+  }
+  .tracked-token-name {
+    display: contents;
+  }
+  .tracked-token-name strong,
+  .tracked-token-observed {
+    grid-column: 2;
+  }
   .tracked-token-identity .tracked-token-details-trigger {
+    grid-column: 2;
+    justify-self: start;
     min-height: var(--target);
+    max-width: 100%;
   }
   .tracked-token-table th:first-child {
     width: 42%;
@@ -350,6 +366,30 @@
   }
   .token-review dl {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 360px) {
+  .tracked-token-identity {
+    grid-template-columns: 16px minmax(0, 1fr);
+    column-gap: var(--space-1);
+  }
+  .tracked-token-identity .asset-logo,
+  .tracked-token-identity .asset-logo img {
+    inline-size: 16px;
+    block-size: 16px;
+  }
+  .tracked-token-table th:first-child {
+    width: 46%;
+  }
+  .tracked-token-table th:last-child {
+    width: 64px;
+  }
+  .tracked-token-table :is(th, td):nth-child(2) {
+    padding-inline: 2px;
+  }
+  .tracked-tokens .tracked-token-table .tracked-token-actions .button {
+    padding-inline: var(--space-1);
   }
 }
 

@@ -949,9 +949,46 @@ try {
             .first();
           const unknownLogoBox = await unknownLogo.boundingBox();
           assert(
-            unknownLogoBox && unknownLogoBox.width === 20 && unknownLogoBox.height === 20,
-            "Unknown assets retain the fixed logo slot",
+            unknownLogoBox &&
+              unknownLogoBox.width === unknownLogoBox.height &&
+              unknownLogoBox.width >= 16 &&
+              unknownLogoBox.width <= 20,
+            "Unknown assets retain a square reserved logo slot",
           );
+          if (width > 360) {
+            assert.equal(unknownLogoBox.width, 20, "Wider asset logo slots retain their size");
+            assert.equal(unknownLogoBox.height, 20);
+          }
+          const assetLogoBoxes = await assetRows
+            .locator(".tracked-token-name > .asset-logo:visible")
+            .evaluateAll((elements) =>
+              elements.map((element) => {
+                const slot = element.getBoundingClientRect();
+                const image = element.querySelector("img")?.getBoundingClientRect();
+                return {
+                  slot: { width: slot.width, height: slot.height },
+                  image:
+                    image && image.width > 0 && image.height > 0
+                      ? { width: image.width, height: image.height }
+                      : null,
+                };
+              }),
+            );
+          assert.equal(assetLogoBoxes.length, width <= 600 ? 3 : 5);
+          if (nativeMode === "large" && !logoRecovery)
+            assert(
+              assetLogoBoxes.some((boxes) => boxes.image !== null),
+              "Known native artwork exercises the reserved-slot check",
+            );
+          for (const boxes of assetLogoBoxes) {
+            assert.deepEqual(
+              boxes.slot,
+              { width: unknownLogoBox.width, height: unknownLogoBox.height },
+              "Known and unknown assets reserve the same logo space",
+            );
+            if (boxes.image)
+              assert.deepEqual(boxes.image, boxes.slot, "Visible artwork fits its reserved slot");
+          }
           assert.equal(
             await unknownLogo.locator("img").count(),
             0,
