@@ -10,10 +10,40 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #234](https://github.com/paulbalaji/safu.biz/pull/234), source `646da5341f542bf61dc0e207323f7a46106b7eec`, main `e219b7f4deb27196f3420f6dbdcb9b8f28d1c301`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #234](https://github.com/paulbalaji/safu.biz/pull/234), main `e219b7f4deb27196f3420f6dbdcb9b8f28d1c301`, tree `36402f53f1849ba8e33af80a205b25b84a4c1242`, Worker `c2d322a2-8a30-482a-86a6-910e58f90cc5` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #234 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #235](https://github.com/paulbalaji/safu.biz/pull/235), source `473f78300d1e4df4f872ed46aa96403ba597da8b`, main `301db8dc526c707d5155b0e83d7ff9fa7938937f`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #235](https://github.com/paulbalaji/safu.biz/pull/235), main `301db8dc526c707d5155b0e83d7ff9fa7938937f`, tree `02edd8a312825c5f5d027efd7d3fdfca845b576b`, Worker `8c57ca00-1fa4-47dc-a97f-94c74e7fdab8` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #235 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #235
+
+PR #235 puts the existing expanded Queue actions before Audit, matching History.
+History's owned Escape closes its filter and restores trigger focus without
+changing the draft or applied filter. Child-consumed and composing key events
+keep their existing behavior; exact fields, provenance, refusals and action guards
+remain unchanged.
+
+Four Chromium/WebKit Activity and mixed-History campaigns passed on the first
+working epoch, generating 174 images; selected changed Queue and History frames
+were independently reviewed. A later unit-only correction updated four stale
+Queue ordering expectations. All other 716 source files stayed identical;
+browser results retain their original epoch rather than becoming new runs. The
+final epoch passed required check, workspace tests and forced build. All 32
+distinct source/main checks passed. The immutable build reproduced 717 source
+entries and 275 output roles: 992 roles and 22,031,111 bytes. App assets changed;
+Core, compiled service, Site and Marketing outputs remained literal #234.
+
+One App deployment passed nine BEFORE, nine AFTER and 140 static GETs: 158
+operator GETs, one App CLI and zero Marketing CLI. AFTER independently verified
+the Worker above at 100% traffic. All 140 asset responses across four origins
+were 200 and matched 3,400,946 qualified bytes. The original 4,340-byte capture,
+1,789-byte observation, proposal bytes and `2026-10-27T04:25:22.793Z` expiry were
+preserved without TTL renewal or source/RPC work. CPU 250, three namespace
+identities and the Alchemy server-secret binding were unchanged. Native/API,
+publishers, diagnostics, observability, logs and traces remain off; invocation
+logging stays configured true. Recorded owned processes closed and used copies
+were disarmed. Operational and terminal evidence are independently closed.
+Marketing's version remains historical; its 26 asset rows were freshly verified.
 
 ### Closed release #234
 
@@ -22,7 +52,8 @@ gates. All 32 distinct source/main checks passed. The immutable build matched
 716 source entries and 275 output roles: 991 roles and 22,014,116 bytes. Only the
 service Worker bundle and map changed; App, Core, Site and Marketing outputs
 remain literal #233. Its deployment `8ebb549e-4254-42b1-88de-86d47bfbce3f` at
-`2026-10-26T00:44:35.843083Z` placed the Worker above at 100% traffic.
+`2026-10-26T00:44:35.843083Z` placed Worker
+`c2d322a2-8a30-482a-86a6-910e58f90cc5` at 100% traffic.
 
 Nine BEFORE, nine AFTER and 140 static GETs passed: 158 operator GETs, one App CLI
 and zero Marketing CLI. All 140 asset responses were 200 and matched 3,400,144
@@ -34,9 +65,9 @@ logs and traces remain off; invocation logging stays configured true. Known
 owned processes closed and used copies were disarmed. Marketing version metadata
 remains historical; 26 static asset rows were freshly checked.
 
-Keyboard recovery and Queue action placement are separate source-reviewed UI
-candidates. Their integration qualification, CI and deployment are outside this
-release; they do not change its evidence or production activation state.
+Keyboard recovery and Queue action placement were separate source-reviewed UI
+candidates at release #234. Their later qualification and delivery are recorded
+under #235 above; #234's evidence and disabled activation state remain unchanged.
 
 ### Prior release #233
 
