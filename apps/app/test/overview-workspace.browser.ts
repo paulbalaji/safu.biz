@@ -144,6 +144,7 @@ assert.ok(binding && typeof binding !== "string");
 const origin = `http://127.0.0.1:${binding.port}`;
 const evidence: unknown[] = [];
 const reviewFailures: string[] = [];
+const exactUnitsFailures: string[] = [];
 const fixtureNow = Date.now();
 const requestedNativeMode = process.env.SAFU_OVERVIEW_NATIVE;
 const nativeModes = requestedNativeMode
@@ -1193,11 +1194,92 @@ try {
                 `Complete account name fits the compact sidebar workspace: ${JSON.stringify(contextDensity)}`,
               );
             }
+            const amount = page.getByTestId("explanation-observed-token-amount");
+            assert.equal(await amount.count(), 1);
+            const amountContainer = amount.locator("..");
+            const exactUnits = amountContainer.locator(":scope > details");
+            const exactSummary = exactUnits.locator(":scope > summary");
+            const exactCode = exactUnits.locator(":scope > code");
+            const exactQualifier = exactUnits.locator(":scope > small");
+            const reviewURL = page.url();
+            const exactReads = [...reads];
+            const amountGeometry = () =>
+              amount.evaluate((element) => {
+                const label = element.closest(".review-transfer-quantity")?.querySelector("dt");
+                const summary = element.parentElement?.querySelector("details > summary");
+                if (!label || !summary)
+                  throw new Error("Amount label and exact-units summary required");
+                const amountRange = document.createRange();
+                amountRange.selectNodeContents(element);
+                const labelRange = document.createRange();
+                labelRange.selectNodeContents(label);
+                const amountBox = amountRange.getBoundingClientRect();
+                const labelBox = labelRange.getBoundingClientRect();
+                const summaryBox = summary.getBoundingClientRect();
+                return {
+                  amount: {
+                    x: amountBox.x,
+                    y: amountBox.y + scrollY,
+                    width: amountBox.width,
+                    height: amountBox.height,
+                  },
+                  label: {
+                    x: labelBox.x,
+                    y: labelBox.y + scrollY,
+                    width: labelBox.width,
+                    height: labelBox.height,
+                  },
+                  summary: {
+                    x: summaryBox.x,
+                    y: summaryBox.y + scrollY,
+                    width: summaryBox.width,
+                    height: summaryBox.height,
+                  },
+                };
+              });
+            assert.equal(await exactUnits.getAttribute("open"), null);
+            assert.equal(await exactCode.isVisible(), false);
+            const closedAmountGeometry = await amountGeometry();
+            await exactSummary.focus();
+            await exactSummary.press("Enter");
+            assert.equal(await exactUnits.getAttribute("open"), "");
+            assert.equal(await exactCode.textContent(), "2000000");
+            assert.equal(await exactCode.isVisible(), true);
+            assert.equal(await exactQualifier.textContent(), "Observed token symbol and decimals");
+            assert.equal(await exactQualifier.isVisible(), true);
+            assert.equal(
+              await exactSummary.evaluate((element) => element === document.activeElement),
+              true,
+            );
+            const openAmountGeometry = await amountGeometry();
             const geometry = { name, action, chevron, overlaps, hit, contextDensity };
             await page.screenshot({
               path: `${output}/${engine.name()}-${width}-review.png`,
               fullPage: true,
             });
+            await exactSummary.press("Enter");
+            assert.equal(await exactUnits.getAttribute("open"), null);
+            assert.equal(await exactCode.isVisible(), false);
+            assert.equal(await exactQualifier.isVisible(), false);
+            assert.equal(
+              await exactSummary.evaluate((element) => element === document.activeElement),
+              true,
+            );
+            const reclosedAmountGeometry = await amountGeometry();
+            for (const state of [openAmountGeometry, reclosedAmountGeometry]) {
+              for (const key of ["amount", "label", "summary"] as const) {
+                for (const axis of ["x", "y"] as const) {
+                  if (Math.abs(state[key][axis] - closedAmountGeometry[key][axis]) > 1) {
+                    exactUnitsFailures.push(
+                      `${engine.name()} ${width}: ${key}.${axis} ${JSON.stringify({ closedAmountGeometry, openAmountGeometry, reclosedAmountGeometry })}`,
+                    );
+                  }
+                }
+              }
+            }
+            assert.equal(page.url(), reviewURL);
+            assert.deepEqual(reads, exactReads, "Exact base units adds no API reads");
+            assert.deepEqual(walletCalls, [], "Exact base units records no wallet calls");
             evidence.push({
               quietMetadata,
               presentationChecks,
@@ -1205,6 +1287,11 @@ try {
               nativeMode,
               width,
               geometry,
+              exactUnitsGeometry: {
+                closed: closedAmountGeometry,
+                open: openAmountGeometry,
+                reclosed: reclosedAmountGeometry,
+              },
               reads: [...reads],
             });
             if (width <= 620) {
@@ -2239,6 +2326,11 @@ try {
     reviewFailures,
     [],
     "Review identity and New reserve disjoint hit targets at every width",
+  );
+  assert.deepEqual(
+    exactUnitsFailures,
+    [],
+    "Review amount, label and summary stay anchored when exact units opens and recloses",
   );
   console.log(
     JSON.stringify({ report: resolve(output, "results.json"), records: evidence.length }),
