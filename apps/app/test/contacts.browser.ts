@@ -1207,6 +1207,105 @@ try {
           await page.getByTestId("account-contacts-nav").click();
           await page.getByTestId("contacts-search").fill("");
           const recipientRow = page.getByTestId("contact-row").filter({ hasText: recipient });
+          // Reuse this existing peer and context. A real storage event removes the
+          // original Send target while its form is open; no synthetic React state.
+          const missingReturnCalls = [...calls],
+            missingReturnWallet = [...wallet];
+          await page.getByTestId("contacts-search").fill("recipient");
+          const missingReturnSnapshot = () =>
+            page.evaluate(() => ({
+              query: document.querySelector<HTMLInputElement>("[data-testid=contacts-search]")
+                ?.value,
+              name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
+              address: document.querySelector<HTMLInputElement>("[data-testid=contact-address]")
+                ?.value,
+              error: document.querySelector("[data-testid=contact-error]")?.textContent,
+              editorOpen: document
+                .querySelector("[data-testid=contact-editor]")
+                ?.hasAttribute("open"),
+              stored: localStorage.getItem("safu.contacts.v1"),
+            }));
+          const missingReturnBefore = await missingReturnSnapshot();
+          assert(missingReturnBefore.stored);
+          assert.equal(missingReturnBefore.query, "recipient");
+          assert.equal(await recipientRow.count(), 1);
+          await recipientRow.getByTestId("send-to-contact").click();
+          await page.getByTestId("send-view").waitFor();
+          await page.getByTestId("choose-send-contact").click();
+          await page.getByTestId("contact-picker").waitFor();
+          await page.getByTestId("contact-picker-search").fill("recipient");
+          const missingReturnOption = page
+            .getByTestId("contact-picker-option")
+            .filter({ hasText: recipient });
+          assert.equal(await missingReturnOption.count(), 1);
+          assert.equal(await missingReturnOption.isVisible(), true);
+          try {
+            const removedContacts = await peer.evaluate(
+              ({ stored, address: recipientAddress }) => {
+                const value: unknown = JSON.parse(stored);
+                if (typeof value !== "object" || value === null)
+                  throw new Error("Missing contacts snapshot for return-focus case");
+                const entries: unknown = Reflect.get(value, "contacts");
+                if (!Array.isArray(entries)) throw new Error("Missing saved contacts array");
+                const kept = entries.filter(
+                  (entry: unknown) =>
+                    typeof entry !== "object" ||
+                    entry === null ||
+                    Reflect.get(entry, "chainId") !== 31337 ||
+                    Reflect.get(entry, "address") !== recipientAddress,
+                );
+                if (kept.length !== entries.length - 1)
+                  throw new Error(
+                    "Return-focus case must remove exactly one current-chain contact",
+                  );
+                const next = JSON.stringify({ ...value, contacts: kept });
+                localStorage.setItem("safu.contacts.v1", next);
+                return next;
+              },
+              { stored: missingReturnBefore.stored, address: recipient },
+            );
+            // The formerly visible option disappearing proves provider delivery;
+            // an already unmounted Contacts row would be a vacuous pre-Cancel check.
+            await missingReturnOption.waitFor({ state: "detached" });
+            assert.equal(await page.getByTestId("contact-picker").isVisible(), true);
+            await page.getByRole("button", { name: "Close contact picker", exact: true }).click();
+            await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+            await page.getByTestId("cancel-transaction").click();
+            await page.getByTestId("contacts-page").waitFor();
+            assert.equal(await recipientRow.count(), 0);
+            assert.equal(
+              await page
+                .getByTestId("contacts-empty")
+                .getByText("No contacts match this search.", { exact: true })
+                .isVisible(),
+              true,
+            );
+            assert.equal(await page.getByTestId("contacts-clear-search").count(), 1);
+            assert.equal(
+              await page
+                .getByTestId("contacts-search")
+                .evaluate((input) => input.isConnected && input === document.activeElement),
+              true,
+              "Missing return Send target synchronously falls back to local search",
+            );
+            assert.deepEqual(
+              await missingReturnSnapshot(),
+              { ...missingReturnBefore, stored: removedContacts },
+              "Missing-target Cancel preserves query/editor/error and the genuine remote removal",
+            );
+            assert.deepEqual(calls, missingReturnCalls, "Missing-target recovery adds no API work");
+            assert.deepEqual(wallet, missingReturnWallet);
+          } finally {
+            await peer.evaluate(
+              (stored) => localStorage.setItem("safu.contacts.v1", stored),
+              missingReturnBefore.stored,
+            );
+          }
+          await recipientRow.waitFor();
+          assert.deepEqual(await missingReturnSnapshot(), missingReturnBefore);
+          assert.deepEqual(calls, missingReturnCalls);
+          assert.deepEqual(wallet, missingReturnWallet);
+          await page.getByTestId("contacts-search").fill("");
           await recipientRow.getByTestId("edit-contact").click();
           assert.equal(await editor.getAttribute("open"), "");
           await page.waitForFunction(
@@ -1392,6 +1491,8 @@ try {
             addedExplicitManualReviewRequests: 2,
             contactRemovedDuringSafeRefreshRefused: true,
             addedInFlightContactSafeRefreshRequests: 1,
+            missingContactReturnFocusesSearch: true,
+            missingContactReturnRequests: 0,
             remoteLabelRequests: 0,
             walletRequests: 0,
             browserDataControls,
