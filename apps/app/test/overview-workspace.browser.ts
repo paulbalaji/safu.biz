@@ -1848,7 +1848,10 @@ try {
             false,
             "Overview hides the tracking control whose form belongs to Assets",
           );
-          await page.getByRole("link", { name: "View all assets" }).focus();
+          const allAssets = page.getByRole("link", { name: "View all assets", exact: true });
+          assert.equal(await allAssets.count(), 1, "Overview has one full-assets destination");
+          assert.equal(await allAssets.getAttribute("href"), `/safes/1/${safe}/assets`);
+          await allAssets.focus();
           // Native focus does not wait for the resulting scroll/layout to settle.
           try {
             await page.waitForFunction(
@@ -1897,15 +1900,87 @@ try {
           const focused = await page.getByRole("link", { name: "View all assets" }).boundingBox();
           assert.ok(
             focused && (width > 600 || focused.y + focused.height < 830),
-            `Focused last asset action clears fixed navigation ${width}: ${JSON.stringify(focused)}`,
+            `Focused asset navigation clears fixed navigation ${width}: ${JSON.stringify(focused)}`,
+          );
+          const overviewAssetNavigation = await allAssets.evaluate((element) => {
+            const holdings = element.closest(".overview-holdings");
+            const header = holdings?.querySelector(".tracked-token-heading");
+            const table = holdings?.querySelector("table");
+            return {
+              nativeTag: element.tagName,
+              inHeading: header?.contains(element) ?? false,
+              heading: header?.querySelector("h2")?.textContent ?? null,
+              focused: element === document.activeElement,
+              bounds: element.getBoundingClientRect().toJSON(),
+              tableTop: table?.getBoundingClientRect().top ?? null,
+              viewport: innerWidth,
+            };
+          });
+          assert.equal(overviewAssetNavigation.nativeTag, "A");
+          assert.equal(overviewAssetNavigation.inHeading, true);
+          assert.equal(overviewAssetNavigation.heading, "Top assets");
+          assert.equal(overviewAssetNavigation.focused, true);
+          assert.ok(
+            overviewAssetNavigation.bounds.height >= 44 &&
+              overviewAssetNavigation.bounds.width > 0 &&
+              overviewAssetNavigation.bounds.left >= 0 &&
+              overviewAssetNavigation.bounds.right <= overviewAssetNavigation.viewport + 1 &&
+              overviewAssetNavigation.tableTop !== null &&
+              overviewAssetNavigation.bounds.bottom <= overviewAssetNavigation.tableTop,
+            `Full-assets navigation is a visible header target before holdings: ${JSON.stringify(overviewAssetNavigation)}`,
+          );
+          const portfolioBeforeAssets = {
+            value: (await page.getByTestId("portfolio-usd-value").textContent())?.trim(),
+            label: (
+              await page.getByTestId("overview-portfolio").locator(".eyebrow").textContent()
+            )?.trim(),
+            note: (await page.locator(".overview-portfolio-note").textContent())?.trim(),
+          };
+          assert.ok(
+            portfolioBeforeAssets.value &&
+              portfolioBeforeAssets.label &&
+              portfolioBeforeAssets.note,
           );
           const before = reads.filter((path) => path === "/api/token").length;
           const pricesBeforeNavigation = reads.filter(
             (path) => path === "/api/asset-prices",
           ).length;
-          await page.getByRole("link", { name: "View all assets" }).click();
+          await page.keyboard.press("Enter");
           await page.waitForURL(/\/assets$/);
           await page.waitForFunction(() => document.activeElement?.id === "tracked-token-heading");
+          const assetsSummary = page.getByTestId("assets-portfolio");
+          await assetsSummary.waitFor();
+          assert.equal(
+            (await assetsSummary.getByTestId("portfolio-usd-value").textContent())?.trim(),
+            portfolioBeforeAssets.value,
+          );
+          assert.equal(
+            (await assetsSummary.locator(".eyebrow").textContent())?.trim(),
+            portfolioBeforeAssets.label,
+          );
+          assert.equal(
+            (await assetsSummary.locator(".overview-portfolio-note").textContent())?.trim(),
+            portfolioBeforeAssets.note,
+          );
+          assert.equal(await assetsSummary.getAttribute("aria-busy"), "false");
+          assert.equal(await assetsSummary.getByTestId("send-transaction").count(), 0);
+          assert.equal(await assetsSummary.getByTestId("receive-transaction").count(), 0);
+          const assetsValueContext = await assetsSummary.evaluate((element) => ({
+            bounds: element.getBoundingClientRect().toJSON(),
+            balancesTop:
+              document.querySelector('[data-testid="tracked-tokens"]')?.getBoundingClientRect()
+                .top ?? null,
+            viewport: innerWidth,
+          }));
+          assert.ok(
+            assetsValueContext.bounds.width > 0 &&
+              assetsValueContext.bounds.height > 0 &&
+              assetsValueContext.bounds.left >= 0 &&
+              assetsValueContext.bounds.right <= assetsValueContext.viewport + 1 &&
+              assetsValueContext.balancesTop !== null &&
+              assetsValueContext.bounds.bottom <= assetsValueContext.balancesTop,
+            `Observed value and coverage precede full balances within the viewport: ${JSON.stringify(assetsValueContext)}`,
+          );
           assert.equal(
             await page.evaluate(
               () =>
@@ -2043,6 +2118,9 @@ try {
             nativeMode,
             width,
             geometry,
+            overviewAssetNavigation,
+            portfolioBeforeAssets,
+            assetsValueContext,
             tokenReads: before,
             reads,
           });

@@ -10,10 +10,33 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #244](https://github.com/paulbalaji/safu.biz/pull/244), source `a727d48c5ccf195aff0dbbf54d7f368712bf8126`, main `9be89961880ef23be45595200b9cd96d0da13105`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #244](https://github.com/paulbalaji/safu.biz/pull/244), main `9be89961880ef23be45595200b9cd96d0da13105`, tree `bfbc8df72546dd8c488ce1186ab7fd6e80cd841e`, Worker `23c4a40a-e665-4172-8dc5-87512351ad6e` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #244 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #245](https://github.com/paulbalaji/safu.biz/pull/245), source `1200be7d3deb37d817bff87f29a97f89e5c91f5a`, main `ab44c2b1fa3b7d6d247f06f74a308507d6e1c192`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #245](https://github.com/paulbalaji/safu.biz/pull/245), main `ab44c2b1fa3b7d6d247f06f74a308507d6e1c192`, tree `05804d8abaea84cc8eec76c91c702561bfb6be2d`, Worker `ed09e953-b83f-421e-9fb1-cc61ec4d36ca` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #245 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #245
+
+The owned execution-detail implementation adds an explicit CLI reference and a
+fresh true-only API Kit detail read. Its initial loopback Geth profile remains
+experimental; Native/API routes and publishers stay disabled in production.
+The real local Geth, Worker, SQLite, CLI and API Kit consumer passed, including
+historical threshold changes, fake-runtime refusal, concurrent attachment,
+idempotence, restart and fixed-expiry checks. This does not qualify remote
+providers, historical owner lists, finality or complete Safe API compatibility.
+
+Required checks, the forced build and 5,111 Vitest cases passed. All sixteen
+source and sixteen distinct main CI checks passed. The frozen merged build
+matched 724 source files and 296 output roles, including CLI outputs. Normal
+prebuilt deployment and 158 operator GETs passed: nine before, nine after and
+140 exact asset responses totaling 3,412,592 bytes across four origins, with
+one App CLI and zero Marketing CLI. The earlier BEFORE pin mismatch stopped
+before retention requests; its failure is preserved. The corrected resume reused
+the successful protected readback and made only the remaining six GETs.
+
+Original retained bytes, proposal and `2026-10-27T04:25:22.793Z` expiry and
+protected settings stayed unchanged. Local owned-chain proof, CI, deployment,
+served bytes and production activation remain separate evidence.
 
 ### Closed release #244
 

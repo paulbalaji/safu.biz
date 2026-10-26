@@ -29,21 +29,26 @@
   margin-top: var(--space-2);
   padding-top: var(--space-1);
 }
-.asset-list-footer > :is(.overview-all-assets, .token-discovery) {
+.asset-list-footer > .token-discovery,
+.overview-all-assets {
   min-width: 0;
   max-width: 100%;
   margin: 0;
 }
-.asset-list-footer > .overview-all-assets a {
+.overview-all-assets a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  white-space: nowrap;
   min-height: var(--target);
   padding-inline: var(--space-2);
   border-radius: var(--radius-control);
   text-decoration: none;
 }
-.asset-list-footer > .overview-all-assets a:hover {
+.overview-all-assets a:hover {
   background: transparent;
 }
-.asset-list-footer > .overview-all-assets a:hover:not(:focus-visible) {
+.overview-all-assets a:hover:not(:focus-visible) {
   outline: 1px solid var(--border-strong);
   outline-offset: -1px;
 }
@@ -52,6 +57,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+.overview-holdings .tracked-token-heading {
+  flex-wrap: wrap;
+}
+.overview-holdings .tracked-token-tools {
+  margin-left: auto;
+  gap: var(--space-1);
 }
 .tracked-token-heading h2 {
   margin: 0;
@@ -93,7 +105,6 @@
 }
 .tracked-token-table td {
   padding: var(--space-1) var(--space-2);
-  border-top: 1px solid var(--border-subtle);
   vertical-align: middle;
   overflow-wrap: anywhere;
 }
@@ -340,4 +351,12 @@
   .token-review dl {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.assets-portfolio {
+  min-width: 0;
+  margin-bottom: var(--space-4);
+}
+.assets-portfolio .overview-portfolio-value {
+  font-size: var(--text-2xl);
 }
