@@ -15,6 +15,25 @@ for supported commands.
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
+### Owned SafeL2 1.3 execution-detail qualification
+
+An explicit local SafeL2 1.3.0 profile passed with real Geth, Worker, SQLite, CLI
+reference attachment and API Kit 5.0.4. It preserves the separate 1.5 profile and
+refuses unknown profiles or runtime variants. The basic transaction had an outer
+success and inner failure; the retained success proved threshold one at entry
+versus two at block end. A matching legacy event from a fake runtime refused.
+
+The first report export exceeded its unchanged byte cap and remains a failed
+run. The corrected report retains all signed transaction wires and raw receipts,
+summarizing only duplicate calldata. The accepted run used 161 RPC attempts,
+nine traces, 18 functional HTTP requests and 21 local transactions; all seven
+recorded process groups closed. Its 208,981-byte report and a separate offline
+wire/ABI check preserve the evidence. All 5,145 Vitest cases, focused tests, types,
+required checks and the forced build passed. CI, merge and delivery for this new
+profile remain separate gates. Production Native/API routes and publishers remain
+disabled; unsupported pending/history and next-nonce reads still refuse.
+See the [owned profile and limits](native-owned-chain-qualification.md#separate-experimental-safel2-13-profile).
+
 ### Closed Marketing release #253
 
 The homepage example hides its decorative account-header divider while retaining

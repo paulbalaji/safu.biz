@@ -214,16 +214,31 @@ API Kit 5.0.4 reads, CAS, restart, fixed seven-day retention and refusal checks
 remain in place. The strict CLI execution-success assertion stays success-only.
 
 The first local run refused its final report because the expanded legacy evidence
-exceeded the unchanged 256KiB report cap; it did not produce an accepted runtime
-report. The corrected candidate retains full signed transaction bytes in the RPC
-ledger and preserves raw receipts. Transaction summaries record calldata length
-and hash instead of duplicating input data from the signed envelopes. The existing 1.5 report shape stays
-unchanged. This candidate has no accepted local runtime result yet.
+exceeded the unchanged 256 KiB report cap; it did not produce an accepted runtime
+report. The corrected consumer retains all full signed transaction bytes in the
+RPC ledger and all raw receipts. Its transaction summaries record calldata
+length and hash instead of duplicating input data from the signed envelopes.
+The existing 1.5 report shape is unchanged.
 
-Its finite envelope is the same
-as the existing inner-failure mode: setup76 plus Worker100 equals176 RPC,
-nine traces,18 functional HTTP,21 transactions and six nested processes. The
-500k proof gas,6M setup gas, time, byte and150MiB disk bounds are unchanged.
-An oversize report or any unsupported evidence still refuses. Qualification of
-this explicit loopback profile would not qualify a remote provider, current
-owners/quorum, finality, pending lists, next nonce or production activation.
+The separate 26 October 2026 run passed with real local Geth, Worker, SQLite, CLI
+reference attachment and unmodified API Kit 5.0.4. The released 1.3 ABI decoded
+both unindexed outcomes: outer success with inner failure for the basic Safe,
+and a successful retained transaction whose entry threshold was one and end
+threshold two. The fake singleton's matching legacy event still refused. CAS,
+authentication, duplicate attachment, restart, fixed-expiry and pending-read
+refusals remained in place. This does not establish current owners or quorum.
+
+The run used 161 RPC attempts: 61 setup and 100 Worker, including nine traces,
+with 18 functional HTTP requests and 21 local transactions. The actor completed
+in 4,694 ms and its supervisor in 5,794 ms. All six child groups and the supervisor
+group closed. The 208,981-byte report fits the existing 262,144-byte cap. Separate
+offline checks decoded all 21 preserved signed envelopes and matched calldata
+lengths and hashes, transaction hashes, nonce, gas and target. Both raw outcomes
+matched the pinned released ABI with one topic, 64 data bytes and zero payment.
+
+The finite envelope remains 76 setup plus 100 Worker RPC attempts, nine traces,
+18 functional HTTP requests, 21 transactions and six child processes. The
+500,000 proof gas, 6,000,000 setup gas, time, byte and 150 MiB disk bounds are
+unchanged. This explicit loopback qualification does not qualify a remote
+provider, current owners/quorum, finality, pending lists, next nonce or production
+activation.
