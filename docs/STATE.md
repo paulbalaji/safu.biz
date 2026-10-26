@@ -10,10 +10,25 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #243](https://github.com/paulbalaji/safu.biz/pull/243), source `4ae8774b26fca9f17099e67435122f3d5d7231ec`, main `45607c4abb91d92ac4a4dd82eaf7107a0ff64d16`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #243](https://github.com/paulbalaji/safu.biz/pull/243), main `45607c4abb91d92ac4a4dd82eaf7107a0ff64d16`, tree `b8b85de1d766787bf56b950cbf0ced1c2a3bff26`, Worker `eac723b5-4049-49a8-85b2-3e66d05ea24f` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #243 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #244](https://github.com/paulbalaji/safu.biz/pull/244), source `a727d48c5ccf195aff0dbbf54d7f368712bf8126`, main `9be89961880ef23be45595200b9cd96d0da13105`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #244](https://github.com/paulbalaji/safu.biz/pull/244), main `9be89961880ef23be45595200b9cd96d0da13105`, tree `bfbc8df72546dd8c488ce1186ab7fd6e80cd841e`, Worker `23c4a40a-e665-4172-8dc5-87512351ad6e` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #244 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #244
+
+Native disclosures share a transparent hover outline and inward offset while
+preserving keyboard focus, card geometry and action boundaries. All sixteen
+source and sixteen distinct main checks passed. The frozen build matched 717
+source entries and 275 output roles. Deployment and independent closure passed
+158 operator GETs, one App CLI and zero Marketing CLI; all 140 asset responses
+were 200 and matched 3,406,964 bytes across four origins. The App Worker serves
+100% traffic.
+
+Original retained bytes, proposal and `2026-10-27T04:25:22.793Z` expiry and
+protected settings stayed unchanged. Native/API and publisher activation remain
+disabled. Complete hosted, device and public-chain signing acceptance remain
+separate.
 
 ### Closed release #243
 
@@ -1286,6 +1301,20 @@ exact fields, current chain/account/nonce/quorum/runtime checks, simulation and
 outcome verification remain independent gates. An outer successful receipt alone
 is not Safe success; an inner failure can consume the nonce.
 
+The experimental owned Geth execution-detail profile attaches one authenticated
+reference to a proposal admitted before execution. Ordinary API Kit detail reads
+freshly verify canonical inclusion, the official runtime and threshold at
+transaction entry, and the Safe outcome. They never infer pending/failed state
+from nonce advancement or claim current quorum/finality. Confirmations are omitted,
+`signatures` is null and `trusted` is false; unsupported detail remains 501.
+
+The separate local Geth/Worker/SQLite/CLI/API Kit 5.0.4 consumer passed 18 functional
+HTTP requests, 157 RPC attempts and nine traces. It checked historical threshold one
+versus end-state two, a fake-runtime matching-event refusal, CAS conflict,
+idempotence, restart and fixed-expiry preservation. This is an explicitly owned
+chain-1337 profile; remote-provider resource capability and production Native/API
+activation remain unqualified. See [profile and limits](native-owned-chain-qualification.md#experimental-executed-detail-profile).
+
 Native durable proposal/EOA-confirmation storage and an owner-write compatibility
 profile are implemented but disabled in production. Separate local API Kit 5.0.4
 and Core browser qualification on release #222 used genuine Buffer 6.0.3 and two
@@ -1306,8 +1335,10 @@ It makes no fresh owner, quorum or execution claim and does not renew proposal
 bytes, revision or expiry. Read-rate and alarm housekeeping remain possible.
 At release #232, Safe info, transaction detail, general/pending lists and next
 nonce remained 501. Release #234 separately deploys info 200 behind disabled gates;
-pending, detail and next-nonce operations still refuse. All confirmation-list query parameters are
-refused. Native coordination and API compatibility remain off in production.
+ordinary pending, detail and next-nonce operations still refuse by default. The
+experimental owned executed-detail profile above is a separate explicit local
+profile. All confirmation-list query parameters are refused. Native coordination
+and API compatibility remain off in production.
 
 The #232 local qualification passed: all 43 focused HTTP cases, the required check
 and the five injected SDK profiles at their original 32/four/32/four/fifteen

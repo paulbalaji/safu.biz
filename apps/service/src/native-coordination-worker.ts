@@ -1,5 +1,9 @@
 import { DurableObject } from "cloudflare:workers";
 import { inspectNativeProposal } from "./native-coordination-inspection.js";
+import {
+  createOwnedNativeExecutionClient,
+  verifyNativeExecutedTransaction,
+} from "./native-execution-detail.js";
 import { readNativeSafeInfo } from "./native-safe-info.js";
 import {
   NativeCoordinationController,
@@ -41,6 +45,13 @@ export class NativeCoordination extends DurableObject<NativeWorkerBindings> {
         if (!chain) throw new Error("Native chain is unavailable");
         return inspectNativeProposal(proposal, createRpcClient(chain, signal), signal);
       },
+      verifyExecution: async (proposal, transactionHash, signal) =>
+        verifyNativeExecutedTransaction(
+          proposal,
+          transactionHash,
+          createOwnedNativeExecutionClient(this.env, proposal.chainId, signal),
+          signal,
+        ),
       readSafeInfo: async (scope, signal) => {
         signal.throwIfAborted();
         const chain = configuredChains(this.env).find((entry) => entry.chainId === scope.chainId);

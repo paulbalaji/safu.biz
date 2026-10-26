@@ -1,14 +1,24 @@
+import {
+  verifyNativeExecutedTransaction,
+  nativeExecutedTransactionDetail,
+} from "../src/native-execution-detail.js";
+import { nativeExecutionAttachmentSchema } from "@safu/core/native-coordination";
+import { nativeExecutedTransactionDetailSchema } from "@safu/core";
+import type { nativeCoordinationStore } from "../src/native-coordination-store.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { timingSafeEqual } from "node:crypto";
 import { setImmediate } from "node:timers/promises";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { URL as NodeURL } from "node:url";
 import { join } from "node:path";
 import { createApp } from "../src/index.js";
 import { createPublicClient, custom, decodeFunctionData, numberToHex, zeroAddress } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   safeAbi,
+  createProposal,
+  encodeExecuteTransaction,
   validateOwnerSignatures,
   type SafeProposal,
   type ProposalInspectionSnapshot,
@@ -84,6 +94,11 @@ function fixture(file?: string) {
     signal.throwIfAborted();
     return safeInfoEnvelope(selected);
   });
+  const verifyExecution = vi.fn<Parameters<typeof nativeCoordinationStore>[1]["verifyExecution"]>(
+    async () => {
+      throw new Error("Execution detail profile unavailable in this fixture.");
+    },
+  );
   const controllers: NativeCoordinationController[] = [];
   const getByName = vi.fn((name: string) => {
     expect(name).toBe(NATIVE_COORDINATION_NAME);
@@ -104,6 +119,7 @@ function fixture(file?: string) {
   };
   const restart = () => {
     const controller = new NativeCoordinationController(database, env, {
+      verifyExecution,
       now: () => time.now,
       inspect,
       readSafeInfo,
@@ -134,6 +150,7 @@ function fixture(file?: string) {
     alarms,
     inspect,
     readSafeInfo,
+    verifyExecution,
     env,
     getByName,
     restart,
@@ -2007,4 +2024,353 @@ describe("explicit API Kit SafeInfo routed native read profile", () => {
       }
     },
   );
+});
+
+describe("authenticated executed-detail boundary", () => {
+  it("retains the profile-off501 refusal before SQL/rate/verification work", async () => {
+    const f = fixture();
+    f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "1";
+    const statements = f.database.statements;
+    const path = `https://native.test/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api/v2/multisig-transactions/0x${"44".repeat(32)}/`;
+    expect((await f.request(path)).status).toBe(501);
+    expect(f.database.statements).toBe(statements);
+    expect(f.verifyExecution).not.toHaveBeenCalled();
+  });
+  it("requires the same authenticated path scope and proposal hash before attachment verification", async () => {
+    const f = fixture();
+    Object.assign(f.env, { SAFU_NATIVE_EXECUTION_PROFILE: "owned-geth-path-v7" });
+    const submission = await coordinationSubmission();
+    expect(
+      (await f.request(base, { method: "POST", body: JSON.stringify(submission) })).status,
+    ).toBe(201);
+    const request = {
+      schemaVersion: "safu.native-execution-reference.v1",
+      scope,
+      safeTxHash: "0x" + "66".repeat(32),
+      transactionHash: "0x" + "44".repeat(32),
+    };
+    expect(
+      (
+        await f.request(`${base}/${submission.proposal.safeTxHash}/execution-reference`, {
+          method: "POST",
+          body: JSON.stringify(request),
+        })
+      ).status,
+    ).toBe(400);
+    expect(f.verifyExecution).not.toHaveBeenCalled();
+  });
+});
+
+it("roundtrips explicit attachment and fresh true-only detail through actual routing/SQLite/controller restart with an injected verifier", async () => {
+  const f = fixture();
+  f.env.SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED = "1";
+  Object.assign(f.env, { SAFU_NATIVE_EXECUTION_PROFILE: "owned-geth-path-v7" });
+  const executionHash = nativeExecutionAttachmentSchema.shape.transactionHash.parse(
+    "0x" + "44".repeat(32),
+  );
+  f.verifyExecution.mockImplementation(async (proposal, transactionHash) => ({
+    proposal,
+    transactionHash,
+    executor: coordinationSafe,
+    blockHash: nativeExecutionAttachmentSchema.shape.transactionHash.parse("0x" + "55".repeat(32)),
+    blockNumber: 4,
+    blockTimestamp: "1000",
+    historicalThreshold: 2,
+    ethGasPrice: null,
+  }));
+  const submission = await coordinationSubmission();
+  expect((await f.request(base, { method: "POST", body: JSON.stringify(submission) })).status).toBe(
+    201,
+  );
+  const original = nativeCoordinationRecordSchema.parse(
+    await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+  );
+  const attachment = {
+    schemaVersion: "safu.native-execution-reference.v1",
+    scope,
+    safeTxHash: submission.proposal.safeTxHash,
+    transactionHash: executionHash,
+  };
+  expect(
+    (
+      await f.request(`${base}/${submission.proposal.safeTxHash}/execution-reference`, {
+        method: "POST",
+        body: JSON.stringify(attachment),
+      })
+    ).status,
+  ).toBe(201);
+  const path = `https://native.test/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api/v2/multisig-transactions/${submission.proposal.safeTxHash}/`;
+  const response = await f.request(path);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const detail = nativeExecutedTransactionDetailSchema.parse(await response.json());
+  expect(detail).toMatchObject({
+    safeTxHash: submission.proposal.safeTxHash,
+    transactionHash: executionHash,
+    isExecuted: true,
+    isSuccessful: true,
+    confirmationsRequired: 2,
+    trusted: false,
+    signatures: null,
+  });
+  expect("confirmations" in detail).toBe(false);
+  f.restart();
+  expect((await f.request(path)).status).toBe(200);
+  const after = nativeCoordinationRecordSchema.parse(
+    await (await f.request(`${base}/${submission.proposal.safeTxHash}`)).json(),
+  );
+  expect(after.expiresAt).toBe(original.expiresAt);
+  expect(after.confirmations).toEqual(original.confirmations);
+  expect(f.verifyExecution).toHaveBeenCalledTimes(3);
+});
+
+// Real Core -> service adapter -> controller refusal tests. RPC packets are a
+// synthetic boundary fixture; unlike the owned Geth consumer, these are not
+// chain execution proof. No success DTO is supplied to the verifier.
+function executionEvidenceClient(
+  subject: SafeProposal,
+  variant: "null-context" | "extra-context" | "decode" | "outcome" | "wrong-chain" | "transport",
+) {
+  const executionHash = nativeExecutionAttachmentSchema.shape.transactionHash.parse(
+      "0x" + "44".repeat(32),
+    ),
+    blockHash = nativeExecutionAttachmentSchema.shape.transactionHash.parse("0x" + "55".repeat(32));
+  const hash0 = "0x" + "00".repeat(32),
+    singleton = "0x2222222222222222222222222222222222222222";
+  // Wire-shaped bytes for provider refusals; no owner-quorum proof is inferred.
+  const packed = encodeExecuteTransaction(subject, numberToHex(27, { size: 65 }));
+  const transaction = {
+    hash: executionHash,
+    blockHash,
+    blockNumber: "0x4",
+    transactionIndex: "0x0",
+    from: coordinationSafe,
+    to: subject.safe,
+    value: "0x0",
+    input: variant === "decode" ? "0x00" : packed,
+    gas: "0x7a120",
+    gasPrice: "0x1",
+    nonce: "0x0",
+    type: "0x0",
+    v: "0x1b",
+    r: hash0,
+    s: hash0,
+    chainId: "0x539",
+  };
+  const receipt = {
+    transactionHash: executionHash,
+    blockHash,
+    blockNumber: "0x4",
+    transactionIndex: "0x0",
+    from: coordinationSafe,
+    to: subject.safe,
+    status: "0x1",
+    gasUsed: "0x5208",
+    cumulativeGasUsed: "0x5208",
+    effectiveGasPrice: "0x1",
+    contractAddress: null,
+    type: "0x0",
+    logsBloom: "0x" + "00".repeat(256),
+    logs: [],
+  };
+  const block = {
+    hash: blockHash,
+    number: "0x4",
+    parentHash: hash0,
+    timestamp: "0x3e8",
+    gasLimit: "0xb71b00",
+    gasUsed: "0x5208",
+    miner: zeroAddress,
+    nonce: "0x0000000000000000",
+    transactionsRoot: hash0,
+    receiptsRoot: hash0,
+    stateRoot: hash0,
+    sha3Uncles: hash0,
+    logsBloom: receipt.logsBloom,
+    uncles: [],
+    size: "0x1",
+    difficulty: "0x0",
+    totalDifficulty: "0x0",
+    extraData: "0x",
+  };
+  const request = vi.fn(
+    async ({ method, params }: { method: string; params?: readonly unknown[] }) => {
+      if (variant === "transport") throw new Error("synthetic transport failure");
+      if (method === "eth_chainId") return variant === "wrong-chain" ? "0x1" : "0x539";
+      if (method === "eth_getTransactionByHash") return transaction;
+      if (method === "eth_getTransactionReceipt") return receipt;
+      if (method === "eth_blockNumber") return "0x4";
+      if (method === "eth_getBlockByNumber" || method === "eth_getBlockByHash")
+        return { ...block, transactions: params?.[1] ? [transaction] : [executionHash] };
+      throw new Error("Unexpected evidence RPC");
+    },
+  );
+  const code = (name: string) =>
+    z
+      .object({ deployedBytecode: z.string() })
+      .parse(
+        JSON.parse(
+          readFileSync(
+            new NodeURL(`../../../contracts/artifacts/safe-1.5.0/${name}.json`, import.meta.url),
+            "utf8",
+          ),
+        ),
+      ).deployedBytecode;
+  const trace = {
+    kind: "safu.mined-entry-context.v1",
+    faulted: false,
+    error: null,
+    blockHash: variant === "null-context" ? null : blockHash,
+    txHash: executionHash,
+    txIndex: 0,
+    blockNumber: 4,
+    from: coordinationSafe,
+    to: subject.safe,
+    input: packed,
+    value: "0",
+    entry: {
+      safe: subject.safe,
+      safeCode: code("SafeProxy"),
+      slot0: "0x" + "00".repeat(12) + singleton.slice(2),
+      singleton,
+      singletonCode: code("Safe"),
+      threshold: "0x" + "00".repeat(31) + "02",
+      nonce: numberToHex(BigInt(subject.transaction.nonce), { size: 32 }),
+    },
+    thresholdRead: { value: "0x" + "00".repeat(31) + "02", depth: 2 },
+    ...(variant === "extra-context" ? { unknownContext: true } : {}),
+  };
+  const publicClient = createPublicClient({
+    cacheTime: 0,
+    transport: custom({ request }, { retryCount: 0 }),
+  });
+  return {
+    executionHash,
+    requests: request,
+    ...publicClient,
+    traceTransaction: vi.fn(async () => trace),
+  };
+}
+it.each([
+  "null-context",
+  "extra-context",
+  "decode",
+  "outcome",
+  "wrong-chain",
+  "transport",
+] as const)(
+  "preserves actual Core refusal family through service and controller (%s)",
+  async (variant) => {
+    const f = fixture(),
+      proposal = createProposal({
+        chainId: 1337,
+        safe: coordinationSafe,
+        transaction: coordinationProposal().transaction,
+      });
+    const localScope = { chainId: 1337, safe: proposal.safe },
+      localBase = `https://native.test/api/native/v1/chains/1337/safes/${proposal.safe}/proposals`;
+    Object.assign(f.env, {
+      SAFU_NATIVE_EXECUTION_PROFILE: "owned-geth-path-v7",
+      SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
+      SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify([localScope]),
+    });
+    const submission = await coordinationSubmission(proposal);
+    expect(
+      (await f.request(localBase, { method: "POST", body: JSON.stringify(submission) })).status,
+    ).toBe(201);
+    const client = executionEvidenceClient(proposal, variant);
+    f.verifyExecution.mockImplementation((subject, transactionHash, signal) =>
+      verifyNativeExecutedTransaction(subject, transactionHash, client, signal),
+    );
+    const response = await f.request(`${localBase}/${proposal.safeTxHash}/execution-reference`, {
+      method: "POST",
+      body: JSON.stringify({
+        schemaVersion: "safu.native-execution-reference.v1",
+        scope: localScope,
+        safeTxHash: proposal.safeTxHash,
+        transactionHash: client.executionHash,
+      }),
+    });
+    expect(response.status).toBe(variant === "transport" ? 503 : 501);
+    if (variant !== "transport")
+      expect(await response.json()).toMatchObject({ error: { code: "native_compat_unsupported" } });
+    expect(client.requests).toHaveBeenCalled();
+    if (variant === "null-context" || variant === "extra-context" || variant === "outcome")
+      expect(client.traceTransaction).toHaveBeenCalledTimes(1);
+    const record = nativeCoordinationRecordSchema.parse(
+      await (await f.request(`${localBase}/${proposal.safeTxHash}`)).json(),
+    );
+    expect(record.executionReference).toBeUndefined();
+    expect(record.confirmations).toHaveLength(1);
+  },
+);
+
+it("recomputes the full canonical Safe hash at the HTTP detail projection boundary", async () => {
+  const f = fixture(),
+    proposal = coordinationProposal(),
+    executionHash = nativeExecutionAttachmentSchema.shape.transactionHash.parse(
+      "0x" + "44".repeat(32),
+    );
+  Object.assign(f.env, {
+    SAFU_NATIVE_EXECUTION_PROFILE: "owned-geth-path-v7",
+    SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
+  });
+  const record = nativeCoordinationRecordSchema.parse({
+    schemaVersion: "safu.native-proposal.v1",
+    proposal,
+    createdAt: f.time.now,
+    expiresAt: f.time.now + NATIVE_COORDINATION_LIMITS.retentionMs,
+    confirmations: [
+      {
+        ...(await coordinationSubmission(proposal)).confirmation,
+        confirmedAt: f.time.now,
+        observation: {
+          observedAt: f.time.now,
+          blockNumber: "4",
+          version: "1.5.0",
+          nonce: proposal.transaction.nonce,
+          threshold: 2,
+          ownerCount: 3,
+          nonceRelation: "current",
+        },
+      },
+    ],
+    executionReference: { transactionHash: executionHash, attachedAt: f.time.now },
+  });
+  const valid = nativeExecutedTransactionDetail(
+    record,
+    {
+      proposal,
+      transactionHash: executionHash,
+      executor: coordinationSafe,
+      blockHash: nativeExecutionAttachmentSchema.shape.transactionHash.parse(
+        "0x" + "55".repeat(32),
+      ),
+      blockNumber: 4,
+      blockTimestamp: "1000",
+      historicalThreshold: 2,
+      ethGasPrice: null,
+    },
+    new AbortController().signal,
+  );
+  let peerValue: unknown = valid;
+  const peer = vi.fn(async () =>
+    Response.json(peerValue, {
+      headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" },
+    }),
+  );
+  f.getByName.mockImplementation(() => ({ fetch: peer }));
+  const path = `https://native.test/api/native/compat/v1/chains/${scope.chainId}/safes/${scope.safe}/api/v2/multisig-transactions/${proposal.safeTxHash}/`;
+  expect((await f.request(path)).status).toBe(200);
+  await [{ value: "1" }, { to: zeroAddress }, { nonce: "8" }].reduce(async (previous, mutation) => {
+    await previous;
+    peerValue = { ...valid, ...mutation };
+    const response = await f.request(path);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "native_response" });
+  }, Promise.resolve());
+  expect(peer).toHaveBeenCalledTimes(4);
+  expect(f.inspect).not.toHaveBeenCalled();
+  expect(f.verifyExecution).not.toHaveBeenCalled();
+  expect(f.database.statements).toBe(0);
 });

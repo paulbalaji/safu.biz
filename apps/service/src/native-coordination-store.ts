@@ -1,8 +1,14 @@
 import { z } from "zod";
-import { type ProposalInspectionSnapshot, type SafeProposal } from "@safu/core";
+import {
+  type ProposalInspectionSnapshot,
+  type SafeProposal,
+  type VerifiedExecutedTransaction,
+} from "@safu/core";
 import {
   NATIVE_COORDINATION_LIMITS as LIMITS,
   nativeCoordinationBytes,
+  nativeExecutionAttachmentSchema,
+  nativeExecutionAttachmentResultSchema,
   nativeCoordinationConfirmationSchema,
   nativeCoordinationRecordSchema,
   nativeCoordinationQuerySchema,
@@ -74,6 +80,11 @@ export function nativeCoordinationStore(
   database: NativeCoordinationDatabase,
   dependencies: {
     inspect(proposal: SafeProposal, signal: AbortSignal): Promise<ProposalInspectionSnapshot>;
+    verifyExecution(
+      proposal: SafeProposal,
+      transactionHash: SafeProposal["safeTxHash"],
+      signal: AbortSignal,
+    ): Promise<VerifiedExecutedTransaction>;
     now(): number;
   },
 ) {
@@ -227,6 +238,9 @@ export function nativeCoordinationStore(
         proposal: admission.proposal,
         createdAt: existing?.createdAt ?? at,
         expiresAt: existing?.expiresAt ?? at + LIMITS.retentionMs,
+        ...(existing?.executionReference
+          ? { executionReference: existing.executionReference }
+          : {}),
         confirmations: [
           ...(existing?.confirmations ?? []),
           {
@@ -328,7 +342,130 @@ export function nativeCoordinationStore(
     }
     return commit(admitted, observation.signal, true);
   }
+  function executionSnapshot(scopeInput: unknown, hashInput: unknown, signal: AbortSignal) {
+    const scope = nativeCoordinationScopeSchema.parse(scopeInput),
+      hash = nativeCoordinationConfirmationSchema.shape.safeTxHash.parse(hashInput);
+    return database.transactionSync(() => {
+      signal.throwIfAborted();
+      const row = saved(recordKey(scope, hash));
+      if (!row) throw new NativeCoordinationFailure(404, "native_proposal_missing");
+      const record = live(row, clock());
+      return { id: row.id, text: row.record, record };
+    });
+  }
+  function executionRecheck(snapshot: ReturnType<typeof executionSnapshot>, signal: AbortSignal) {
+    signal.throwIfAborted();
+    const row = saved(snapshot.id);
+    if (!row) throw new NativeCoordinationFailure(404, "native_proposal_missing");
+    const record = live(row, clock());
+    if (row.record !== snapshot.text)
+      throw new NativeCoordinationFailure(409, "native_reference_stale");
+    return { row, record };
+  }
+  function verifiedIdentity(
+    verified: VerifiedExecutedTransaction,
+    proposal: SafeProposal,
+    transactionHash: SafeProposal["safeTxHash"],
+  ) {
+    if (
+      verified.transactionHash !== transactionHash ||
+      JSON.stringify(verified.proposal) !== JSON.stringify(proposal)
+    )
+      throw new NativeCoordinationFailure(503, "native_execution_identity");
+  }
   return {
+    async attachExecutionReference(input: unknown, signal: AbortSignal) {
+      signal.throwIfAborted();
+      const request = nativeExecutionAttachmentSchema.parse(input),
+        snapshot = executionSnapshot(request.scope, request.safeTxHash, signal);
+      const existing = snapshot.record.executionReference;
+      if (existing && existing.transactionHash !== request.transactionHash)
+        throw new NativeCoordinationFailure(409, "native_reference_conflict");
+      const verified = await dependencies.verifyExecution(
+        snapshot.record.proposal,
+        request.transactionHash,
+        signal,
+      );
+      signal.throwIfAborted();
+      verifiedIdentity(verified, snapshot.record.proposal, request.transactionHash);
+      return database.transactionSync(() => {
+        const { row, record } = executionRecheck(snapshot, signal);
+        if (record.executionReference)
+          return nativeExecutionAttachmentResultSchema.parse({
+            schemaVersion: "safu.native-execution-reference-result.v1",
+            scope: request.scope,
+            safeTxHash: request.safeTxHash,
+            executionReference: record.executionReference,
+            created: false,
+          });
+        const at = clock();
+        if (at < record.createdAt || at >= record.expiresAt)
+          throw new NativeCoordinationFailure(410, "native_proposal_expired");
+        const next = nativeCoordinationRecordSchema.parse({
+            ...record,
+            executionReference: { transactionHash: request.transactionHash, attachedAt: at },
+          }),
+          text = JSON.stringify(next),
+          bytes = nativeCoordinationBytes(next),
+          delta = bytes - row.bytes,
+          counts = meta(),
+          scoped = scopeCount(row.scope);
+        if (!scoped) throw new NativeCoordinationFailure(503, "native_storage_invalid");
+        if (bytes > LIMITS.recordBytes)
+          throw new NativeCoordinationFailure(413, "native_record_bytes");
+        if (counts.bytes + delta > LIMITS.storedBytes)
+          throw new NativeCoordinationFailure(429, "native_storage_limit");
+        signal.throwIfAborted();
+        sql.exec(
+          "UPDATE native_coordination_proposals SET bytes=?,record=? WHERE id=?",
+          bytes,
+          text,
+          row.id,
+        );
+        sql.exec(
+          "UPDATE native_coordination_scopes SET bytes=? WHERE scope=?",
+          scoped.bytes + delta,
+          row.scope,
+        );
+        saveMeta({ ...counts, bytes: counts.bytes + delta, revision: counts.revision + 1 });
+        return nativeExecutionAttachmentResultSchema.parse({
+          schemaVersion: "safu.native-execution-reference-result.v1",
+          scope: request.scope,
+          safeTxHash: request.safeTxHash,
+          executionReference: next.executionReference,
+          created: true,
+        });
+      });
+    },
+    async verifyExistingExecution(scopeInput: unknown, hashInput: unknown, signal: AbortSignal) {
+      let snapshot: ReturnType<typeof executionSnapshot>;
+      try {
+        snapshot = executionSnapshot(scopeInput, hashInput, signal);
+      } catch (error) {
+        if (error instanceof NativeCoordinationFailure && [404, 410].includes(error.status))
+          throw new NativeCoordinationFailure(501, "native_compat_unsupported");
+        throw error;
+      }
+      const reference = snapshot.record.executionReference;
+      if (!reference) throw new NativeCoordinationFailure(501, "native_compat_unsupported");
+      const verified = await dependencies.verifyExecution(
+        snapshot.record.proposal,
+        reference.transactionHash,
+        signal,
+      );
+      signal.throwIfAborted();
+      verifiedIdentity(verified, snapshot.record.proposal, reference.transactionHash);
+      try {
+        return database.transactionSync(() => {
+          const { record } = executionRecheck(snapshot, signal);
+          return { record, verified };
+        });
+      } catch (error) {
+        if (error instanceof NativeCoordinationFailure && [404, 410].includes(error.status))
+          throw new NativeCoordinationFailure(501, "native_compat_unsupported");
+        throw error;
+      }
+    },
     async submit(input: unknown, parent: AbortSignal) {
       parent.throwIfAborted();
       const request = nativeCoordinationSubmissionSchema.parse(input);

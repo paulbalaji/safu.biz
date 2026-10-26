@@ -111,3 +111,44 @@ establish complete Transaction Service reads, nonce allocation, owner authority
 for the coordinator, or native production activation. The original external
 held-upload default failure and the separate completed-body Request.signal gap
 remain documented in [external ingress qualification](native-external-ingress-qualification.md).
+
+## Experimental executed-detail profile
+
+The separate 26 October 2026 owned execution-detail consumer passed using the
+unmodified API Kit 5.0.4 client, real local Worker/SQLite and explicit CLI
+attachment. All three Native proposals were admitted before execution. Fresh
+reads checked historical threshold one while the same-block end state was two;
+a 110-byte fake singleton's matching success event was refused despite a later
+official-runtime restoration. CAS conflict, idempotent attachment, preserved
+confirmations/expiry and read-only revision stability, SQLite restart and fixture-clock expiry refusal
+also passed. Missing or unsupported detail remains 501; this is true-only detail,
+not pending/failed-state or current-quorum inference.
+
+Run only after the pinned workspace build, with an operator-acquired manifest for
+the exact Homebrew/core Geth 1.17.10 arm64-sequoia binary accepted by the fixture:
+
+```sh
+SAFU_NATIVE_GETH_MANIFEST=/absolute/operator-owned/geth-manifest.json \
+SAFU_NATIVE_EXECUTION_DETAIL_REPORT=/absolute/fresh/report.json \
+  pnpm --dir apps/service exec node test/native-execution-detail-owned-geth.fixture.mjs --execution-detail
+```
+
+There is no download or install fallback. The manifest's public bottle checksum
+is not a Geth-vendor PGP signature. The fresh loopback chain is 1337 with explicit
+path/full/history-state-zero configuration and public development keys. The
+production profile and original Anvil campaigns are unchanged.
+
+The accepted run used 18 functional HTTP requests, 157 RPC attempts (57 setup and
+100 Worker), nine traces, six readiness calls and three SQL checkpoints. Its
+bounds remain 174 total RPC calls, nine traces, 18 functional requests, at most
+30 readiness calls, four checkpoints and six children. Work stops after 120
+seconds; known-group/stdio cleanup stays inside the derived 156-second total.
+The JSON report is capped at 256 KiB and the binary plus owned artifacts and
+reserved metadata at 150 MiB, measured observationally rather than by OS quota.
+All recorded owned individuals/groups closed. Earlier admission-relay,
+Workerd-redirect and report-size failures remain separate from this pass.
+
+This qualifies the explicit owned path-state profile only. It does not establish
+a generic remote provider's reconstruction cost, atomic reorg/finality behavior,
+historical owner-list/current quorum, production edge or public-chain execution.
+Native/API and publishers remain off in production.

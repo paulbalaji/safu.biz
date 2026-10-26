@@ -269,7 +269,21 @@ const configurationSchema = z
 export type ConfiguredChain = ConfiguredChains["chains"][number] & { rpcUrl: string };
 export class ApiError extends Error {
   constructor(
-    readonly status: 401 | 403 | 405 | 400 | 404 | 409 | 413 | 415 | 422 | 429 | 502 | 503 | 504,
+    readonly status:
+      | 401
+      | 403
+      | 405
+      | 400
+      | 404
+      | 409
+      | 413
+      | 415
+      | 422
+      | 429
+      | 501
+      | 502
+      | 503
+      | 504,
     readonly code: string,
     message: string,
   ) {

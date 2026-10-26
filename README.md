@@ -102,6 +102,25 @@ Provider failures use fixed categories for timeouts, authentication, rate limits
 reverts and transaction errors. Raw provider reasons, URLs and request details
 are not printed; providers can reflect credentials in those strings.
 
+The experimental Native execution-detail profile accepts an explicit reference
+for an existing proposal admitted before execution:
+
+```sh
+pnpm safu native-execution-reference --proposal proposal.json \
+  --transaction-hash <mined-outer-transaction-hash> \
+  --native-url http://127.0.0.1:8787/ --native-token-env SAFU_NATIVE_TOKEN
+```
+
+This makes one authenticated request to an explicitly enabled owned loopback
+service; it does not sign or broadcast. The initial profile is limited to owned
+Geth 1.17.10 on chain 1337. The token comes from the named environment variable,
+not a command argument. Attachment and each detail read independently verify
+canonical inclusion, transaction-entry runtime and the Safe outcome; they do
+not establish finality or current quorum. Unknown or pending execution remains
+unsupported. After an uncertain response, inspect the retained reference before
+an explicit retry. See [the owned profile and limits](docs/native-owned-chain-qualification.md#experimental-executed-detail-profile).
+Native/API routes remain disabled in production.
+
 The CLI supports import, review and EOA approval for **Safe 1.3.0, 1.4.0, 1.4.1,
 and 1.5.0**, including their L2 variants. Simulation and execution require exact
 recognized official EVM runtimes and currently cover **1.3.0, 1.4.1 and 1.5.0**.
