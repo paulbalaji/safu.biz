@@ -101,7 +101,7 @@ import {
   type SavedSafe,
   type SavedSafeInput,
 } from "./saved-safes.js";
-import { TransactionFields } from "./components/TransactionFields.js";
+import { TransactionFields, selectExactValue } from "./components/TransactionFields.js";
 import { TransactionIntentActions } from "./components/TransactionIntentActions.js";
 import { DraftSimulation } from "./components/DraftSimulation.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
@@ -7047,7 +7047,16 @@ export function App() {
                     <div className="proposal-hash-heading">
                       <span className="eyebrow">SAFE TRANSACTION HASH</span>
                     </div>
-                    <code data-testid="proposal-hash">{proposal.safeTxHash}</code>
+                    <code
+                      className="transaction-copy-value"
+                      data-testid="proposal-hash"
+                      tabIndex={0}
+                      aria-label="Safe transaction hash. Select exact value to copy."
+                      onFocus={(event) => selectExactValue(event.currentTarget)}
+                      onClick={(event) => selectExactValue(event.currentTarget)}
+                    >
+                      {proposal.safeTxHash}
+                    </code>
                   </div>
                   <details
                     key={`transaction-data:${proposal.safeTxHash}`}

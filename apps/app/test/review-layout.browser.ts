@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import { isAbsolute, join, relative, resolve, extname } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Locator, type Page } from "playwright";
+import { chromium, webkit, type Browser, type Locator, type Page } from "playwright";
 import { analyzeTransaction, createProposal, parseProposal, type SafeProposal } from "@safu/core";
 import { encodeFunctionData, encodePacked, parseAbi, zeroAddress, type Hex } from "viem";
 
@@ -133,7 +133,7 @@ async function assertOrderedKeyboardReachability(
   await Array.from({ length: maximumTabs }).reduce<Promise<void>>(async (previous) => {
     await previous;
     if (expected === controls.length) return;
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(forwardTab);
     const active = await page.evaluate(() => {
       const element = document.activeElement;
       return {
@@ -342,6 +342,7 @@ async function inspect(
     if (mode === "baseline") await page.getByTestId("import-proposal-action").click();
     else await openTransactionAction(page, "import-proposal-action");
     const measurements: unknown[] = [];
+    const hashKeyboard: unknown[] = [];
     const reviewScenarios =
       mode === "candidate"
         ? scenarios.flatMap((scenario) =>
@@ -870,7 +871,7 @@ async function inspect(
         } else {
           await Array.from({ length: 4 }).reduce<Promise<void>>(async (step) => {
             await step;
-            await page.keyboard.press("Tab");
+            await page.keyboard.press(forwardTab);
             keyboard.push(
               await page.evaluate(
                 () =>
@@ -950,7 +951,7 @@ async function inspect(
           const rosterSummary = roster.locator(":scope > summary");
           await rosterSummary.focus();
           await page.keyboard.press("Enter");
-          await page.keyboard.press("Tab");
+          await page.keyboard.press(forwardTab);
           assert.equal(
             await roster
               .getByRole("list", { name: "Current owners and approvals collected here" })
@@ -1015,6 +1016,90 @@ async function inspect(
           "Opening ABI context makes no wallet request",
         );
       }
+      if (mode === "candidate") {
+        // Preserve all existing screenshot/geometry/focus sequences above.
+        const data = page.getByTestId("transaction-data-disclosure");
+        const summary = data.locator(":scope > summary");
+        const hash = page.getByTestId("proposal-hash");
+        assert.equal(await hash.count(), 1, "One current proposal owns the exact hash");
+        assert.equal(await data.getAttribute("open"), "");
+        await summary.press("Enter");
+        assert.equal(await data.getAttribute("open"), null);
+        const viewport = page.viewportSize();
+        assert.ok(viewport);
+        await [320, 390, 768, 1280].reduce<Promise<void>>(async (completedHashWidth, width) => {
+          await completedHashWidth;
+          await page.setViewportSize({ width, height: 900 });
+          const before = {
+            api: calls.length,
+            wallet: await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            state: await page.evaluate(() =>
+              JSON.stringify({
+                route: location.href,
+                local: Object.entries(localStorage).sort(),
+                session: Object.entries(sessionStorage).sort(),
+              }),
+            ),
+          };
+          await summary.focus();
+          await page.keyboard.press(backwardTab);
+          const selected = await hash.evaluate((node) => {
+            const style = getComputedStyle(node);
+            return {
+              focused: node === document.activeElement,
+              focusVisible: node.matches(":focus-visible"),
+              value: node.textContent,
+              selection: node.ownerDocument.getSelection()?.toString(),
+              outline: style.outlineWidth,
+              offset: style.outlineOffset,
+            };
+          });
+          assert.equal(selected.focused, true, "Native Shift+Tab reaches the exact hash");
+          assert.equal(selected.focusVisible, true);
+          assert.equal(selected.value, scenario.proposal.safeTxHash);
+          assert.equal(selected.selection, scenario.proposal.safeTxHash);
+          assert.equal(selected.outline, "2px");
+          assert.equal(selected.offset, "2px");
+          assert.equal(await data.getAttribute("open"), null);
+          await page.keyboard.press(forwardTab);
+          assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+          await page.keyboard.press("Enter");
+          assert.equal(await data.getAttribute("open"), "");
+          assert.equal(
+            await page.getByTestId("review-data").inputValue(),
+            scenario.proposal.transaction.data,
+          );
+          assert.equal((await hash.textContent())?.trim(), scenario.proposal.safeTxHash);
+          await page.keyboard.press("Enter");
+          assert.equal(await data.getAttribute("open"), null);
+          assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+          assert.equal(calls.length, before.api, "Exact hash selection adds no API request");
+          assert.deepEqual(
+            await page.evaluate(() => Reflect.get(window, "__reviewWalletMethods")),
+            before.wallet,
+            "Exact hash selection adds no wallet action",
+          );
+          assert.equal(
+            await page.evaluate(() =>
+              JSON.stringify({
+                route: location.href,
+                local: Object.entries(localStorage).sort(),
+                session: Object.entries(sessionStorage).sort(),
+              }),
+            ),
+            before.state,
+            "Exact hash selection preserves route and browser storage",
+          );
+          hashKeyboard.push({ scenario: scenario.name, width, ...selected });
+        }, Promise.resolve());
+        await summary.press("Enter");
+        assert.equal(
+          await data.getAttribute("open"),
+          "",
+          "Restore the existing final details state",
+        );
+        await page.setViewportSize(viewport);
+      }
     }, Promise.resolve());
     const methods: unknown = await page.evaluate(() =>
       Reflect.get(window, "__reviewWalletMethods"),
@@ -1035,6 +1120,26 @@ async function inspect(
       "Review adds no background reads or effects after the named initial asset/import checks",
     );
     assert.deepEqual(errors, []);
+    if (mode === "candidate") {
+      assert.equal(
+        hashKeyboard.length,
+        20,
+        "Five existing proposals at four widths earn hash keyboard evidence",
+      );
+      await writeFile(
+        join(output, "exact-hash-keyboard.json"),
+        JSON.stringify(
+          {
+            engine: browser.browserType().name(),
+            nativeForwardTab: forwardTab,
+            nativeBackwardTab: backwardTab,
+            observations: hashKeyboard,
+          },
+          null,
+          2,
+        ) + "\n",
+      );
+    }
     return measurements;
   } finally {
     await context.close();
@@ -1042,11 +1147,18 @@ async function inspect(
   }
 }
 
+const engine = process.env.SAFU_REVIEW_BROWSER ?? "chromium";
+if (engine !== "chromium" && engine !== "webkit")
+  throw new Error("SAFU_REVIEW_BROWSER must be chromium or webkit");
+// Match quorum/activity native traversal: macOS WebKit uses Option-Tab for all controls.
+const forwardTab = engine === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+const backwardTab =
+  engine === "webkit" && process.platform === "darwin" ? "Alt+Shift+Tab" : "Shift+Tab";
 const output = process.env.SAFU_REVIEW_SCREENSHOTS;
 if (!output || !isAbsolute(output) || !relative(projectRoot, output).startsWith(".."))
   throw new Error("Set SAFU_REVIEW_SCREENSHOTS to an absolute scratch directory outside the repo");
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const browser = await (engine === "webkit" ? webkit : chromium).launch({ headless: true });
 try {
   const candidate = await inspect(browser, join(appRoot, "dist"), "candidate", output);
   await writeFile(
