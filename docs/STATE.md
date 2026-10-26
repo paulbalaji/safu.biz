@@ -10,10 +10,32 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #246](https://github.com/paulbalaji/safu.biz/pull/246), source `8e09fd50cfc3174907626a74ec7145bdd005b561`, main `2af462db1957c909a99c9ea4160275a48f2a8e13`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #246](https://github.com/paulbalaji/safu.biz/pull/246), main `2af462db1957c909a99c9ea4160275a48f2a8e13`, tree `0f4a92c965596c3e7bd87f52adddcfbaf3585d80`, Worker `03b891fa-9b4d-4570-aacc-b783ead37c10` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #246 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #247](https://github.com/paulbalaji/safu.biz/pull/247), source `3b0b974406fe8d4688995e8f937f6e9d4358b906`, main `44369b33f8f69d7097a99629ef05d862dd2ff568`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #247](https://github.com/paulbalaji/safu.biz/pull/247), main `44369b33f8f69d7097a99629ef05d862dd2ff568`, tree `6402e256e327dce49f3def7f865e5e40a0944a5b`, Worker `c1c89758-dcba-49df-bbd8-69cb8b54bf28` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #247 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #247
+
+The compact New transaction icon treatment now extends through the existing
+850 px breakpoint, keeping longer Safe names readable above Review. The same
+native button, accessible name, title, keyboard focus and click behavior remain.
+
+The existing scoped Review campaign passed in Chromium and WebKit at 320, 340,
+390, 600, 620 and 621 px. All twelve generated images passed independent visual
+review. At 621 px the complete name fits three lines and the 44 px square action
+has no overlap or clipping. The 192 controlled API requests, including twelve
+inspections, are unchanged. This is scoped Review evidence, separate from the
+full Overview campaign, live data and physical devices.
+
+Required checks, all 5,111 Vitest cases, the forced build and all sixteen source
+and sixteen distinct main CI checks passed. The fresh merged build matched 724
+source files and 296 output roles. Normal prebuilt delivery passed 158 operator
+GETs: nine before, nine after and 140 matching asset responses totaling 3,413,260
+bytes across four origins, with one App CLI and zero Marketing CLI. Independent
+operational and terminal reviews passed. Original retained bytes, proposal,
+fixed expiry and protected settings stayed unchanged; Native/API and publisher
+activation remain disabled.
 
 ### Closed release #246
 

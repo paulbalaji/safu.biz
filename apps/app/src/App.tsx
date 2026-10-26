@@ -5278,6 +5278,8 @@ export function App() {
               className={
                 view === "overview" &&
                 (accountSection === "overview" ||
+                  accountSection === "assets" ||
+                  accountSection === "settings" ||
                   accountSection === "contacts" ||
                   (accountSection === "transactions" && !transactionHash && !incomingReference)) &&
                 !activityBusy &&

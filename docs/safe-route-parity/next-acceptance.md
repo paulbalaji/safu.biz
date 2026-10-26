@@ -340,6 +340,30 @@ Tab navigation, applied filtering or a complete workflow. The hosted commit is
 unknown. This separate supplement leaves the frozen 501-image atlas and its
 26-page / 13-workflow gaps unchanged; earlier partial captures are not promoted.
 
+## Settings and Address book reference supplement — 26 October 2026
+
+Four fresh genuine hosted Safe images show loaded, settled Settings Setup and
+Address book content at 1280 and 390 px. The displayed UI version was v1.104.1;
+the hosted commit remains unknown. Settings shows nonce, contract version,
+signers and required confirmations. Address book shows one browser-local watched
+account row, with the full address displayed on desktop and an abbreviated
+address on narrow screens. This is not a synchronized contacts inventory.
+
+The bounded capture recorded 217 request attempts and 10,308,127 observed response
+bytes, including eight policy-allowed read-only RPC POSTs carrying fourteen calls.
+All four images, target-content observations and owned-process cleanup were
+independently reviewed. An earlier capture retained an Address book reader
+refusal at uppercase table headings; that result remains separate and is not
+retroactively promoted.
+
+No setting or owner change, additional contact save, file selection, search,
+paging, export or wallet action was performed. Restricted-network refusals and resource errors remain recorded.
+Narrow full-page views retain clipped Settings tab labels and overlapping
+informational content; they do not qualify mobile fit or keyboard/device behavior.
+Rendered account fields do not verify contract state or authorize current quorum.
+These are scoped visual references, not complete route or workflow acceptance.
+The frozen 501-image atlas and its 26-page / 13-workflow gaps remain unchanged.
+
 ## Contacts to ordinary Send counterpart — 26 October 2026
 
 A current-network contact's Send entry opens the existing Send form for the
