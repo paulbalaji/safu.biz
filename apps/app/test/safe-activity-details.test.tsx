@@ -507,10 +507,10 @@ describe("offline imported calldata details", () => {
     expect(analyzeTransaction).toHaveBeenCalledTimes(active ? 2 : 0);
     if (active) {
       expect(markup).toContain("Token transfer");
-      expect(markup).toContain("Native transfer");
+      expect(markup).toContain('class="safe-activity-kind tx-row-title">Send</span>');
     } else {
       expect(markup).not.toContain("Token transfer");
-      expect(markup).not.toContain("Native transfer");
+      expect(markup).not.toContain('class="safe-activity-kind tx-row-title">Send</span>');
     }
     expect(fetcher).not.toHaveBeenCalled();
     for (const callback of Object.values(callbacks)) expect(callback).not.toHaveBeenCalled();

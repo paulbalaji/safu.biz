@@ -10,10 +10,41 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #236](https://github.com/paulbalaji/safu.biz/pull/236), source `edd2a0206c0c9f06380305fb6da0f5496f75382e`, main `bae10006bf0e55c4c24e86e1378f29f23eec0357`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #236](https://github.com/paulbalaji/safu.biz/pull/236), main `bae10006bf0e55c4c24e86e1378f29f23eec0357`, tree `b8f6f54fa711f0f9e59da59f43dc074dfa97c04d`, Worker `ead7eaf1-86b8-46f0-9ea1-dda0bdc10a8f` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #236 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #237](https://github.com/paulbalaji/safu.biz/pull/237), source `068838c7092c2929abc7f24905842db75f61cc85`, main `77bb8438bc81c1365aaf3e5ac5d7d3ccf8d5935e`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #237](https://github.com/paulbalaji/safu.biz/pull/237), main `77bb8438bc81c1365aaf3e5ac5d7d3ccf8d5935e`, tree `6929afb5fc803037054d37ab8b6f7fa28428845b`, Worker `d46e4abe-be6b-43e0-a8b1-63010c2446ac` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #237 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #237
+
+Batch descriptions avoid repeating the implementation qualification when its
+constraint remains visible; the owned History filter uses Apply for its submit
+action. Exact fields, interpretation warnings, source
+evidence and authority checks remain unchanged.
+
+Twelve local jobs qualified the release: fresh check, forced build, workspace tests
+and the complete two-engine incoming-transfer campaign on the final working epoch,
+plus eight earlier Review, Activity, mixed-History and quorum browser campaigns.
+The only change between those epochs was three incoming-test submit labels;
+all other 716 source files were identical. Those eight browser runs retain their
+original epoch. An earlier source-CI failure from the stale selectors remains
+preserved. Local campaigns generated 310 images; fifteen selected frames were
+independently reviewed. These fixtures do not establish genuine hosted or complete
+workflow parity.
+
+All 32 distinct source/main CI checks passed. The immutable build matched 717
+source entries and 275 output roles: 992 roles and 22,044,471 bytes. App and staged
+App assets changed and matched each other; Core, compiled service, Site and
+Marketing outputs remained equal to #236. Nine BEFORE, nine AFTER and 140 static
+GETs passed: 158 operator GETs, one App CLI and zero Marketing CLI. All 140 asset
+responses across four origins were 200 and matched 3,401,444 qualified bytes.
+
+The original 4,340-byte capture, 1,789-byte observation, proposal bytes and
+`2026-10-27T04:25:22.793Z` expiry were preserved without TTL renewal or source/RPC
+work. CPU 250, three namespace identities and the Alchemy server-secret binding
+were unchanged. Native/API, publishers, diagnostics, observability, logs and
+traces remain off; invocation logging stays configured true. Recorded owned
+processes closed and used copies were disarmed.
 
 ### Closed release #236
 
@@ -964,6 +995,25 @@ workspaces, account/transaction links, Queue and unified History, and network-aw
 Receive details. Bookmarks, names and Contacts are browser-local; their explicit
 export/import excludes proposals, approvals and wallet sessions. See
 [account workspaces](account-workspace.md) and [browser data](browser-data.md).
+
+Contacts offers Send for a saved contact on the current network. It opens the
+existing Send form for the current Safe with the exact recipient and saved label;
+the amount starts blank. Entry and Cancel add no API or wallet work. Cancel
+restores the Contacts search, editor draft/error and trigger focus from temporary
+return state.
+
+The saved-contact association refuses a missing or changed Safe, network, route
+or contact. It is checked before Review, after the ordinary Safe refresh and
+before proposal admission. Removing the contact while that refresh is pending
+leaves the amount intact and refuses inspection. Intentionally editing the
+recipient releases the saved-contact association and follows ordinary manual
+Review without forcing the old address back into the draft.
+
+Positive native-value CALLs with empty calldata use Send in transaction summaries,
+matching Review. Zero-value calls, delegatecalls, token/unknown interpretations
+and source/outcome qualifications keep their distinct meanings. Added browser
+scenarios exercise entry, Cancel, intentional recipient edits and removal during
+a pending Safe refresh. Local results, CI and deployment are separate records.
 
 Native/token Send, bounded ABI interaction, raw calls, Transaction Builder import
 and two-to-eight-action batches enter the same complete Review. Guided owner and

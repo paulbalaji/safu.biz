@@ -363,7 +363,7 @@ describe("compact canonical transaction summaries", () => {
     expect(
       summarizeTransaction(proposal("0x", "1000000000000000001"), { nativeCurrency: currency }),
     ).toMatchObject({
-      title: "Native transfer",
+      title: "Send",
       amount: "1 ETH",
       assetIdentity: { kind: "native", chainId: 31337 },
       counterparty: { address: token, role: "recipient", basis: "transaction" },

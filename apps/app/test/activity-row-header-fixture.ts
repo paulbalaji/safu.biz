@@ -70,7 +70,7 @@ async function activityNativeAmountTypography(row: Locator) {
   const value = await row.evaluate((card) => {
     if (
       card.getAttribute("data-expanded") !== "true" ||
-      card.querySelector(".safe-activity-kind")?.textContent?.trim() !== "Native transfer"
+      card.querySelector(".safe-activity-kind")?.textContent?.trim() !== "Send"
     )
       return null;
     const amount = card.querySelector(".activity-explanation .explanation-heading-amount"),

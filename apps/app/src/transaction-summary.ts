@@ -245,7 +245,7 @@ export function summarizeTransactionAnalysis(
   if (root.data === "0x")
     return {
       ...base,
-      title: root.value === "0" ? "Call address" : "Native transfer",
+      title: root.value === "0" ? "Call address" : "Send",
       counterparty: {
         address: root.to,
         role: root.value === "0" ? "target" : "recipient",

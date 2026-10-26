@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useContacts } from "../contacts-context.js";
 import { MAX_CONTACTS_PER_CHAIN, type Contact } from "../contacts.js";
 import "./Contacts.css";
@@ -7,24 +7,51 @@ interface Draft {
   name: string;
   address: string;
 }
+export interface ContactsSession {
+  query: string;
+  draft: Draft;
+  editing: Contact | undefined;
+  error: string | undefined;
+  editorOpen: boolean;
+  returnAddress: string;
+}
 const emptyDraft: Draft = { name: "", address: "" };
 
 export function Contacts({
   chainId,
   networkName,
+  initialSession,
+  onRestored,
+  sendDisabled,
+  onSend,
 }: {
   chainId: number;
   networkName?: string | undefined;
+  initialSession?: ContactsSession | undefined;
+  onRestored(): void;
+  sendDisabled: boolean;
+  onSend(contact: Contact, session: ContactsSession): void;
 }) {
   const book = useContacts();
   const contacts = book.forChain(chainId);
-  const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
-  const [editing, setEditing] = useState<Contact>();
-  const [error, setError] = useState<string>();
+  const [query, setQuery] = useState(initialSession?.query ?? "");
+  const [draft, setDraft] = useState<Draft>(initialSession?.draft ?? emptyDraft);
+  const [editing, setEditing] = useState<Contact | undefined>(initialSession?.editing);
+  const [error, setError] = useState<string | undefined>(initialSession?.error);
   const search = useRef<HTMLInputElement>(null);
   const addName = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDetailsElement>(null);
+  const returnSend = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!initialSession) return;
+    if (editor.current) editor.current.open = initialSession.editorOpen;
+    const target = returnSend.current;
+    const frame = requestAnimationFrame(() => {
+      if (target?.isConnected && !target.disabled) target.focus();
+      onRestored();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initialSession, onRestored]);
   function closeEditor() {
     if (!editor.current) return;
     editor.current.open = false;
@@ -206,6 +233,30 @@ export function Contacts({
                 <strong className="contact-name">{contact.name}</strong>
                 <code className="contact-address">{contact.address}</code>
                 <div className="contact-row-actions">
+                  <button
+                    ref={initialSession?.returnAddress === contact.address ? returnSend : undefined}
+                    type="button"
+                    className="text-button"
+                    data-testid="send-to-contact"
+                    aria-label={`Send to ${contact.name}`}
+                    disabled={sendDisabled}
+                    onClick={() => {
+                      try {
+                        onSend(contact, {
+                          query,
+                          draft: { ...draft },
+                          editing: editing ? { ...editing } : undefined,
+                          error,
+                          editorOpen: editor.current?.open ?? false,
+                          returnAddress: contact.address,
+                        });
+                      } catch (failure) {
+                        message(failure);
+                      }
+                    }}
+                  >
+                    Send
+                  </button>
                   <button
                     type="button"
                     className="text-button"

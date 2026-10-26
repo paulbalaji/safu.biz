@@ -197,7 +197,8 @@ import {
 } from "./wallet-providers.js";
 import { WalletChooser } from "./components/WalletChooser.js";
 import { SafePicker } from "./components/SafePicker.js";
-import { Contacts } from "./components/Contacts.js";
+import { Contacts, type ContactsSession } from "./components/Contacts.js";
+import { contactSchema, loadContacts, type Contact } from "./contacts.js";
 import { ContactPickerButton } from "./components/ContactPicker.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
@@ -428,6 +429,12 @@ export function App() {
     source: string;
   }>();
   const [sendOrigin, setSendOrigin] = useState<AccountRoute>();
+  const [contactSend, setContactSend] = useState<{ contact: Contact; safe: string }>();
+  const [contactsReturn, setContactsReturn] = useState<{
+    scope: string;
+    session: ContactsSession;
+  }>();
+  const consumeContactsReturn = useCallback(() => setContactsReturn(undefined), []);
   const [tokenReview, setTokenReview] = useState<{
     hash: string;
     snapshot: SafeTokenSnapshot;
@@ -503,6 +510,10 @@ export function App() {
   const outcomeRevision = useRef(0);
   const [view, setView] = useState<View>("home");
   const [accountSection, setAccountSection] = useState<AccountSection>("overview");
+  useEffect(() => {
+    if (contactsReturn && (!safe || contactsReturn.scope !== activityScope(safe)))
+      setContactsReturn(undefined);
+  }, [contactsReturn, safe]);
   const [transactionKind, setTransactionKind] = useState<TransactionKind>("pending");
   const [transactionHash, setTransactionHash] = useState<SafeProposal["safeTxHash"]>();
   const [incomingReference, setIncomingReference] = useState<SafeTransferActivityReference>();
@@ -1252,6 +1263,7 @@ export function App() {
     setInspection(undefined);
   }
   function changeDraft(next: CallDraft) {
+    if (contactSend && next.to !== contactSend.contact.address) setContactSend(undefined);
     setSendAgainPrefill(undefined);
     invalidate(true);
     setDraft(next);
@@ -2088,6 +2100,7 @@ export function App() {
       navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: next });
     else if (next === "import") navigation.commit({ kind: "open" });
     if (next !== "send") {
+      setContactSend(undefined);
       if (sendToken || sendAgainPrefill) setDraft(initialDraft);
       setSendToken(undefined);
       setSendAgainPrefill(undefined);
@@ -2226,6 +2239,7 @@ export function App() {
     }
   }
   function startNativeSend() {
+    setContactSend(undefined);
     setSendAgainPrefill(undefined);
     setSendOrigin(undefined);
     setSendToken(undefined);
@@ -2313,6 +2327,7 @@ export function App() {
   }
   function startTokenSend(snapshot: SafeTokenSnapshot) {
     if (!safe || snapshot.chainId !== safe.chainId || snapshot.safe !== safe.safe) return;
+    setContactSend(undefined);
     setSendAgainPrefill(undefined);
     setSendOrigin(undefined);
     setSendToken({ ...snapshot });
@@ -2685,6 +2700,17 @@ export function App() {
     let asynchronous: { token: number; signal: AbortSignal } | undefined;
     try {
       const marker = sendAgainPrefill;
+      const contactMarker = contactSend;
+      const requireContact = () => {
+        if (contactMarker && !hasCurrentContactSend(contactMarker)) {
+          clearProposal();
+          setInspection(undefined);
+          throw new AppError(
+            "This contact or Safe context changed. Return to Contacts and choose Send again.",
+          );
+        }
+      };
+      requireContact();
       if (marker && !hasCurrentSendAgainSource(marker))
         throw new AppError(
           "This History snapshot changed. Return to History and choose the current record.",
@@ -2707,15 +2733,17 @@ export function App() {
       const next =
         current.nonce === safe.nonce ? prepared : buildSendProposal(current, selectedChain);
       if (marker) assertSendAgainCall(marker.prefill, next);
+      requireContact();
       setSendProposalContext(next);
       await inspect(
         next,
         undefined,
         "send",
         undefined,
-        marker
+        marker || contactMarker
           ? () => {
-              if (hasCurrentSendAgainSource(marker)) return;
+              requireContact();
+              if (!marker || hasCurrentSendAgainSource(marker)) return;
               clearProposal();
               setInspection(undefined);
               throw new AppError(
@@ -3589,6 +3617,7 @@ export function App() {
   }, [chainsLoading]);
 
   function visitRoute(route: ParsedRoute) {
+    setContactSend(undefined);
     routeStarted.current = true;
     setNewTransactionOpen(false);
     setReceiveOpen(false);
@@ -3784,16 +3813,85 @@ export function App() {
     setDraft({ ...prefill.draft });
     setSendToken(prefill.token ? { ...prefill.token } : undefined);
     setSendAgainPrefill(marker);
+    setContactSend(undefined);
+    setSendOrigin(origin);
+    navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: "send" });
+    setView("send");
+  }
+  function currentContact(expected: Contact) {
+    const stored = loadContacts();
+    return (
+      !stored.warning &&
+      stored.contacts.some(
+        (contact) =>
+          contact.chainId === expected.chainId &&
+          contact.address === expected.address &&
+          contact.name === expected.name,
+      )
+    );
+  }
+  function hasCurrentContactSend(marker: { contact: Contact; safe: string }) {
+    const observed = safeDisplayRef.current;
+    const route = parseRoute(`${location.pathname}${location.search}${location.hash}`);
+    return (
+      observed?.chainId === marker.contact.chainId &&
+      observed.safe === marker.safe &&
+      route.kind === "compose" &&
+      route.view === "send" &&
+      route.chainId === marker.contact.chainId &&
+      route.safe === marker.safe &&
+      currentContact(marker.contact)
+    );
+  }
+  function startContactSend(input: Contact, session: ContactsSession) {
+    const contact = contactSchema.parse(input);
+    const route = parseRoute(`${location.pathname}${location.search}${location.hash}`);
+    const observed = safeDisplayRef.current;
+    if (
+      !safe ||
+      !observed ||
+      activityScope(observed) !== activityScope(safe) ||
+      !selectedChain ||
+      selectedChain.chainId !== safe.chainId ||
+      contact.chainId !== safe.chainId ||
+      busy ||
+      walletBusy ||
+      proposal ||
+      hasUndownloadedApprovals ||
+      view !== "overview" ||
+      accountSection !== "contacts" ||
+      route.kind !== "account" ||
+      route.section !== "contacts" ||
+      route.chainId !== safe.chainId ||
+      route.safe !== safe.safe
+    )
+      throw new AppError(
+        "Return to Contacts for the current Safe and network before choosing Send.",
+      );
+    if (!currentContact(contact))
+      throw new AppError(
+        "This saved contact changed or could not be read. Review Contacts and choose Send again.",
+      );
+    const origin = safeRoute(safe, "contacts");
+    invalidate(true);
+    clearProposal();
+    setInspection(undefined);
+    setDraft({ ...initialDraft, to: contact.address });
+    setSendToken(undefined);
+    setSendAgainPrefill(undefined);
+    setContactSend({ contact: { ...contact }, safe: safe.safe });
+    setContactsReturn({ scope: activityScope(safe), session });
     setSendOrigin(origin);
     navigation.commit({ kind: "compose", chainId: safe.chainId, safe: safe.safe, view: "send" });
     setView("send");
   }
   function leaveSend() {
     const origin = sendOrigin;
-    if (sendAgainPrefill) {
+    if (sendAgainPrefill || origin?.section === "contacts") {
       setDraft(initialDraft);
       setSendToken(undefined);
     }
+    setContactSend(undefined);
     setSendAgainPrefill(undefined);
     setSendOrigin(undefined);
     if (origin && safe && activityScope(origin) === activityScope(safe)) visitRoute(origin);
@@ -6318,7 +6416,20 @@ export function App() {
                       )}
                   </div>
                   <div className="account-pane" hidden={accountSection !== "contacts"}>
-                    <Contacts chainId={accountSafe.chainId} networkName={selectedChain?.name} />
+                    <Contacts
+                      chainId={accountSafe.chainId}
+                      networkName={selectedChain?.name}
+                      initialSession={
+                        contactsReturn?.scope === activityScope(accountSafe)
+                          ? contactsReturn.session
+                          : undefined
+                      }
+                      onRestored={consumeContactsReturn}
+                      sendDisabled={
+                        busy || walletBusy || proposal !== undefined || hasUndownloadedApprovals
+                      }
+                      onSend={startContactSend}
+                    />
                     <details className="disclosure browser-data-entry">
                       <summary>Export or import browser data</summary>
                       <BrowserDataTransfer
@@ -6612,6 +6723,11 @@ export function App() {
                     />
                   )}
                 </div>
+                {contactSend && draft.to === contactSend.contact.address && (
+                  <p className="field-note" data-testid="contact-send-label">
+                    {contactSend.contact.name} · Saved contact
+                  </p>
+                )}
                 <div className="send-amount-label">
                   <label htmlFor="transaction-value">Amount</label>
                   <button
