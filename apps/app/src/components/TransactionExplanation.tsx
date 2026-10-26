@@ -516,7 +516,9 @@ function CallDetails({
       {!activity && standards.length > 0 && (
         <p className="explanation-evidence">
           {call.candidates.some((candidate) => candidate.kind === "batch_candidate")
-            ? "Matches a Safe MultiSend encoding. The target implementation is unverified."
+            ? groupedBatch && issues.some((issue) => issue.code === "batch_context")
+              ? "Matches a Safe MultiSend encoding."
+              : "Matches a Safe MultiSend encoding. The target implementation is unverified."
             : knownTransfer
               ? "Possible ERC-20 call. Token type, behavior and effects are unverified."
               : `Possible ${standards.join(" / ")} call. Token type and behavior are unverified.`}

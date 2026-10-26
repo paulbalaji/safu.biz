@@ -323,3 +323,19 @@ approval and execution. Candidate rendering, keyboard/refusal behavior and
 release gates must be checked on its actual source and build. These observations
 do not replace the frozen 501-image atlas or change its 26-page/13-workflow gap
 counts, and earn no complete W28 workflow credit.
+
+## History Filter reference supplement — 26 October 2026
+
+Four fresh genuine hosted Safe images at 1280 and 390 px show loaded History
+rows and a settled, owned Filter form. Native Enter opened the panel; Escape
+dismissed it and returned focus to its trigger. No filter was applied or
+submitted, and no paging, export, signing or wallet-state write occurred.
+The bounded capture recorded 207 request attempts and 10,208,245 CDP-accounted
+response bytes, including six policy-allowed read-only RPC POSTs carrying eight calls.
+
+The Export coachmark and broken logos remain. The Filter label is not visible in
+the captured mobile toolbar, and the open mobile panel extends below the initial
+900 px fold. These images do not qualify healthy History, mobile fit, touch or
+Tab navigation, applied filtering or a complete workflow. The hosted commit is
+unknown. This separate supplement leaves the frozen 501-image atlas and its
+26-page / 13-workflow gaps unchanged; earlier partial captures are not promoted.

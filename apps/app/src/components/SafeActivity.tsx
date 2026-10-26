@@ -1118,7 +1118,7 @@ function ScopedSafeActivity({
                     />
                   </label>
                   <button type="submit" className="button button-light">
-                    Filter
+                    Apply
                   </button>
                   {selectedHistoryFilter && (
                     <button

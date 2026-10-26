@@ -5862,7 +5862,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
           .fill(historyRow.proposal.safeTxHash);
         await page
           .getByTestId("history-filter")
-          .getByRole("button", { name: "Filter", exact: true })
+          .getByRole("button", { name: "Apply", exact: true })
           .click();
         await page.getByText("Showing 1 of 5 observed records.", { exact: true }).waitFor();
         assert.equal(await retainedHistoryView.getByTestId("safe-activity-row").count(), 1);
