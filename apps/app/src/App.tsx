@@ -4593,6 +4593,7 @@ export function App() {
     !routeInvalid &&
     proposal &&
     proposalSource === "compose" &&
+    builderReview?.hash !== proposal.safeTxHash &&
     matchingInspection &&
     accountSafe &&
     !accountSnapshotStale &&
