@@ -135,9 +135,6 @@
 .transaction-timeline-actor > summary::-webkit-details-marker {
   display: none;
 }
-.transaction-timeline-actor > summary:hover {
-  background: var(--surface-hover);
-}
 .transaction-timeline-actor > summary > .ui-icon {
   flex: none;
   color: var(--muted);

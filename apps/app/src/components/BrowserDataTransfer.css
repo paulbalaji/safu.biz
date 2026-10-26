@@ -53,13 +53,6 @@
 .browser-data-boundary {
   font-size: var(--text-xs);
 }
-.browser-data-transfer > .browser-data-import > summary:hover {
-  background: transparent;
-}
-.browser-data-transfer > .browser-data-import > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-focus-hover);
-  outline-offset: -1px;
-}
 .browser-data-import > .browser-data-file {
   margin-top: var(--space-2);
 }

@@ -37,13 +37,6 @@
 .contacts-warning p {
   margin: 0;
 }
-.contacts-page .contact-editor > summary:hover {
-  background: transparent;
-}
-.contacts-page .contact-editor > summary:hover:not(:focus-visible) {
-  outline: 1px solid var(--border-strong);
-  outline-offset: -1px;
-}
 .contact-editor > summary {
   width: fit-content;
 }

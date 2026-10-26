@@ -10,10 +10,31 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #242](https://github.com/paulbalaji/safu.biz/pull/242), source `ed286bbd22b148146d657be9771463312c04399e`, main `0b2f6ad0d91b1ccddb205ef2f14a8e8134c62448`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #242](https://github.com/paulbalaji/safu.biz/pull/242), main `0b2f6ad0d91b1ccddb205ef2f14a8e8134c62448`, tree `9d4c0926e9899166b678cd2bb40f22193a52a2e0`, Worker `fa13d72e-36c5-47bd-83e2-fd9b3db1d890` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #242 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #243](https://github.com/paulbalaji/safu.biz/pull/243), source `4ae8774b26fca9f17099e67435122f3d5d7231ec`, main `45607c4abb91d92ac4a4dd82eaf7107a0ff64d16`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #243](https://github.com/paulbalaji/safu.biz/pull/243), main `45607c4abb91d92ac4a4dd82eaf7107a0ff64d16`, tree `b8b85de1d766787bf56b950cbf0ced1c2a3bff26`, Worker `eac723b5-4049-49a8-85b2-3e66d05ea24f` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #243 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #243
+
+Batch Review removes three decorative dividers while preserving card and action
+borders, spacing, keyboard focus and warnings. Shared importer and composer styles
+remain unchanged.
+
+Four local jobs passed. The existing mixed-batch campaign passed six
+Chromium/WebKit contexts with 120 controlled API requests, 24 inspections and no
+wallet or external requests or browser errors. Thirty images were generated;
+eight selected frames passed independent visual review. All sixteen source and
+sixteen distinct main checks passed.
+
+The frozen build matched 717 source entries and 275 output roles: 992 roles and
+22,116,612 bytes. Deployment passed 158 operator GETs, including 140 exact asset
+responses totaling 3,409,948 bytes across four origins, with one App CLI and zero
+Marketing CLI. Independent operational and terminal reviews passed.
+
+Original retained bytes, proposal and `2026-10-27T04:25:22.793Z` expiry and protected
+settings stayed unchanged. Native/API and publisher activation remain disabled.
+Complete hosted, device and public-chain signing acceptance remain separate.
 
 ### Closed release #242
 

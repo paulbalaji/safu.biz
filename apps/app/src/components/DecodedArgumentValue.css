@@ -60,9 +60,6 @@ pre.decoded-argument-value:focus-visible {
 .decoded-argument-disclosure > summary::-webkit-details-marker {
   display: none;
 }
-.decoded-argument-disclosure > summary:hover {
-  background: var(--surface-hover);
-}
 .decoded-argument-disclosure > summary > .ui-icon {
   flex-shrink: 0;
   color: var(--muted);
