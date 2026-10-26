@@ -489,6 +489,7 @@ export function TrackedTokens({
           </h2>
         </div>
         <div className="tracked-token-tools">
+          {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
           <button
             className="icon-button"
             type="button"
@@ -794,7 +795,6 @@ export function TrackedTokens({
           </table>
         )}
         <div className="asset-list-footer">
-          {preview && assetsLink && <div className="overview-all-assets">{assetsLink}</div>}
           <TokenDiscovery
             safe={safe}
             disabled={disabled}

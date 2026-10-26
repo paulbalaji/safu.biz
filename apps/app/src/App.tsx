@@ -6060,11 +6060,19 @@ export function App() {
                         </a>
                       }
                       renderSummary={
-                        accountSection === "overview"
+                        accountSection === "overview" || accountSection === "assets"
                           ? (portfolio, assetState) => (
                               <div
-                                className="overview-portfolio"
-                                data-testid="overview-portfolio"
+                                className={
+                                  accountSection === "overview"
+                                    ? "overview-portfolio"
+                                    : "assets-portfolio"
+                                }
+                                data-testid={
+                                  accountSection === "overview"
+                                    ? "overview-portfolio"
+                                    : "assets-portfolio"
+                                }
                                 aria-busy={assetState.refreshing}
                               >
                                 <span className="eyebrow">
@@ -6121,43 +6129,45 @@ export function App() {
                                     </span>
                                   )}
                                 </p>
-                                <div className="overview-portfolio-actions">
-                                  <button
-                                    className="button button-dark"
-                                    data-testid="send-transaction"
-                                    type="button"
-                                    onClick={startNativeSend}
-                                  >
-                                    <Icon name="arrowUpRight" size={16} /> Send
-                                  </button>
-                                  <button
-                                    className="button button-light"
-                                    data-testid="receive-transaction"
-                                    type="button"
-                                    onClick={(event) => {
-                                      event.currentTarget.focus();
-                                      setReceiveOpen(true);
-                                    }}
-                                  >
-                                    <Icon name="arrowDown" size={16} /> Receive
-                                  </button>
-                                  <span
-                                    className="overview-native-balance"
-                                    data-testid="native-balance"
-                                  >
-                                    {balance && selectedChain ? (
-                                      `${assetBalanceLabel(balance.balance, selectedChain.nativeCurrencyDecimals)} ${selectedChain.nativeCurrencySymbol}`
-                                    ) : balanceState === "loading" ||
-                                      balanceState === "refreshing" ? (
-                                      <LoadingPlaceholder
-                                        label="Loading native balance"
-                                        shape="compact"
-                                      />
-                                    ) : (
-                                      "Balance unavailable"
-                                    )}
-                                  </span>
-                                </div>
+                                {accountSection === "overview" && (
+                                  <div className="overview-portfolio-actions">
+                                    <button
+                                      className="button button-dark"
+                                      data-testid="send-transaction"
+                                      type="button"
+                                      onClick={startNativeSend}
+                                    >
+                                      <Icon name="arrowUpRight" size={16} /> Send
+                                    </button>
+                                    <button
+                                      className="button button-light"
+                                      data-testid="receive-transaction"
+                                      type="button"
+                                      onClick={(event) => {
+                                        event.currentTarget.focus();
+                                        setReceiveOpen(true);
+                                      }}
+                                    >
+                                      <Icon name="arrowDown" size={16} /> Receive
+                                    </button>
+                                    <span
+                                      className="overview-native-balance"
+                                      data-testid="native-balance"
+                                    >
+                                      {balance && selectedChain ? (
+                                        `${assetBalanceLabel(balance.balance, selectedChain.nativeCurrencyDecimals)} ${selectedChain.nativeCurrencySymbol}`
+                                      ) : balanceState === "loading" ||
+                                        balanceState === "refreshing" ? (
+                                        <LoadingPlaceholder
+                                          label="Loading native balance"
+                                          shape="compact"
+                                        />
+                                      ) : (
+                                        "Balance unavailable"
+                                      )}
+                                    </span>
+                                  </div>
+                                )}
                               </div>
                             )
                           : undefined
