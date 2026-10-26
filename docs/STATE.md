@@ -10,12 +10,12 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #250](https://github.com/paulbalaji/safu.biz/pull/250), source `b6ce5ce551a5576e017d774de583d102c1beeb22`, main `911c8b42d49681ecb5d98e161254cd81879520c6`; all sixteen PR and sixteen distinct main checks passed.            |
+| CI baseline | [PR #251](https://github.com/paulbalaji/safu.biz/pull/251), source `a7afcb1e5067216aeea1044787d2a76e9a020655`, main `83503ad397ced77cf0d289dab7f0e416504fe6cc`; all sixteen PR and sixteen distinct main checks passed.            |
 | App         | [PR #250](https://github.com/paulbalaji/safu.biz/pull/250), main `911c8b42d49681ecb5d98e161254cd81879520c6`, tree `3678ed760207386cc98c1e7cf4c3a4b4e61d5fc2`, Worker `ce811a30-8b66-4a1d-8966-37a41c2d259a` at 100% traffic.       |
 | Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #250 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0. The tooling refresh below remains under qualification.                                                                          |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                 |
 
-### Tooling security refresh under qualification
+### Closed tooling release #251
 
 The repository updates pnpm to 12.15.0, cf to 1.0.0-beta.23 and Wrangler to
 4.153.0. The published Cloudflare CLI bundles contain Undici 7.30.1 and Zod
@@ -41,15 +41,34 @@ zero known advisories across 591 dependencies. The actual owned Geth / Worker /
 SQLite / CLI-reference / API Kit inner-failure consumer also passed with the new
 Wrangler and Workerd graph: 163 RPC attempts, nine traces, eighteen HTTP calls
 and all six recorded children closed. This remains local owned qualification.
-CI and merged-build evidence are pending. An unchanged runtime build will retain
-the existing App deployment rather than imply that a tools-only change requires
-a new Worker.
+All sixteen source and sixteen distinct main CI checks passed. Independent
+review confirmed that the fresh merged build matched all 724 source descriptors
+and that all 296 output roles were identical to closed release #250. The existing
+App deployment is retained: this tooling release made no App or Marketing CLI
+deployment and no new provider readback. Its Worker/version evidence remains
+the separately closed #250 record.
 
 Primary release notes: [pnpm 12.15.0](https://github.com/pnpm/pnpm/releases/tag/v12.15.0),
 [Wrangler 4.153.0](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler@4.153.0)
 and the [Node security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
 The [pnpm age policy](https://pnpm.io/settings/dependency-resolution#minimumreleaseageexclude)
 supports exact version exceptions.
+
+### Review exact units under qualification
+
+The native Exact base units disclosure keeps the visible amount, Amount label
+and summary anchored as it opens and closes. The Review-only layout preserves
+the closed appearance, exact values, token qualification, keyboard focus and
+existing read ledger. Activity rows and shared disclosure styles are unchanged.
+
+The original layout reproduced movement at all six tested widths in Chromium
+and WebKit, including a wrapped disclosure at the tightest widths. The first
+candidate fixed the amount but still moved wider labels; those failures remain
+preserved. The corrected candidate passed all twelve cases, with zero measured
+movement and exactly matching closed text positions. Eight current expanded
+images passed independent visual review. Required checks and all 5,128 Vitest
+cases passed. Final build, CI and delivery remain separate gates; this is scoped
+Review evidence rather than full hosted route or physical-device qualification.
 
 ### Closed release #250
 

@@ -350,6 +350,27 @@
 .review-transfer-arguments .review-transfer-quantity > dd {
   font-weight: 600;
 }
+/* Exact units grows below the summary without moving the visible amount. */
+.review-page .review-transfer-quantity .explanation-observed-token-amount {
+  display: grid;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
+  align-items: start;
+}
+.review-page .review-transfer-quantity .explanation-observed-token-amount > strong {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--target);
+  overflow-wrap: anywhere;
+}
+.review-page .review-transfer-quantity .explanation-observed-token-amount > details {
+  min-width: 0;
+}
+.review-page .review-transfer-quantity > dt {
+  align-self: start;
+  min-height: var(--target);
+  align-content: center;
+}
 .review-page .explanation-address > summary .address-identity > code {
   white-space: nowrap;
 }
@@ -463,6 +484,10 @@
   }
 }
 @container (max-width: 360px) {
+  .review-page .review-transfer-quantity > dt {
+    min-height: 0;
+    align-content: initial;
+  }
   .explanation-meaning-grid .facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
