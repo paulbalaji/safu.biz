@@ -8,12 +8,42 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #237](https://github.com/paulbalaji/safu.biz/pull/237), source `068838c7092c2929abc7f24905842db75f61cc85`, main `77bb8438bc81c1365aaf3e5ac5d7d3ccf8d5935e`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #237](https://github.com/paulbalaji/safu.biz/pull/237), main `77bb8438bc81c1365aaf3e5ac5d7d3ccf8d5935e`, tree `6929afb5fc803037054d37ab8b6f7fa28428845b`, Worker `d46e4abe-be6b-43e0-a8b1-63010c2446ac` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #237 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+| Surface     | Current verified state                                                                                                                                                                                                                                                                     |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CI baseline | [PR #239](https://github.com/paulbalaji/safu.biz/pull/239), source `01af2e01b62893cb447c17bbb891b959a0113773`, main `c63f369ffc992a33ba65abd62a2f83e8a17bc259`; all sixteen PR and sixteen distinct main checks passed.                                                                    |
+| App         | Combined [#238](https://github.com/paulbalaji/safu.biz/pull/238)/[#239](https://github.com/paulbalaji/safu.biz/pull/239), main `c63f369ffc992a33ba65abd62a2f83e8a17bc259`, tree `833a2de1cb7ee4602e2389f0ebacc775b7553f6c`, Worker `d61006d1-39f4-440f-bb31-ce57ae84cf73` at 100% traffic. |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #239 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh.                                                         |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                                                                           |
+
+### Closed combined release #238/#239
+
+Contacts Send preserves the current Safe, saved recipient and temporary return
+state. Cancel restores the search and editor draft/error. Keyboard focus returns
+to the original Send action, or to Contacts search if another tab removed that
+contact. Intentional recipient edits continue as manual Send. Native-value CALL
+summaries now say Send; non-native and unknown-call qualifications remain.
+
+The full final Contacts campaign passed in Chromium and WebKit at 1280, 390 and
+320 px, with 17 controlled API requests per context. Twelve fresh Send/Cancel
+frames passed independent visual review. The missing-contact focus regression
+failed on the old behavior and passed after the one-line fallback. Earlier #238
+campaigns retain their original source epoch. Required check, workspace tests and
+forced build passed, followed by all 32 distinct #239 source/main CI checks.
+
+The immutable build matched 717 source entries and 275 output roles: 992 roles
+and 22,093,278 bytes. App and staged App assets changed and matched; Core,
+compiled service, Site and Marketing outputs remained equal to #237. Nine
+BEFORE, nine AFTER and 140 static GETs passed: 158 operator GETs, one App CLI and
+zero Marketing CLI. All 140 static responses were 200 and matched 3,406,364
+qualified bytes across four origins. Independent operational review passed.
+
+The original 4,340-byte capture, 1,789-byte observation, proposal bytes and
+`2026-10-27T04:25:22.793Z` expiry were preserved without TTL renewal or source/RPC
+work. CPU 250, three namespace identities and the Alchemy server-secret binding
+were unchanged. Native/API, publishers, diagnostics, observability, logs and
+traces remain off; invocation logging stays configured true. Recorded owned
+processes closed and used copies were disarmed. Full hosted parity, physical
+devices and public-chain signing remain separate gates.
 
 ### Closed release #237
 
@@ -1014,6 +1044,12 @@ matching Review. Zero-value calls, delegatecalls, token/unknown interpretations
 and source/outcome qualifications keep their distinct meanings. Added browser
 scenarios exercise entry, Cancel, intentional recipient edits and removal during
 a pending Safe refresh. Local results, CI and deployment are separate records.
+
+Contract forms show one raw-unit explanation shared by all integer inputs. Each
+integer input references it for assistive technology; string, byte and address
+inputs retain their specific help. This presentation change does not convert
+units or change validation and encoding. Local results and production delivery
+remain separate qualification records.
 
 Native/token Send, bounded ABI interaction, raw calls, Transaction Builder import
 and two-to-eight-action batches enter the same complete Review. Guided owner and
