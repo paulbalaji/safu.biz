@@ -138,6 +138,9 @@ function injectedSafeInfo() {
 
 const createController = () =>
   new NativeCoordinationController(database, bindings, {
+    verifyExecution: async () => {
+      throw new Error("Execution detail profile unavailable in this fixture.");
+    },
     now: () => time.now,
     equal: timingSafeEqual,
     inspect: async (proposal) => {

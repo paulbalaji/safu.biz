@@ -48,6 +48,9 @@ function fixture(file?: string) {
   close.push(() => database.close());
   const time = { now: 1_000_000 };
   const store = nativeCoordinationStore(database, {
+    verifyExecution: async () => {
+      throw new Error("Execution detail profile unavailable in this fixture.");
+    },
     now: () => time.now,
     inspect: async (proposal) => coordinationInspection(proposal),
   });
@@ -155,6 +158,9 @@ describe("finite native coordination capacity", () => {
     let currentOwners = owners.slice(0, LIMITS.confirmations).map(({ address }) => address);
     const time = { now: 1_000_000 };
     const store = nativeCoordinationStore(database, {
+      verifyExecution: async () => {
+        throw new Error("Execution detail profile unavailable in this fixture.");
+      },
       now: () => time.now,
       inspect: async (proposal) => ({ ...coordinationInspection(proposal), owners: currentOwners }),
     });
@@ -444,6 +450,9 @@ describe("finite native coordination capacity", () => {
     );
     const subject = coordinationProposal();
     const store = nativeCoordinationStore(database, {
+      verifyExecution: async () => {
+        throw new Error("Execution detail profile unavailable in this fixture.");
+      },
       now: () => 1_000_000,
       inspect: async (proposal) => ({
         ...coordinationInspection(proposal),
@@ -469,6 +478,9 @@ describe("finite native coordination capacity", () => {
     const joined = owners.at(-1);
     if (!joined) throw new Error("Missing joining fixture owner");
     const rotated = nativeCoordinationStore(database, {
+      verifyExecution: async () => {
+        throw new Error("Execution detail profile unavailable in this fixture.");
+      },
       now: () => 1_000_001,
       inspect: async (proposal) => ({
         ...coordinationInspection(proposal),

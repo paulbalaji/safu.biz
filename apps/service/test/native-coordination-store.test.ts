@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { nativeExecutionAttachmentSchema } from "@safu/core/native-coordination";
 import { NATIVE_COORDINATION_LIMITS as LIMITS } from "@safu/core/native-coordination";
 import { nativeCoordinationStore } from "../src/native-coordination-store.js";
 import {
@@ -19,14 +20,24 @@ const cleanup: (() => void)[] = [];
 afterEach(() => {
   for (const release of cleanup.splice(0).reverse()) release();
 });
-function fixture(path?: string) {
+type ExecutionVerifier = Parameters<typeof nativeCoordinationStore>[1]["verifyExecution"];
+function fixture(
+  path?: string,
+  verifyExecution: ExecutionVerifier = async () => {
+    throw new Error("Execution detail profile unavailable in this fixture.");
+  },
+) {
   const database = new CoordinationSqlite(path);
   cleanup.push(() => database.close());
   const time = { now: 1_000_000 };
   const inspect = vi.fn(async (proposal: Parameters<typeof coordinationInspection>[0]) =>
     coordinationInspection(proposal),
   );
-  const store = nativeCoordinationStore(database, { now: () => time.now, inspect });
+  const store = nativeCoordinationStore(database, {
+    verifyExecution,
+    now: () => time.now,
+    inspect,
+  });
   return { database, time, inspect, store };
 }
 const ticks = async () => {
@@ -161,7 +172,13 @@ describe("transactional native coordination store", () => {
         await new Promise<void>((resolve) => releases.push(resolve));
         return coordinationInspection(subject);
       });
-    const store = nativeCoordinationStore(database, { now: () => 1_000_000, inspect });
+    const store = nativeCoordinationStore(database, {
+      verifyExecution: async () => {
+        throw new Error("Execution detail profile unavailable in this fixture.");
+      },
+      now: () => 1_000_000,
+      inspect,
+    });
     const submission = await coordinationSubmission(),
       first = new AbortController(),
       second = new AbortController();
@@ -370,5 +387,173 @@ describe("transactional native coordination store", () => {
     expect(
       f.database.connection.prepare("SELECT revision,records FROM native_coordination_meta").get(),
     ).toMatchObject({ revision: 1, records: 1 });
+  });
+});
+
+// Storage tests inject proof results deliberately; genuine Core/Geth/APIKit proof is a separate owned fixture.
+const executionHash = "0x" + "44".repeat(32);
+const executionHashSchema = nativeExecutionAttachmentSchema.shape.transactionHash;
+const storageProof: ExecutionVerifier = async (proposal, transactionHash) => ({
+  proposal,
+  transactionHash,
+  executor: coordinationSafe,
+  blockHash: executionHashSchema.parse("0x" + "55".repeat(32)),
+  blockNumber: 4,
+  blockTimestamp: "1000",
+  historicalThreshold: 2,
+  ethGasPrice: null,
+});
+function attachment(proposal: Parameters<typeof coordinationInspection>[0]) {
+  return nativeExecutionAttachmentSchema.parse({
+    schemaVersion: "safu.native-execution-reference.v1",
+    scope,
+    safeTxHash: proposal.safeTxHash,
+    transactionHash: executionHash,
+  });
+}
+describe("explicit execution reference persistence and freshness", () => {
+  it("attaches once, retries idempotently and verifies GET without renewing record expiry/revision", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "safu-native-reference-")),
+      file = join(directory, "record.sqlite");
+    cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
+    const verify = vi.fn<ExecutionVerifier>(storageProof),
+      f = fixture(file, verify),
+      submission = await coordinationSubmission();
+    const before = await f.store.submit(submission, signal()),
+      meta = f.store.list({ scope }, signal());
+    f.time.now += 1;
+    const first = await f.store.attachExecutionReference(attachment(submission.proposal), signal());
+    expect(first.created).toBe(true);
+    const attached = f.store.get(scope, submission.proposal.safeTxHash, signal());
+    expect(attached.expiresAt).toBe(before.record.expiresAt);
+    expect(attached.confirmations).toEqual(before.record.confirmations);
+    expect(f.store.list({ scope }, signal()).revision).toBe(meta.revision + 1);
+    f.time.now += 1;
+    expect(
+      (await f.store.attachExecutionReference(attachment(submission.proposal), signal())).created,
+    ).toBe(false);
+    expect(f.store.get(scope, submission.proposal.safeTxHash, signal())).toEqual(attached);
+    const verified = await f.store.verifyExistingExecution(
+      scope,
+      submission.proposal.safeTxHash,
+      signal(),
+    );
+    expect(verified.record).toEqual(attached);
+    expect(f.store.list({ scope }, signal()).revision).toBe(meta.revision + 1);
+    expect(verify).toHaveBeenCalledTimes(3);
+    const reopened = fixture(file, storageProof);
+    reopened.time.now = f.time.now;
+    expect(reopened.store.get(scope, submission.proposal.safeTxHash, signal())).toEqual(attached);
+  });
+  it("preserves an attached reference during a later valid owner confirmation", async () => {
+    const f = fixture(undefined, storageProof),
+      submission = await coordinationSubmission();
+    await f.store.submit(submission, signal());
+    await f.store.attachExecutionReference(attachment(submission.proposal), signal());
+    const before = f.store.get(scope, submission.proposal.safeTxHash, signal());
+    const next = await coordinationSubmission(submission.proposal, 1);
+    await f.store.confirm(
+      {
+        schemaVersion: "safu.native-confirm.v1",
+        scope,
+        safeTxHash: submission.proposal.safeTxHash,
+        confirmation: next.confirmation,
+      },
+      signal(),
+    );
+    const after = f.store.get(scope, submission.proposal.safeTxHash, signal());
+    expect(after.confirmations).toHaveLength(2);
+    expect(after.executionReference).toEqual(before.executionReference);
+    expect(after.expiresAt).toBe(before.expiresAt);
+  });
+  it("rejects a distinct second hash before verification and leaves the retained reference unchanged", async () => {
+    const verify = vi.fn<ExecutionVerifier>(storageProof),
+      f = fixture(undefined, verify),
+      submission = await coordinationSubmission();
+    await f.store.submit(submission, signal());
+    const request = attachment(submission.proposal);
+    await f.store.attachExecutionReference(request, signal());
+    const prior = f.store.get(scope, submission.proposal.safeTxHash, signal());
+    await expect(
+      f.store.attachExecutionReference(
+        { ...request, transactionHash: "0x" + "66".repeat(32) },
+        signal(),
+      ),
+    ).rejects.toMatchObject({ code: "native_reference_conflict" });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(f.store.get(scope, submission.proposal.safeTxHash, signal())).toEqual(prior);
+  });
+  it("refuses a same-record confirmation change while reference verification is held", async () => {
+    const gate: { release?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.release = resolve;
+    });
+    const verify = vi.fn<ExecutionVerifier>(async (...args) => {
+      await held;
+      return storageProof(...args);
+    });
+    const f = fixture(undefined, verify),
+      submission = await coordinationSubmission();
+    await f.store.submit(submission, signal());
+    const pending = f.store.attachExecutionReference(attachment(submission.proposal), signal());
+    try {
+      await ticks();
+      expect(verify).toHaveBeenCalledTimes(1);
+      const extra = await coordinationSubmission(submission.proposal, 1);
+      await f.store.confirm(
+        {
+          schemaVersion: "safu.native-confirm.v1",
+          scope,
+          safeTxHash: submission.proposal.safeTxHash,
+          confirmation: extra.confirmation,
+        },
+        signal(),
+      );
+    } finally {
+      gate.release?.();
+    }
+    await expect(pending).rejects.toMatchObject({ code: "native_reference_stale" });
+    expect(
+      f.store.get(scope, submission.proposal.safeTxHash, signal()).executionReference,
+    ).toBeUndefined();
+  });
+  it("does not attach or renew expiry when the existing row expires during verification", async () => {
+    const gate: { release?: () => void } = {};
+    const held = new Promise<void>((resolve) => {
+      gate.release = resolve;
+    });
+    const verify: ExecutionVerifier = async (...args) => {
+      await held;
+      return storageProof(...args);
+    };
+    const f = fixture(undefined, verify),
+      submission = await coordinationSubmission();
+    const initial = await f.store.submit(submission, signal()),
+      meta = f.store.list({ scope }, signal());
+    const pending = f.store.attachExecutionReference(attachment(submission.proposal), signal());
+    try {
+      await ticks();
+      f.time.now = initial.record.expiresAt;
+    } finally {
+      gate.release?.();
+    }
+    await expect(pending).rejects.toMatchObject({ code: "native_proposal_expired" });
+    expect(f.store.list({ scope }, signal()).revision).toBe(meta.revision);
+    const rows = f.database.sql.exec("SELECT record FROM native_coordination_proposals").toArray();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.record).toBe(JSON.stringify(initial.record));
+  });
+  it("keeps unattached or missing compatibility detail unsupported without verification", async () => {
+    const verify = vi.fn<ExecutionVerifier>(storageProof),
+      f = fixture(undefined, verify),
+      submission = await coordinationSubmission();
+    await f.store.submit(submission, signal());
+    await expect(
+      f.store.verifyExistingExecution(scope, submission.proposal.safeTxHash, signal()),
+    ).rejects.toMatchObject({ status: 501 });
+    await expect(
+      f.store.verifyExistingExecution(scope, "0x" + "77".repeat(32), signal()),
+    ).rejects.toMatchObject({ status: 501 });
+    expect(verify).not.toHaveBeenCalled();
   });
 });

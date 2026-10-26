@@ -47,6 +47,25 @@ export const nativeCoordinationConfirmationSchema = z.strictObject({
   confirmation: ownerSignatureSchema,
 });
 
+/** Explicit retained reference only. Each detail read must independently verify fresh inclusion. */
+export const nativeExecutionReferenceSchema = z.strictObject({
+  transactionHash: proposalSchema.shape.safeTxHash,
+  attachedAt: time,
+});
+export const nativeExecutionAttachmentSchema = z.strictObject({
+  schemaVersion: z.literal("safu.native-execution-reference.v1"),
+  scope: nativeCoordinationScopeSchema,
+  safeTxHash: proposalSchema.shape.safeTxHash,
+  transactionHash: proposalSchema.shape.safeTxHash,
+});
+export const nativeExecutionAttachmentResultSchema = z.strictObject({
+  schemaVersion: z.literal("safu.native-execution-reference-result.v1"),
+  scope: nativeCoordinationScopeSchema,
+  safeTxHash: proposalSchema.shape.safeTxHash,
+  executionReference: nativeExecutionReferenceSchema,
+  created: z.boolean(),
+});
+
 /** Admission-time evidence only; it grants no future signing/execution authority. */
 export const nativeCoordinationObservationSchema = z.strictObject({
   observedAt: time,
@@ -68,6 +87,7 @@ export const nativeCoordinationRecordSchema = z
     proposal: proposalSchema,
     createdAt: time,
     expiresAt: time,
+    executionReference: nativeExecutionReferenceSchema.optional(),
     confirmations: z
       .unknown()
       .refine(
@@ -78,6 +98,12 @@ export const nativeCoordinationRecordSchema = z
       .pipe(z.array(nativeCoordinationStoredConfirmationSchema)),
   })
   .superRefine((record, context) => {
+    if (
+      record.executionReference &&
+      (record.executionReference.attachedAt < record.createdAt ||
+        record.executionReference.attachedAt >= record.expiresAt)
+    )
+      context.addIssue({ code: "custom", message: "Native reference timestamp is invalid" });
     if (record.expiresAt - record.createdAt !== NATIVE_COORDINATION_LIMITS.retentionMs)
       context.addIssue({ code: "custom", message: "Native proposal expiry is not fixed" });
     if (

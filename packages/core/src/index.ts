@@ -463,3 +463,13 @@ export {
   type SafeExtensionsClient,
   type SafeExtensionsReadOptions,
 } from "./safe-extensions.js";
+
+export {
+  ExecutionEvidenceUnavailable,
+  readOwnedVerifiedExecutedTransaction,
+  nativeExecutedTransactionDetailSchema,
+  EXECUTION_DETAIL_ENTRY_TRACER,
+  OWNED_EXECUTION_DETAIL_PROFILE,
+  type OwnedExecutionDetailClient,
+  type VerifiedExecutedTransaction,
+} from "./execution-entry.js";

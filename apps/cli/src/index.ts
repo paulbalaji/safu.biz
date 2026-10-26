@@ -8,6 +8,7 @@ import {
   inspectProposal,
   ownerSignatureSchema,
   parseProposal,
+  proposalSchema,
   prepareSafeExecution,
   MAX_EXECUTION_GAS,
   MAX_OWNER_SIGNATURES,
@@ -22,6 +23,7 @@ import {
   publishLocalProposal,
   recoverPublicationFile,
 } from "./publication.js";
+import { attachNativeExecutionReference } from "./native-execution-reference.js";
 import { localPublicationUrl } from "./publication-transport.js";
 import {
   approvalResultJson,
@@ -44,6 +46,8 @@ Simulation and execution require exact official EVM runtimes: 1.3.0, 1.4.1, or 1
   safu sign --proposal <file> --rpc-url <url> --out <signature-file>
   safu simulate --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
   safu execute --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
+  safu native-execution-reference --proposal <file> --transaction-hash <hash>
+                                 --native-url <owned-loopback-url> --native-token-env <name>
   safu publication-publish --proposal <file> --publisher <address> --rpc-url <local-anvil-url>
   safu publication-import --chain-id <id> --publisher <address> --transaction-hash <hash>
                           --log-index <n> --rpc-url <url> --out <proposal-file>
@@ -141,6 +145,8 @@ function commandLineArguments() {
         "to-block": { type: "string" },
         "proposal-reference": { type: "string" },
         "transaction-hash": { type: "string" },
+        "native-url": { type: "string" },
+        "native-token-env": { type: "string" },
         "log-index": { type: "string" },
         evidence: { type: "string" },
         out: { type: "string" },
@@ -170,7 +176,28 @@ async function main() {
       throw new Error(`--gas-limit must be a decimal integer between 1 and ${MAX_EXECUTION_GAS}`);
     gasLimit = BigInt(value);
   }
+  if (
+    command !== "native-execution-reference" &&
+    (values["native-url"] !== undefined || values["native-token-env"] !== undefined)
+  )
+    throw new Error("Native reference options require native-execution-reference.");
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "native-execution-reference") {
+    const allowed = new Set(["proposal", "transaction-hash", "native-url", "native-token-env"]);
+    for (const token of tokens)
+      if (token.kind === "option" && !allowed.has(token.name))
+        throw new Error(`Unsupported native reference option --${token.name}`);
+    const proposal = parseProposal(await readJson(required(values, "proposal"))),
+      transactionHash = proposalSchema.shape.safeTxHash.parse(required(values, "transaction-hash"));
+    const result = await attachNativeExecutionReference(
+      proposal,
+      transactionHash,
+      required(values, "native-url"),
+      required(values, "native-token-env"),
+    );
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
+  }
   if (command === "publication-scan") {
     const allowed = new Set([
       "chain-id",
