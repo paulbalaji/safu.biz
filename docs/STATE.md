@@ -10,10 +10,68 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #249](https://github.com/paulbalaji/safu.biz/pull/249), source `30f01cea06168388ef718fc3fadc954acb4d84d4`, main `4cdb7e2e77ae872b1529481d0195df27cf699bec`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #249](https://github.com/paulbalaji/safu.biz/pull/249), main `4cdb7e2e77ae872b1529481d0195df27cf699bec`, tree `32f0247d215dfa7ea0cd05c057ae1479610260f8`, Worker `5c176a30-fbf1-4498-8927-acd2530c3b91` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #249 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+| CI baseline | [PR #250](https://github.com/paulbalaji/safu.biz/pull/250), source `b6ce5ce551a5576e017d774de583d102c1beeb22`, main `911c8b42d49681ecb5d98e161254cd81879520c6`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #250](https://github.com/paulbalaji/safu.biz/pull/250), main `911c8b42d49681ecb5d98e161254cd81879520c6`, tree `3678ed760207386cc98c1e7cf4c3a4b4e61d5fc2`, Worker `ce811a30-8b66-4a1d-8966-37a41c2d259a` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #250 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0. The tooling refresh below remains under qualification.                                                                          |
+
+### Tooling security refresh under qualification
+
+The repository updates pnpm to 12.15.0, cf to 1.0.0-beta.23 and Wrangler to
+4.153.0. The published Cloudflare CLI bundles contain Undici 7.30.1 and Zod
+4.6.6, including the reviewed fixes; an external dependency override alone did
+not replace the older bundled implementations. This identifies affected local
+tooling, without establishing exploitation or exposure in the deployed Worker.
+Node remains on the patched 26.12.1 release.
+
+The one-day dependency quarantine remains enabled. Six exact version exceptions
+cover these reviewed CLI releases and their required Miniflare, runtime-types,
+config and build-output-utils versions. No package-wide or wildcard exemption
+is added. The Site manifest changes its protected quality fingerprint; only
+that fingerprint and the explicit CI migration pair change, retaining the
+original scan scope and zero accepted findings. Four overrides for retired
+Miniflare/config versions are removed; the new dependencies naturally resolve
+to patched Undici 7.30.1 and Zod 4.6.6. The compiler temporary-file and AJV URI
+parser overrides remain.
+
+The installed CLI sources matched all 272 selected published source files
+(28,503,111 bytes), including the reviewed fixes. The frozen install, required
+checks, forced build and all 5,128 Vitest cases passed. The package audit reported
+zero known advisories across 591 dependencies. The actual owned Geth / Worker /
+SQLite / CLI-reference / API Kit inner-failure consumer also passed with the new
+Wrangler and Workerd graph: 163 RPC attempts, nine traces, eighteen HTTP calls
+and all six recorded children closed. This remains local owned qualification.
+CI and merged-build evidence are pending. An unchanged runtime build will retain
+the existing App deployment rather than imply that a tools-only change requires
+a new Worker.
+
+Primary release notes: [pnpm 12.15.0](https://github.com/pnpm/pnpm/releases/tag/v12.15.0),
+[Wrangler 4.153.0](https://github.com/cloudflare/workers-sdk/releases/tag/wrangler@4.153.0)
+and the [Node security release](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases).
+The [pnpm age policy](https://pnpm.io/settings/dependency-resolution#minimumreleaseageexclude)
+supports exact version exceptions.
+
+### Closed release #250
+
+Compact asset rows align names, native-asset details and expanded addresses.
+At the narrowest widths, smaller logos and tighter spacing preserve room for
+balances and Send controls without changing fonts, exact quantities or actions.
+The Overview check accepts the intended compact icon sizes while retaining its
+existing recovery, ranking and native navigation assertions.
+
+The current Assets and Overview campaigns passed in Chromium and WebKit,
+generating 100 images. Twenty-two selected frames passed independent visual
+review. Earlier wrapping failures and a Linux CI spacing failure were preserved;
+the corrected source passed all 5,128 Vitest cases, required checks, the forced
+build and sixteen source plus sixteen distinct main CI checks.
+
+The merged build matched 724 source files and 296 output roles. Normal prebuilt
+delivery passed 158 operator GETs: nine before, nine after and 140 matching asset
+responses totaling 3,414,894 bytes across four origins, with one App CLI and zero
+Marketing CLI. Independent operational and terminal reviews passed. Original
+retained data, proposal, fixed expiry and protected settings stayed unchanged.
+Native/API routes and publishers remain disabled. These controlled browser
+results do not establish complete hosted route parity or physical device fit.
 
 ### Closed release #249
 
