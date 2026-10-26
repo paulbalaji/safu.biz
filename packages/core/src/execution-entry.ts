@@ -19,7 +19,7 @@ import {
 import { readExecutionLookup, type ExecutionReadClient } from "./execution-outcome.js";
 import { SafeReadError } from "./rpc.js";
 import { executionReferenceSchema } from "./browser-execution.js";
-import { assertSafeExecutionReceipt } from "./execution.js";
+import { readSafeExecutionOutcome } from "./execution.js";
 import { attestSafeRuntime } from "./attestation.js";
 
 /** Explicit owned-only first profile. This is not remote provider capability attestation. */
@@ -39,7 +39,8 @@ const data = z.custom<Hex>((v) => typeof v === "string" && /^0x(?:[0-9a-fA-F]{2}
 const address = z.lazy(() => safeStateSchema.shape.safe);
 const traceSchema = z.strictObject({
   kind: z.literal("safu.mined-entry-context.v1"),
-  faulted: z.literal(false),
+  faulted: z.boolean(),
+  collectorFault: z.literal(false),
   error: z.null(),
   blockHash: hash,
   txHash: hash,
@@ -74,7 +75,7 @@ export const nativeExecutedTransactionDetailSchema = z.lazy(() =>
     proposer: z.null(),
     proposedByDelegate: z.null(),
     isExecuted: z.literal(true),
-    isSuccessful: z.literal(true),
+    isSuccessful: z.boolean(),
     ethGasPrice: z
       .string()
       .regex(/^(0|[1-9][0-9]*)$/)
@@ -90,9 +91,9 @@ export const nativeExecutedTransactionDetailSchema = z.lazy(() =>
   }),
 );
 export const EXECUTION_DETAIL_ENTRY_TRACER = String.raw`{
- steps:0, entry:null, thresholdRead:null, faulted:false,
+ steps:0, entry:null, thresholdRead:null, faulted:false, collectorFault:false,
  fault:function(){this.faulted=true;},
- step:function(log,db){
+ step:function(log,db){try{
   if(++this.steps>50000)throw new Error("context-step-limit");
   if(this.entry===null){
    var safe=log.contract.getAddress(),s0=toHex(db.getState(safe,toWord("0x00")));
@@ -105,9 +106,10 @@ export const EXECUTION_DETAIL_ENTRY_TRACER = String.raw`{
      toHex(log.contract.getAddress())===this.entry.safe&&log.stack.peek(0).toString(10)==="4"){
    this.thresholdRead={value:toHex(db.getState(log.contract.getAddress(),toWord("0x04"))),depth:log.getDepth()};
   }
+  }catch(error){this.collectorFault=true;throw error;}
  },
  result:function(ctx){
-  return {kind:"safu.mined-entry-context.v1",faulted:this.faulted,
+  return {kind:"safu.mined-entry-context.v1",faulted:this.faulted,collectorFault:this.collectorFault,
    blockHash:typeof ctx.blockHash==="undefined"?null:toHex(ctx.blockHash),
    txHash:typeof ctx.txHash==="undefined"?null:toHex(ctx.txHash),
    txIndex:typeof ctx.txIndex==="number"?ctx.txIndex:null,
@@ -128,6 +130,7 @@ export type VerifiedExecutedTransaction = {
   blockNumber: number;
   blockTimestamp: string;
   historicalThreshold: number;
+  isSuccessful: boolean;
   ethGasPrice: string | null;
 };
 export class ExecutionEvidenceUnavailable extends Error {
@@ -166,7 +169,8 @@ async function evidenceRead<T>(read: () => Promise<T>, signal: AbortSignal): Pro
   }
 }
 
-/** Never returns pending/false, current quorum, finality, or a cached execution truth. */
+/** Execution is proven true; success or inner failure comes only from matching canonical outcomes.
+ * Never returns pending/unexecuted, current quorum, finality, or cached execution truth. */
 export async function readOwnedVerifiedExecutedTransaction(
   input: SafeProposal,
   transactionHashInput: Hex,
@@ -286,7 +290,13 @@ export async function readOwnedVerifiedExecutedTransaction(
       removed === undefined ? log : { ...log, removed },
     ),
   };
-  evidence(() => assertSafeExecutionReceipt(proposal, attestation.version, lookupReceipt));
+  const outcome = evidence(() =>
+    readSafeExecutionOutcome(proposal, attestation.version, lookupReceipt),
+  );
+  requireFact(outcome.status === "included" || outcome.status === "inner-failure");
+  // A handled inner VM fault may produce Safe ExecutionFailure while the outer
+  // receipt and trace context succeed. Success retains the original no-fault gate.
+  requireFact(!value.faulted || outcome.status === "inner-failure");
   signal.throwIfAborted();
   const fresh = await evidenceRead(
     () => client.getTransactionReceipt({ hash: transactionHash }),
@@ -299,7 +309,10 @@ export async function readOwnedVerifiedExecutedTransaction(
       fresh.transactionIndex === index &&
       fresh.status === "success",
   );
-  evidence(() => assertSafeExecutionReceipt(proposal, attestation.version, fresh));
+  const freshOutcome = evidence(() =>
+    readSafeExecutionOutcome(proposal, attestation.version, fresh),
+  );
+  requireFact(freshOutcome.status === outcome.status);
   signal.throwIfAborted();
   const canonical = await evidenceRead(
     () => client.getBlock({ blockNumber: block.number, includeTransactions: false }),
@@ -319,6 +332,7 @@ export async function readOwnedVerifiedExecutedTransaction(
     blockNumber: Number(block.number),
     blockTimestamp: block.timestamp.toString(),
     historicalThreshold: Number(threshold),
+    isSuccessful: outcome.status === "included",
     ethGasPrice: lookup.transaction.gasPrice ?? null,
   };
 }

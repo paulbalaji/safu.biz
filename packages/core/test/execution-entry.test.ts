@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
@@ -17,8 +18,10 @@ import {
   createProposal,
   encodeExecuteTransaction,
   ExecutionEvidenceUnavailable,
+  EXECUTION_DETAIL_ENTRY_TRACER,
   readOwnedVerifiedExecutedTransaction,
   UnsupportedSafeRuntimeError,
+  type SafeProposal,
 } from "../src/index.js";
 
 // Controlled RPC evidence tests. Actual contract execution and Geth tracing are
@@ -91,10 +94,11 @@ const proposal = createProposal({
 const packed: Hex = numberToHex(27, { size: 65 });
 const input = encodeExecuteTransaction(proposal, packed);
 
-function rawTrace() {
+function rawTrace(subject: SafeProposal = proposal) {
   return {
     kind: "safu.mined-entry-context.v1",
     faulted: false,
+    collectorFault: false,
     error: null,
     blockHash,
     txHash: transactionHash,
@@ -102,7 +106,7 @@ function rawTrace() {
     blockNumber: 7,
     from: executor.toLowerCase(),
     to: safe.toLowerCase(),
-    input,
+    input: subject === proposal ? input : encodeExecuteTransaction(subject, packed),
     value: "0",
     entry: {
       safe: safe.toLowerCase(),
@@ -116,7 +120,18 @@ function rawTrace() {
     thresholdRead: { value: numberToHex(1, { size: 32 }), depth: 2 },
   };
 }
+type OutcomeFixture =
+  | "included"
+  | "inner-failure"
+  | "missing"
+  | "ambiguous"
+  | "wrong-hash"
+  | "removed";
 type Options = {
+  proposal?: SafeProposal;
+  outcome?: OutcomeFixture;
+  freshOutcome?: OutcomeFixture;
+  receiptStatus?: "0x0" | "0x1";
   trace?: (trace: ReturnType<typeof rawTrace>) => unknown;
   head?: bigint;
   targetIndex?: number;
@@ -127,7 +142,9 @@ type Options = {
 };
 function fixture(options: Options = {}) {
   const calls: string[] = [];
-  let headerReads = 0;
+  let headerReads = 0,
+    receiptReads = 0;
+  const subject = options.proposal ?? proposal;
   const targetIndex = options.targetIndex ?? 1;
   const tx = {
     hash: transactionHash,
@@ -138,7 +155,7 @@ function fixture(options: Options = {}) {
     to: safe.toLowerCase(),
     gas: numberToHex(500000),
     gasPrice: "0x2",
-    input,
+    input: subject === proposal ? input : encodeExecuteTransaction(subject, packed),
     nonce: "0x1",
     value: "0x0",
     type: "0x0",
@@ -154,7 +171,7 @@ function fixture(options: Options = {}) {
     transactionIndex: numberToHex(targetIndex),
     logIndex: "0x0",
     removed: false,
-    topics: [toEventSelector("ExecutionSuccess(bytes32,uint256)"), proposal.safeTxHash],
+    topics: [toEventSelector("ExecutionSuccess(bytes32,uint256)"), subject.safeTxHash],
     data: numberToHex(0, { size: 32 }),
   };
   const receipt = {
@@ -170,7 +187,7 @@ function fixture(options: Options = {}) {
     effectiveGasPrice: "0x2",
     logs: [log],
     logsBloom: "0x" + "00".repeat(256),
-    status: "0x1",
+    status: options.receiptStatus ?? "0x1",
     type: "0x0",
   };
   const header = {
@@ -216,7 +233,30 @@ function fixture(options: Options = {}) {
           calls.push(method);
           if (method === "eth_chainId") return "0x539";
           if (method === "eth_getTransactionByHash") return tx;
-          if (method === "eth_getTransactionReceipt") return receipt;
+          if (method === "eth_getTransactionReceipt") {
+            receiptReads += 1;
+            const outcome =
+              receiptReads === 1
+                ? (options.outcome ?? "included")
+                : (options.freshOutcome ?? options.outcome ?? "included");
+            const failure = {
+              ...log,
+              topics: [toEventSelector("ExecutionFailure(bytes32,uint256)"), subject.safeTxHash],
+            };
+            const logs =
+              outcome === "missing"
+                ? []
+                : outcome === "ambiguous"
+                  ? [log, failure]
+                  : outcome === "wrong-hash"
+                    ? [{ ...failure, topics: [failure.topics[0], alternateHash] }]
+                    : outcome === "removed"
+                      ? [{ ...failure, removed: true }]
+                      : outcome === "inner-failure"
+                        ? [failure]
+                        : [log];
+            return { ...receipt, logs };
+          }
           if (method === "eth_blockNumber") return numberToHex(options.head ?? 10n);
           if (method === "eth_getBlockByHash") return { ...header, transactions };
           if (method === "eth_getBlockByNumber") {
@@ -238,7 +278,7 @@ function fixture(options: Options = {}) {
       signal.throwIfAborted();
       calls.push("debug_traceTransaction");
       options.afterTrace?.();
-      return options.trace ? options.trace(rawTrace()) : rawTrace();
+      return options.trace ? options.trace(rawTrace(subject)) : rawTrace(subject);
     },
   });
   return { client, calls };
@@ -254,6 +294,7 @@ describe("owned transaction entry evidence", () => {
       new AbortController().signal,
     );
     expect(result.historicalThreshold).toBe(1);
+    expect(result.isSuccessful).toBe(true);
     expect(result.blockHash).toBe(blockHash);
     expect(result.proposal).toEqual(proposal);
     expect(calls).toEqual([
@@ -267,6 +308,170 @@ describe("owned transaction entry evidence", () => {
       "eth_getTransactionReceipt",
       "eth_getBlockByNumber",
     ]);
+  });
+
+  it("returns executed inner failure only after the same fresh canonical outcome", async () => {
+    const subject = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, safeTxGas: "100000" },
+    });
+    const { client, calls } = fixture({
+      proposal: subject,
+      outcome: "inner-failure",
+      trace: (value) => ({ ...value, faulted: true }),
+    });
+    const result = await readOwnedVerifiedExecutedTransaction(
+      subject,
+      transactionHash,
+      client,
+      new AbortController().signal,
+    );
+    expect(result.isSuccessful).toBe(false);
+    expect(result.proposal).toEqual(subject);
+    expect(result.historicalThreshold).toBe(1);
+    expect(calls).toHaveLength(9);
+    expect(calls.filter((method) => method === "debug_traceTransaction")).toHaveLength(1);
+    expect(calls.filter((method) => method === "eth_getTransactionReceipt")).toHaveLength(2);
+  });
+  it.each<Options>([
+    { outcome: "missing" },
+    { outcome: "ambiguous" },
+    { outcome: "wrong-hash" },
+    { outcome: "removed" },
+    { outcome: "inner-failure", freshOutcome: "included" },
+    { outcome: "included", freshOutcome: "inner-failure" },
+  ])("refuses unavailable or disagreeing Safe outcomes (%j)", async (options) => {
+    const { client } = fixture(options);
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionEvidenceUnavailable);
+  });
+
+  it.each([
+    (value: ReturnType<typeof rawTrace>) => ({ ...value, faulted: true, collectorFault: true }),
+    (value: ReturnType<typeof rawTrace>) => ({ ...value, faulted: true, entry: null }),
+    (value: ReturnType<typeof rawTrace>) => ({ ...value, faulted: true, thresholdRead: null }),
+  ])("never waives failed or incomplete witness collection for inner failure", async (trace) => {
+    const { client } = fixture({ outcome: "inner-failure", trace });
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionEvidenceUnavailable);
+  });
+  it("keeps actual fixed-tracer witness and step-cap failures separate from EVM faults", () => {
+    const method = z.custom<(log?: unknown, db?: unknown) => void>(
+      (value) => typeof value === "function",
+    );
+    const schema = z
+      .object({
+        steps: z.number(),
+        faulted: z.boolean(),
+        collectorFault: z.boolean(),
+        entry: z.unknown(),
+        thresholdRead: z.unknown(),
+        fault: method,
+        step: method,
+      })
+      .passthrough();
+    const make = () =>
+      schema.parse(
+        runInNewContext("(" + EXECUTION_DETAIL_ENTRY_TRACER + ")", {}, { timeout: 1000 }),
+      );
+    const evm = make();
+    evm.fault();
+    expect({ faulted: evm.faulted, collectorFault: evm.collectorFault }).toEqual({
+      faulted: true,
+      collectorFault: false,
+    });
+    const witness = make();
+    expect(() =>
+      witness.step(
+        {
+          contract: {
+            getAddress: () => {
+              throw new Error("controlled-witness");
+            },
+          },
+        },
+        {},
+      ),
+    ).toThrow("controlled-witness");
+    expect({ faulted: witness.faulted, collectorFault: witness.collectorFault }).toEqual({
+      faulted: false,
+      collectorFault: true,
+    });
+    const capped = make();
+    capped.steps = 50000;
+    expect(() => capped.step({}, {})).toThrow("context-step-limit");
+    expect({ faulted: capped.faulted, collectorFault: capped.collectorFault }).toEqual({
+      faulted: false,
+      collectorFault: true,
+    });
+  });
+  it("still refuses a faulted trace for a reported successful Safe outcome", async () => {
+    const { client } = fixture({ trace: (value) => ({ ...value, faulted: true }) });
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionEvidenceUnavailable);
+  });
+  it("does not relax entry-runtime attestation for an inner failure", async () => {
+    const { client } = fixture({
+      outcome: "inner-failure",
+      trace: (value) => ({
+        ...value,
+        faulted: true,
+        entry: { ...value.entry, singletonCode: "0x" + "00".repeat(110) },
+      }),
+    });
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(UnsupportedSafeRuntimeError);
+  });
+  it("refuses an outer trace error even with a matching Safe failure log", async () => {
+    const { client } = fixture({
+      outcome: "inner-failure",
+      trace: (value) => ({ ...value, error: "execution reverted", faulted: true }),
+    });
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionEvidenceUnavailable);
+  });
+  it("does not turn an outer revert into executed inner failure", async () => {
+    const { client, calls } = fixture({ outcome: "inner-failure", receiptStatus: "0x0" });
+    await expect(
+      readOwnedVerifiedExecutedTransaction(
+        proposal,
+        transactionHash,
+        client,
+        new AbortController().signal,
+      ),
+    ).rejects.toBeInstanceOf(ExecutionEvidenceUnavailable);
+    expect(calls).not.toContain("debug_traceTransaction");
   });
   it.each([
     (trace: ReturnType<typeof rawTrace>) => ({ ...trace, blockHash: null }),

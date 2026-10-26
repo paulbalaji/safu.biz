@@ -10,10 +10,31 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #247](https://github.com/paulbalaji/safu.biz/pull/247), source `3b0b974406fe8d4688995e8f937f6e9d4358b906`, main `44369b33f8f69d7097a99629ef05d862dd2ff568`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #247](https://github.com/paulbalaji/safu.biz/pull/247), main `44369b33f8f69d7097a99629ef05d862dd2ff568`, tree `6402e256e327dce49f3def7f865e5e40a0944a5b`, Worker `c1c89758-dcba-49df-bbd8-69cb8b54bf28` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #247 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #248](https://github.com/paulbalaji/safu.biz/pull/248), source `2384b944aeb0220a55cb258de06e9064b0323c22`, main `6e312fbb45c714938f8a835aee76fcb3acfacf58`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #248](https://github.com/paulbalaji/safu.biz/pull/248), main `6e312fbb45c714938f8a835aee76fcb3acfacf58`, tree `b84e46caf43fac5a4bab4b92aa235b5f8ad2067b`, Worker `0e1fc8ec-0310-47ef-b77b-af5f76e5816e` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #248 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #248
+
+Assets and Settings use the existing quiet import-completion treatment when
+idle; pending work, errors and recovery remain visible. Owner rows drop their
+decorative divider while keeping action borders, spacing and focus. A dated
+hosted Settings and Address book reference supplement records its limited scope.
+
+The account and Assets campaigns passed in Chromium and WebKit. They generated
+90 images; 23 selected images passed independent visual review. Account results,
+Assets request budgets and existing geometry/refusal checks remained unchanged.
+Required checks, all 5,111 Vitest cases, the forced build and all sixteen source
+and sixteen distinct main CI checks passed. The merged build matched 724 source
+files and 296 output roles.
+
+Normal prebuilt delivery passed 158 operator GETs: nine before, nine after and
+140 matching asset responses totaling 3,413,124 bytes across four origins, with
+one App CLI and zero Marketing CLI. Independent operational and terminal reviews
+passed. Original retained data, proposal, fixed expiry and protected settings
+remained unchanged. Native/API and publishers remain disabled; full hosted
+parity, live holdings and physical devices remain separate gates.
 
 ### Closed release #247
 
