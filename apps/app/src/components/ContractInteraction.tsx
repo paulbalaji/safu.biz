@@ -75,6 +75,8 @@ export function ContractInteraction({
     }
   }, [draft.evidence]);
   const selected = choices.find((entry) => entry.signature === draft.signature);
+  const hasIntegerInputs =
+    selected?.supported && selected.inputs.some((input) => /^u?int[0-9]*$/.test(input.type));
   const unavailable = choices.filter((entry) => !entry.supported);
   let automaticKey: string | undefined;
   try {
@@ -357,9 +359,15 @@ export function ContractInteraction({
                 {selected.inputs.length === 0 && (
                   <p className="field-note">This function has no inputs.</p>
                 )}
+                {hasIntegerInputs && (
+                  <p className="field-note contract-integer-note" id="contract-integer-note">
+                    Integer inputs use raw units. No token-decimal conversion.
+                  </p>
+                )}
                 {selected.inputs.map((input) => {
                   const id = `contract-argument-${input.index}`;
                   const value = draft.values[input.index];
+                  const isInteger = /^u?int[0-9]*$/.test(input.type);
                   return (
                     <div className="contract-field" key={input.index}>
                       <label htmlFor={id}>
@@ -401,18 +409,16 @@ export function ContractInteraction({
                           spellCheck={false}
                           autoComplete="off"
                           required
-                          aria-describedby={`${id}-note`}
+                          aria-describedby={isInteger ? "contract-integer-note" : `${id}-note`}
                         />
                       )}
-                      {input.type !== "bool" && (
+                      {input.type !== "bool" && !isInteger && (
                         <p className="field-note" id={`${id}-note`}>
                           {input.type === "string"
                             ? "Text is preserved exactly, including whitespace."
                             : input.type.startsWith("bytes")
                               ? "Hex bytes starting with 0x. No text conversion."
-                              : input.type === "address"
-                                ? "Full address. Mixed-case addresses require the correct checksum."
-                                : "Raw integer. No token-decimal conversion."}
+                              : "Full address. Mixed-case addresses require the correct checksum."}
                         </p>
                       )}
                     </div>

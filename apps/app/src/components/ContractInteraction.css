@@ -50,6 +50,9 @@
 .contract-inputs > .contract-field + .contract-field {
   margin-top: var(--space-4);
 }
+.contract-integer-note {
+  margin: 0 0 var(--space-3);
+}
 .contract-error,
 .contract-note {
   padding: var(--space-3) var(--space-4);
@@ -95,7 +98,6 @@
 .contract-submit {
   margin-top: var(--space-6);
   padding-top: var(--space-5);
-  border-top: 1px solid var(--border-subtle);
 }
 .contract-submit > p {
   max-width: 60ch;

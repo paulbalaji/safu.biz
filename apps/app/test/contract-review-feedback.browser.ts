@@ -336,10 +336,26 @@ async function compose(page: Page) {
   await page.getByTestId("contract-target").fill(target);
   await page.getByTestId("lookup-contract-functions").click();
   await page.getByTestId("contract-function").selectOption(signature);
+  const integerNote = page.locator("#contract-integer-note");
+  assert.equal(await integerNote.count(), 1);
+  assert.equal(await integerNote.isVisible(), true);
+  assert.equal(
+    await integerNote.innerText(),
+    "Integer inputs use raw units. No token-decimal conversion.",
+  );
+  assert.equal(
+    await page
+      .locator(".contract-submit")
+      .evaluate((node) => getComputedStyle(node).borderTopWidth),
+    "0px",
+  );
   await Array.from({ length: 8 }, (_, index) => index).reduce<Promise<void>>(
     async (previous, index) => {
       await previous;
-      await page.getByTestId(`contract-argument-${index}`).fill("7");
+      const argument = page.getByTestId(`contract-argument-${index}`);
+      assert.equal(await argument.getAttribute("aria-describedby"), "contract-integer-note");
+      assert.equal(await argument.locator("..").locator(":scope > .field-note").count(), 0);
+      await argument.fill("7");
     },
     Promise.resolve(),
   );
