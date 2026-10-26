@@ -17,7 +17,7 @@ env:
   TURBO_TEAMID: ""
   TURBO_TELEMETRY_DISABLED: "1"
   # Reviewed Site Wrangler-pin migration: retain scanner, lint-tool pins, zero findings and complete owned-source coverage.
-  SAFU_QUALITY_POLICY_MIGRATION: "009cf9dc5f90e5f285d5c6da3e026d396671c06eb5029d52f8811cdee42ce832:2d15abde6e3cf59ab9337e206c7d4ea8eeb2fdfd7f6b54f4467c200a3f5c8bce"
+  SAFU_QUALITY_POLICY_MIGRATION: "2d15abde6e3cf59ab9337e206c7d4ea8eeb2fdfd7f6b54f4467c200a3f5c8bce:47de168ae2577065f33190fd56f0b0d4f9ffd355ca7dfc3d95870dad14b7dc9d"
 jobs:
   verify:
     name: verify
@@ -70,7 +70,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -175,7 +175,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install JavaScript dependencies without changing the lock
@@ -211,7 +211,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install JavaScript dependencies without changing the lock
@@ -251,7 +251,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install JavaScript dependencies without changing the lock
@@ -311,7 +311,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -359,7 +359,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -437,7 +437,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -487,7 +487,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -536,7 +536,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -593,7 +593,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
@@ -646,7 +646,7 @@ jobs:
       - name: Install pinned pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
         with:
-          version: 12.14.0
+          version: 12.15.0
           run_install: false
           cache: false
       - name: Install pinned Foundry
