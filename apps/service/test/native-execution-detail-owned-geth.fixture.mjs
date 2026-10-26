@@ -42,10 +42,18 @@ import {
 assert.equal(process.version, "v26.12.1");
 assert.equal(process.argv.length, 3);
 assert(
-  ["--execution-detail", "--execution-detail-inner-failure"].includes(process.argv[2]),
+  [
+    "--execution-detail",
+    "--execution-detail-inner-failure",
+    "--execution-detail-safe130l2",
+  ].includes(process.argv[2]),
   "Explicit owned profile required before any launch",
 );
-const innerFailureProfile = process.argv[2] === "--execution-detail-inner-failure";
+const safe130L2Profile = process.argv[2] === "--execution-detail-safe130l2";
+const innerFailureProfile =
+  safe130L2Profile || process.argv[2] === "--execution-detail-inner-failure";
+const runtimeVersion = safe130L2Profile ? "1.3.0" : "1.5.0";
+const executionProfile = safe130L2Profile ? "owned-geth-path-safe130l2-v1" : "owned-geth-path-v7";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const reportPath = process.env.SAFU_NATIVE_EXECUTION_DETAIL_REPORT;
 const manifestPath = process.env.SAFU_NATIVE_GETH_MANIFEST;
@@ -108,9 +116,25 @@ const binary = await stable(geth, 80 * 1024 * 1024);
 assert.equal(binary.length, 59270818);
 assert.equal(sha(binary), "a08c44a3bf9b23fb0b9e492294c8a2c6494a37a6fc54016f6e35508332f51b44");
 const directory = await mkdtemp(join(tmpdir(), "safu-native-owned-detail-"));
-const artifact = (name) => join(root, `contracts/artifacts/safe-1.5.0/${name}.json`);
-const safeArtifact = JSON.parse((await stable(artifact("Safe"), 1024 * 1024)).toString());
-const proxyArtifact = JSON.parse((await stable(artifact("SafeProxy"), 1024 * 1024)).toString());
+const artifact = (name) =>
+  join(
+    root,
+    `contracts/artifacts/safe-${runtimeVersion}/${safe130L2Profile ? (name === "Safe" ? "GnosisSafeL2" : "GnosisSafeProxy") : name}.json`,
+  );
+const safeArtifactBytes = await stable(artifact("Safe"), 1024 * 1024);
+const proxyArtifactBytes = await stable(artifact("SafeProxy"), 1024 * 1024);
+if (safe130L2Profile) {
+  assert.equal(
+    sha(safeArtifactBytes),
+    "1e0b8f7e373a4e0568375a4038edd48dbc1611a2f8d8ddb556c7c3032a6fdeea",
+  );
+  assert.equal(
+    sha(proxyArtifactBytes),
+    "c471f8d4ab81d290c7872cae0c8d1ac55fb5e47476f6e01225b8bcfa07421ddf",
+  );
+}
+const safeArtifact = JSON.parse(safeArtifactBytes.toString());
+const proxyArtifact = JSON.parse(proxyArtifactBytes.toString());
 const cli = join(root, "apps/cli/dist/index.js"),
   workerEntry = join(root, "apps/service/test/native-execution-detail.worker.ts");
 const require = createRequire(import.meta.url),
@@ -1019,7 +1043,7 @@ try {
         FIXTURE_EXECUTION_DETAIL: "1",
         SAFU_NATIVE_COORDINATION_ENABLED: "1",
         SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
-        SAFU_NATIVE_EXECUTION_PROFILE: "owned-geth-path-v7",
+        SAFU_NATIVE_EXECUTION_PROFILE: executionProfile,
         NATIVE_COORDINATION_API_KEY: key,
         SAFU_NATIVE_COORDINATION_SCOPES_JSON: JSON.stringify(
           [safeA, safeB].map((safe) => ({ chainId: 1337, safe })),
@@ -1055,8 +1079,11 @@ try {
   let basicFailureState = null;
   if (innerFailureProfile) {
     assert.equal(basicReceipt.status, "success");
-    assert.equal(readSafeExecutionOutcome(basic, "1.5.0", basicReceipt).status, "inner-failure");
-    assert.throws(() => assertSafeExecutionReceipt(basic, "1.5.0", basicReceipt));
+    assert.equal(
+      readSafeExecutionOutcome(basic, runtimeVersion, basicReceipt).status,
+      "inner-failure",
+    );
+    assert.throws(() => assertSafeExecutionReceipt(basic, runtimeVersion, basicReceipt));
     // Fixture-only post-state oracles; canonical entry context still comes from Core's hash-bound trace.
     const threshold = await client.readContract({
       address: safeA,
@@ -1077,7 +1104,7 @@ try {
       nonceAfter: nonce.toString(),
       safeTxGas: basic.transaction.safeTxGas,
     };
-  } else assertSafeExecutionReceipt(basic, "1.5.0", basicReceipt);
+  } else assertSafeExecutionReceipt(basic, runtimeVersion, basicReceipt);
   phase = "real-same-block-threshold";
   const lower = proposal(
       safeB,
@@ -1106,7 +1133,7 @@ try {
   ]);
   const retainedReceipt = retainedReceipts[2];
   assert.equal(retainedReceipt.transactionIndex, 2);
-  assertSafeExecutionReceipt(retained, "1.5.0", retainedReceipt);
+  assertSafeExecutionReceipt(retained, runtimeVersion, retainedReceipt);
   assert.equal(
     await client.readContract({ address: safeB, abi: thresholdABI, functionName: "getThreshold" }),
     2n,
@@ -1120,21 +1147,28 @@ try {
     return "0x60" + size + "600c60003960" + size + "6000f3" + runtime.slice(2);
   }
   const writer = await deploy("SlotWriter", creation(writerRuntime));
-  const fakeSuccess =
-    "60045450600554507f" +
-    fakeCandidate.safeTxHash.slice(2) +
-    "7f" +
-    toEventSelector("ExecutionSuccess(bytes32,uint256)").slice(2) +
-    "60206000a2600160005260206000f3";
+  // Both counterexamples emit a syntactically valid version-specific matching
+  // success event; unsupported runtime, rather than wrong event ABI, must refuse.
+  const fakeSuccess = safe130L2Profile
+    ? "60045450600554507f" +
+      fakeCandidate.safeTxHash.slice(2) +
+      "6000527f" +
+      toEventSelector("ExecutionSuccess(bytes32,uint256)").slice(2) +
+      "60406000a1600160005260206000f3"
+    : "60045450600554507f" +
+      fakeCandidate.safeTxHash.slice(2) +
+      "7f" +
+      toEventSelector("ExecutionSuccess(bytes32,uint256)").slice(2) +
+      "60206000a2600160005260206000f3";
   const restorePC = 7 + fakeSuccess.length / 2;
-  assert.equal(restorePC, 96);
+  assert.equal(restorePC, safe130L2Profile ? 99 : 96);
   const fakeRuntime =
     "0x3660401460" +
     restorePC.toString(16).padStart(2, "0") +
     "57" +
     fakeSuccess +
     "5b60003560005560203560045500";
-  assert.equal((fakeRuntime.length - 2) / 2, 110);
+  assert.equal((fakeRuntime.length - 2) / 2, safe130L2Profile ? 113 : 110);
   const fakeSingleton = await deploy("FakeSingleton", creation(fakeRuntime));
   const install = proposal(
       safeA,
@@ -1168,7 +1202,7 @@ try {
   ]);
   const fakeReceipt = fakeReceipts[1];
   assert.equal(fakeReceipt.transactionIndex, 1);
-  assertSafeExecutionReceipt(fakeCandidate, "1.5.0", fakeReceipt);
+  assertSafeExecutionReceipt(fakeCandidate, runtimeVersion, fakeReceipt);
   assert.equal(
     getAddress(
       "0x" +
@@ -1325,7 +1359,7 @@ try {
     currentPendingStill501: true,
     thresholdAtEntry: 1,
     thresholdAtEnd: 2,
-    fakeRuntimeBytes: 110,
+    fakeRuntimeBytes: safe130L2Profile ? 113 : 110,
   };
 } catch (error) {
   failure = {
@@ -1401,9 +1435,22 @@ assert(
 const report = normalize({
   passed: !failure,
   failure,
-  profile: innerFailureProfile
-    ? "owned-geth-native-inner-failure-cli-apikit.v1"
-    : "owned-geth-native-detail-cli-apikit.v1",
+  profile: safe130L2Profile
+    ? "owned-geth-native-safe130l2-inner-failure-cli-apikit.v1"
+    : innerFailureProfile
+      ? "owned-geth-native-inner-failure-cli-apikit.v1"
+      : "owned-geth-native-detail-cli-apikit.v1",
+  ...(safe130L2Profile
+    ? {
+        runtimeQualification: {
+          version: runtimeVersion,
+          variant: "SafeL2",
+          executedOutcomeABI: "unindexed",
+          transactionInputEvidence:
+            "Full signed transaction bytes remain in rpcLedger eth_sendRawTransaction params; transaction summaries retain input byte length and keccak256.",
+        },
+      }
+    : {}),
   durationMs: Date.now() - started,
   limits,
   setupCalls,
@@ -1424,7 +1471,13 @@ const report = normalize({
   rpcAccountingScope:
     "setupCalls/workerCalls and requestBytes count scheduled attempts before the bounded queue; rpcLedger records dispatched fetches only. peakRPC counts acquired physical slots; queuedRPCPeak is separate. No external error message is retained.",
   processes: processEvidence,
-  transactions,
+  transactions: safe130L2Profile
+    ? transactions.map(({ input, ...transaction }) => ({
+        ...transaction,
+        inputBytes: (input.length - 2) / 2,
+        inputHash: keccak256(input),
+      }))
+    : transactions,
   receiptFacts,
   traceFiles: traceFiles.map(({ context: _context, ...d }) => d),
   checkpoints,

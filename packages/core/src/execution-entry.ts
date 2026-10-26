@@ -176,9 +176,12 @@ export async function readOwnedVerifiedExecutedTransaction(
   transactionHashInput: Hex,
   client: OwnedExecutionDetailClient,
   signal: AbortSignal,
+  runtimeProfile: "safe-1.5.0" | "safe-l2-1.3.0" = "safe-1.5.0",
 ): Promise<VerifiedExecutedTransaction> {
   const proposal = parseProposal(input),
     p = OWNED_EXECUTION_DETAIL_PROFILE;
+  requireFact(runtimeProfile === "safe-1.5.0" || runtimeProfile === "safe-l2-1.3.0");
+  const expectedVersion = runtimeProfile === "safe-l2-1.3.0" ? "1.3.0" : "1.5.0";
   const { transactionHash } = executionReferenceSchema.parse({
     chainId: proposal.chainId,
     safe: proposal.safe,
@@ -263,7 +266,7 @@ export async function readOwnedVerifiedExecutedTransaction(
   requireFact(threshold > 0n && threshold <= 256n);
   const attestation = await attestSafeRuntime({
     safe: proposal.safe,
-    expectedVersion: "1.5.0",
+    expectedVersion,
     blockNumber: block.number,
     signal,
     client: {
@@ -284,6 +287,7 @@ export async function readOwnedVerifiedExecutedTransaction(
       },
     },
   });
+  requireFact(runtimeProfile !== "safe-l2-1.3.0" || attestation.variant === "SafeL2");
   const lookupReceipt = {
     ...lookup.receipt,
     logs: lookup.receipt.logs.map(({ removed, ...log }) =>

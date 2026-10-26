@@ -2474,3 +2474,30 @@ it("recomputes the full canonical Safe hash at the HTTP detail projection bounda
   expect(f.verifyExecution).not.toHaveBeenCalled();
   expect(f.database.statements).toBe(0);
 });
+
+it.each(["owned-geth-path-safe130l2-v1", "unqualified-profile"])(
+  "preserves501 instead of falling back to1.5 for %s",
+  async (profile) => {
+    const subject = createProposal({
+      chainId: 1337,
+      safe: coordinationSafe,
+      transaction: { ...coordinationProposal().transaction, safeTxGas: "100000" },
+    });
+    const client = executionEvidenceClient(subject, "inner-failure");
+    await expect(
+      verifyNativeExecutedTransaction(
+        subject,
+        client.executionHash,
+        client,
+        new AbortController().signal,
+        profile,
+      ),
+    ).rejects.toMatchObject({
+      status: 501,
+      code: "native_compat_unsupported",
+    });
+    expect(client.traceTransaction).toHaveBeenCalledTimes(
+      profile === "unqualified-profile" ? 0 : 1,
+    );
+  },
+);

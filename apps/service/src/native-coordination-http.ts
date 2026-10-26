@@ -429,7 +429,8 @@ export class NativeCoordinationController {
       const selected = route(
         request,
         authorize(request, this.env, this.options.equal ?? runtimeEqual),
-        this.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-v7",
+        this.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-v7" ||
+          this.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-safe130l2-v1",
       );
       if (selected.kind === "unsupported") return failure(501, "native_compat_unsupported");
       const rawDeadline = request.headers.get(deadlineHeader);
@@ -662,7 +663,8 @@ export function mountNativeCoordinationRoutes(
       const selected = route(
         context.req.raw,
         authorize(context.req.raw, context.env, options.equal ?? runtimeEqual),
-        context.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-v7",
+        context.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-v7" ||
+          context.env.SAFU_NATIVE_EXECUTION_PROFILE === "owned-geth-path-safe130l2-v1",
       );
       if (selected.kind === "unsupported") return formatFailure(501, "native_compat_unsupported");
       const namespace = context.env.NATIVE_COORDINATION;
