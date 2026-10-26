@@ -2210,6 +2210,13 @@ summary {
   .main-content {
     padding: 28px 24px 0;
   }
+  .new-transaction-trigger {
+    min-width: var(--target);
+    padding-inline: var(--space-3);
+  }
+  .new-transaction-trigger > span {
+    display: none;
+  }
   .saved-grid {
     grid-template-columns: 1fr;
   }
@@ -3280,13 +3287,6 @@ summary {
   .safe-context-bar .account-meta {
     min-height: var(--target);
     gap: 0 var(--space-2);
-  }
-  .new-transaction-trigger {
-    min-width: var(--target);
-    padding-inline: var(--space-3);
-  }
-  .new-transaction-trigger > span {
-    display: none;
   }
   .account-page-heading {
     margin-bottom: var(--space-3);

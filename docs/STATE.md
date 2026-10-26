@@ -10,10 +10,32 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #245](https://github.com/paulbalaji/safu.biz/pull/245), source `1200be7d3deb37d817bff87f29a97f89e5c91f5a`, main `ab44c2b1fa3b7d6d247f06f74a308507d6e1c192`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #245](https://github.com/paulbalaji/safu.biz/pull/245), main `ab44c2b1fa3b7d6d247f06f74a308507d6e1c192`, tree `05804d8abaea84cc8eec76c91c702561bfb6be2d`, Worker `ed09e953-b83f-421e-9fb1-cc61ec4d36ca` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #245 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #246](https://github.com/paulbalaji/safu.biz/pull/246), source `8e09fd50cfc3174907626a74ec7145bdd005b561`, main `2af462db1957c909a99c9ea4160275a48f2a8e13`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #246](https://github.com/paulbalaji/safu.biz/pull/246), main `2af462db1957c909a99c9ea4160275a48f2a8e13`, tree `0f4a92c965596c3e7bd87f52adddcfbaf3585d80`, Worker `03b891fa-9b4d-4570-aacc-b783ead37c10` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #246 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #246
+
+Top assets places its native View all link in the heading. Assets reuses the
+existing portfolio value and pricing-coverage context without extra reads or
+duplicate Send/Receive actions. Repeated asset-row rules are removed; spacing,
+exact expanded quantities and meaningful uncertainty labels remain.
+
+Both complete Chromium/WebKit campaigns passed after the styling change:
+100 screenshots were generated and ten default/expanded desktop/narrow frames
+passed independent visual review. Native Enter navigation, heading focus,
+value/coverage continuity and existing request/geometry/refusal checks passed.
+Required checks, all 5,111 Vitest cases and the forced build passed, followed by
+all sixteen source and sixteen distinct main CI checks.
+
+The frozen merged build matched 724 source files and 296 output roles. Normal
+prebuilt delivery passed 158 operator GETs: nine before, nine after and 140
+matching asset responses totaling 3,413,260 bytes across four origins, with one
+App CLI and zero Marketing CLI. Independent operational and terminal reviews
+passed. Original retained bytes, proposal and `2026-10-27T04:25:22.793Z` expiry
+and protected settings stayed unchanged. Native/API and publisher activation,
+complete hosted parity, real holdings and physical devices remain separate.
 
 ### Closed release #245
 

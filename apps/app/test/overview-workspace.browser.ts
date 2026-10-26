@@ -1115,7 +1115,48 @@ try {
                   { x: chevron.x + chevron.width / 2, y: chevron.y + chevron.height / 2 },
                 )
               : null;
-            const geometry = { name, action, chevron, overlaps, hit };
+            const contextDensity = await page.getByTestId("safe-context").evaluate((element) => {
+              const heading = element.querySelector("h2");
+              const desktopName = heading?.querySelector(".safe-picker-desktop-name");
+              const trigger = element.querySelector('[data-testid="new-transaction"]');
+              const caption = trigger?.querySelector("span");
+              return {
+                fullName: desktopName?.textContent,
+                nameHasBox: (desktopName?.getClientRects().length ?? 0) > 0,
+                nameBox: heading?.getBoundingClientRect().toJSON() ?? null,
+                lineHeight: heading
+                  ? Number.parseFloat(getComputedStyle(heading).lineHeight)
+                  : null,
+                nameClientHeight: heading?.clientHeight ?? null,
+                nameScrollHeight: heading?.scrollHeight ?? null,
+                nameClientWidth: heading?.clientWidth ?? null,
+                nameScrollWidth: heading?.scrollWidth ?? null,
+                actionName: trigger?.getAttribute("aria-label"),
+                actionTitle: trigger?.getAttribute("title"),
+                captionHasBox: (caption?.getClientRects().length ?? 0) > 0,
+              };
+            });
+            if (width === 621) {
+              assert.equal(contextDensity.fullName, safeName);
+              assert.equal(contextDensity.nameHasBox, true);
+              assert.equal(contextDensity.actionName, "New transaction");
+              assert.equal(contextDensity.actionTitle, "New transaction");
+              assert.equal(contextDensity.captionHasBox, false);
+              assert.ok(action && action.width >= 44 && action.width <= action.height + 1);
+              assert.ok(
+                contextDensity.nameBox &&
+                  contextDensity.lineHeight &&
+                  contextDensity.nameBox.height <= contextDensity.lineHeight * 3 + 1 &&
+                  contextDensity.nameClientHeight !== null &&
+                  contextDensity.nameScrollHeight !== null &&
+                  contextDensity.nameScrollHeight <= contextDensity.nameClientHeight + 1 &&
+                  contextDensity.nameClientWidth !== null &&
+                  contextDensity.nameScrollWidth !== null &&
+                  contextDensity.nameScrollWidth <= contextDensity.nameClientWidth + 1,
+                `Complete account name fits the compact sidebar workspace: ${JSON.stringify(contextDensity)}`,
+              );
+            }
+            const geometry = { name, action, chevron, overlaps, hit, contextDensity };
             await page.screenshot({
               path: `${output}/${engine.name()}-${width}-review.png`,
               fullPage: true,
@@ -1149,6 +1190,32 @@ try {
             } else {
               assert.equal(name, null, "621px preserves the existing desktop identity treatment");
               assert.equal(chevron, null);
+              const newAction = page.getByTestId("new-transaction");
+              await newAction.hover();
+              assert.deepEqual(
+                await newAction.boundingBox(),
+                action,
+                "Native hover preserves header geometry",
+              );
+              await newAction.focus();
+              assert.equal(
+                await newAction.evaluate((element) => element === document.activeElement),
+                true,
+              );
+              assert.deepEqual(
+                await newAction.boundingBox(),
+                action,
+                "Keyboard focus preserves header geometry",
+              );
+              assert(action);
+              assert.equal(
+                await page.evaluate(
+                  ({ x, y }) =>
+                    document.elementFromPoint(x, y)?.closest("button")?.getAttribute("data-testid"),
+                  { x: action.x + action.width / 2, y: action.y + action.height / 2 },
+                ),
+                "new-transaction",
+              );
             }
             assert.deepEqual(
               reads,
