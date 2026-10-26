@@ -744,6 +744,11 @@ async function inspect(
           }
         }),
       );
+      assert.equal(
+        await page.getByTestId("review-matched-safe-details").count(),
+        0,
+        "Imported Review retains its independently visible full proposal account identity",
+      );
       assert.equal((await page.locator(".review-safe-address").textContent())?.trim(), safe);
       const safeDisclosure = page.getByTestId("review-safe-address-disclosure");
       if (mode === "candidate") {

@@ -4588,6 +4588,21 @@ export function App() {
       ? safe
       : undefined;
   const accountSnapshotStale = accountSafe !== undefined && staleSafeSnapshot === accountSafe;
+  const compactReviewIdentity = Boolean(
+    view === "review" &&
+    !routeInvalid &&
+    proposal &&
+    proposalSource === "compose" &&
+    builderReview?.hash !== proposal.safeTxHash &&
+    matchingInspection &&
+    accountSafe &&
+    !accountSnapshotStale &&
+    pending !== "safe" &&
+    pending !== "inspection" &&
+    accountSafe.chainId === proposal.chainId &&
+    accountSafe.safe === proposal.safe &&
+    selectedChain?.chainId === proposal.chainId,
+  );
   const accountNameControl = (
     <>
       <span className="safe-picker-desktop-name">{accountName}</span>
@@ -6948,8 +6963,22 @@ export function App() {
                         : "Edit transaction"}
               </button>
               <div className="review-heading">
-                <div>
+                <div className={compactReviewIdentity ? "review-title-with-safe" : undefined}>
                   <h1 tabIndex={-1}>Review transaction</h1>
+                  {compactReviewIdentity && (
+                    <details
+                      key={`${proposal.chainId}:${proposal.safe}:${proposal.safeTxHash}`}
+                      className="disclosure review-matched-safe"
+                      data-testid="review-matched-safe-details"
+                    >
+                      <summary>Safe details</summary>
+                      <div>
+                        <span data-testid="review-matched-safe-name">{accountName}</span>
+                        <span data-testid="review-matched-safe-chain">{proposalChain?.name}</span>
+                        <code data-testid="review-safe-address-exact">{proposal.safe}</code>
+                      </div>
+                    </details>
+                  )}
                 </div>
                 {matchingInspection && approvalNonceRelation && (
                   <span
@@ -6963,26 +6992,28 @@ export function App() {
                   </span>
                 )}
               </div>
-              <section
-                className="review-account-summary review-identity"
-                aria-labelledby="review-account-heading"
-                data-testid="review-account-summary"
-              >
-                <p className="eyebrow">From</p>
-                <h2 id="review-account-heading">{accountName}</h2>
-                <span className="chain-tag">{proposalChain?.name}</span>
-                <code className="review-safe-address">{proposal.safe}</code>
-                <details
-                  className="review-safe-address-disclosure"
-                  data-testid="review-safe-address-disclosure"
+              {!compactReviewIdentity && (
+                <section
+                  className="review-account-summary review-identity"
+                  aria-labelledby="review-account-heading"
+                  data-testid="review-account-summary"
                 >
-                  <summary aria-label={`Safe address ${proposal.safe}`}>
-                    <code>{short(proposal.safe)}</code>
-                    <Icon name="chevronDown" size={12} />
-                  </summary>
-                  <code data-testid="review-safe-address-exact">{proposal.safe}</code>
-                </details>
-              </section>
+                  <p className="eyebrow">From</p>
+                  <h2 id="review-account-heading">{accountName}</h2>
+                  <span className="chain-tag">{proposalChain?.name}</span>
+                  <code className="review-safe-address">{proposal.safe}</code>
+                  <details
+                    className="review-safe-address-disclosure"
+                    data-testid="review-safe-address-disclosure"
+                  >
+                    <summary aria-label={`Safe address ${proposal.safe}`}>
+                      <code>{short(proposal.safe)}</code>
+                      <Icon name="chevronDown" size={12} />
+                    </summary>
+                    <code data-testid="review-safe-address-exact">{proposal.safe}</code>
+                  </details>
+                </section>
+              )}
               <div className="review-grid">
                 <div className="review-main">
                   {proposal.transaction.data === "0x" &&

@@ -267,7 +267,23 @@ async function verifyReview(page: Page, proposal: SafeProposal) {
     },
     Promise.resolve(),
   );
-  assert.ok((await page.locator(".review-safe-address").textContent())?.includes(proposal.safe));
+  const identity = page.getByTestId("review-matched-safe-details");
+  assert.equal(await identity.count(), 1);
+  assert.equal(await page.getByTestId("review-account-summary").count(), 0);
+  assert.equal(
+    await page
+      .getByTestId("safe-context")
+      .getByRole("button", { name: /^Copy Safe address / })
+      .getAttribute("title"),
+    proposal.safe,
+  );
+  const summary = identity.locator(":scope > summary");
+  await summary.click();
+  const address = identity.getByTestId("review-safe-address-exact");
+  assert.equal(await address.isVisible(), true);
+  assert.equal((await address.textContent())?.trim(), proposal.safe);
+  await summary.click();
+  assert.equal(await identity.getAttribute("open"), null);
 }
 try {
   const vectors: { asset: "native" | "token"; units: string; decimals: number }[] = [

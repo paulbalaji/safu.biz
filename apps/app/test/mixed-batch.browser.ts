@@ -1254,6 +1254,13 @@ async function campaign(engine: string, width: number) {
     });
     await importFile(page, singleFile);
     await page.getByTestId("transaction-review").waitFor();
+    assert.equal(await page.getByTestId("review-matched-safe-details").count(), 0);
+    const importedIdentity = page.getByTestId("review-account-summary");
+    assert.equal(await importedIdentity.isVisible(), true);
+    assert.equal(
+      (await importedIdentity.locator(".review-safe-address").textContent())?.trim(),
+      other,
+    );
     await revealExactTransactionFields(page);
     await Promise.all(
       Object.entries(singleProposal.transaction).map(async ([field, value]) => {
@@ -1309,6 +1316,7 @@ async function campaign(engine: string, width: number) {
       inspect: 4,
       singleImport: {
         exactDirectCall: true,
+        fullIdentityRetained: true,
         sourcePreserved: true,
         editExact: true,
         inspectionReads: 1,

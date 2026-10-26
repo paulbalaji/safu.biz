@@ -302,6 +302,71 @@ async function checkContactSendEntry(
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 }
 
+async function checkMatchedReviewIdentity(
+  page: Page,
+  calls: readonly { method: string; path: string }[],
+  walletRequests: readonly unknown[],
+  tabKey: "Tab" | "Alt+Tab",
+) {
+  const details = page.getByTestId("review-matched-safe-details");
+  await details.waitFor();
+  assert.equal(await details.count(), 1);
+  assert.equal(await page.getByTestId("review-account-summary").count(), 0);
+  assert.equal(await details.getAttribute("open"), null);
+  const header = page.getByTestId("safe-context");
+  assert.equal(await header.isVisible(), true);
+  const visibleName = header.locator("h2").getByText("Contacts fixture", { exact: true });
+  assert.equal(await visibleName.filter({ visible: true }).count(), 1);
+  const network = header.locator(".safe-context-chain");
+  assert.equal(await network.isVisible(), true);
+  assert.match(await network.innerText(), /Local fixture/);
+  const copy = header.getByRole("button", { name: /^Copy Safe address / });
+  assert.equal(await copy.count(), 1);
+  assert.equal(await copy.isVisible(), true);
+  assert.equal(await copy.getAttribute("title"), safe);
+  assert.ok((await copy.getAttribute("aria-label"))?.endsWith(`Full address ${safe}`));
+  const before = {
+    calls: [...calls],
+    wallet: [...walletRequests],
+    url: page.url(),
+    hash: (await page.getByTestId("proposal-hash").innerText()).trim(),
+    storage: await page.evaluate(() => ({
+      local: Object.entries(localStorage).sort(),
+      session: Object.entries(sessionStorage).sort(),
+    })),
+  };
+  assert.match(before.hash, /^0x[0-9a-fA-F]{64}$/);
+  const summary = details.locator(":scope > summary");
+  await page.getByRole("heading", { name: "Review transaction", exact: true }).focus();
+  await page.keyboard.press(tabKey);
+  assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+  assert.equal(await summary.evaluate((node) => node.matches(":focus-visible")), true);
+  const target = await summary.boundingBox();
+  assert.ok(target && target.height >= 44, "Safe details is a native 44px target");
+  await page.keyboard.press("Enter");
+  assert.equal(await details.getAttribute("open"), "");
+  assert.equal(await page.getByTestId("review-matched-safe-name").innerText(), "Contacts fixture");
+  assert.equal(await page.getByTestId("review-matched-safe-chain").innerText(), "Local fixture");
+  assert.equal(await page.getByTestId("review-safe-address-exact").innerText(), safe);
+  assert.equal(await page.getByTestId("review-safe-address-exact").isVisible(), true);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  await page.keyboard.press("Enter");
+  assert.equal(await details.getAttribute("open"), null);
+  assert.equal(await summary.evaluate((node) => node === document.activeElement), true);
+  assert.deepEqual(calls, before.calls, "Safe details adds no API work");
+  assert.deepEqual(walletRequests, before.wallet, "Safe details adds no wallet work");
+  assert.equal(page.url(), before.url);
+  assert.equal((await page.getByTestId("proposal-hash").innerText()).trim(), before.hash);
+  assert.deepEqual(
+    await page.evaluate(() => ({
+      local: Object.entries(localStorage).sort(),
+      session: Object.entries(sessionStorage).sort(),
+    })),
+    before.storage,
+    "Native Safe disclosure preserves stored state",
+  );
+}
+
 async function chooseContact(page: Page, button: string) {
   await page.getByTestId(button).first().click();
   await page.getByTestId("contact-picker").waitFor();
@@ -945,6 +1010,7 @@ try {
             "Explicit manual Review keeps the ordinary exact two-read path after detaching old contact",
           );
           assert.equal(wallet.length, 0);
+          await checkMatchedReviewIdentity(page, calls, wallet, contactTabKey);
           await page.evaluate(
             (value) => localStorage.setItem("safu.contacts.v1", value),
             manualContacts,
@@ -1166,6 +1232,12 @@ try {
             ],
             "Bound Contacts Review adds only the ordinary explicit Safe/inspect wave",
           );
+          await checkMatchedReviewIdentity(page, calls, wallet, contactTabKey);
+          if (width === 1280 || width === 390) {
+            const path = resolve(output, `${engine.name()}-${width}-matched-compose-review.png`);
+            await page.screenshot({ path, fullPage: true });
+            captured.push({ state: "matched-compose-review", path });
+          }
           const reviewIdentity = page.locator(".transaction-explanation .address-identity").first();
           await reviewIdentity.getByText("Recipient treasury updated", { exact: true }).waitFor();
           assert.ok((await reviewIdentity.textContent())?.includes(recipient));
@@ -1472,8 +1544,17 @@ try {
           assert.deepEqual(
             captured.map((entry) => entry.state),
             profile === "full"
-              ? ["contacts-no-match", "browser-data", "contacts-repaired"]
-              : ["contact-send-prefilled", "contacts-cancel-restored"],
+              ? [
+                  "contacts-no-match",
+                  "browser-data",
+                  ...(width === 1280 || width === 390 ? ["matched-compose-review"] : []),
+                  "contacts-repaired",
+                ]
+              : [
+                  "contact-send-prefilled",
+                  "contacts-cancel-restored",
+                  ...(width === 1280 || width === 390 ? ["matched-compose-review"] : []),
+                ],
           );
           await peer.close();
           results.push({
@@ -1487,6 +1568,9 @@ try {
             sendSelectionRequests: 0,
             contactSendEntryCancelAndLocalRefusals: true,
             contactSendUsesExistingReviewWave: true,
+            matchedComposeSafeDetails: true,
+            detachedManualComposeSafeDetails: true,
+            safeDetailsRequests: 0,
             explicitManualRecipientEditDetachesContactBinding: true,
             addedExplicitManualReviewRequests: 2,
             contactRemovedDuringSafeRefreshRefused: true,
