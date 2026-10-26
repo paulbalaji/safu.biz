@@ -467,6 +467,11 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
       const style = getComputedStyle(node),
         box = node.getBoundingClientRect();
       const parent = node.parentElement;
+      const provenancePanel = parent?.classList.contains("safe-builder-source")
+        ? parent.closest(".review-main")
+        : null;
+      const provenancePanelBox = provenancePanel?.getBoundingClientRect();
+      const provenancePanelStyle = provenancePanel ? getComputedStyle(provenancePanel) : null;
       return {
         x: box.x,
         top: box.top - (parent?.getBoundingClientRect().top ?? 0),
@@ -481,6 +486,36 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
         outlineStyle: style.outlineStyle,
         outlineColor: style.outlineColor,
         outlineOffset: style.outlineOffset,
+        sourceInset:
+          provenancePanelBox && provenancePanelStyle
+            ? {
+                panelLeft:
+                  provenancePanelBox.left + parseFloat(provenancePanelStyle.borderLeftWidth),
+                panelRight:
+                  provenancePanelBox.right - parseFloat(provenancePanelStyle.borderRightWidth),
+                summaryLeft: box.left,
+                summaryRight: box.right,
+                body:
+                  parent instanceof HTMLDetailsElement && parent.open
+                    ? Array.from(parent.children)
+                        .filter((provenanceChild) => provenanceChild !== node)
+                        .map((provenanceChild) => {
+                          const provenanceBodyBox = provenanceChild.getBoundingClientRect();
+                          const provenanceTextRange = document.createRange();
+                          provenanceTextRange.selectNodeContents(provenanceChild);
+                          return {
+                            tag: provenanceChild.tagName,
+                            left: provenanceBodyBox.left,
+                            right: provenanceBodyBox.right,
+                            textLeft:
+                              provenanceChild.tagName === "TEXTAREA"
+                                ? null
+                                : provenanceTextRange.getBoundingClientRect().left,
+                          };
+                        })
+                    : [],
+              }
+            : null,
         active: document.activeElement === node,
         focusVisible: node.matches(":focus-visible"),
         activeTag: document.activeElement?.tagName,
@@ -564,6 +599,42 @@ async function borderFeedback(page: Page, control: Locator, stage: string, raw =
   for (const state of [hovered, focused, opened, closed]) {
     for (const key of ["x", "top", "width", "height"] as const)
       assert.ok(Math.abs(state[key] - neutral[key]) <= 1, `${stage}: stable ${key}`);
+  }
+  if (stage === "single-import-source") {
+    for (const provenanceState of [neutral, hovered, focused, opened, closed]) {
+      const provenanceInset = provenanceState.sourceInset;
+      assert.ok(provenanceInset, `${stage}: measured inside the Review card`);
+      assert.ok(Math.abs(provenanceInset.summaryLeft - provenanceInset.panelLeft - 16) <= 1);
+      assert.ok(Math.abs(provenanceInset.panelRight - provenanceInset.summaryRight - 16) <= 1);
+      const provenanceRing =
+        parseFloat(provenanceState.outline) + parseFloat(provenanceState.outlineOffset);
+      assert.ok(provenanceState.x - provenanceRing >= provenanceInset.panelLeft);
+      assert.ok(
+        provenanceState.x + provenanceState.width + provenanceRing <= provenanceInset.panelRight,
+      );
+      assert.equal(provenanceInset.body.length, provenanceState.open ? 4 : 0);
+      if (provenanceState.open) {
+        assert.deepEqual(
+          provenanceInset.body.map((provenanceChild) => provenanceChild.tag),
+          ["P", "P", "LABEL", "TEXTAREA"],
+        );
+        for (const provenanceChild of provenanceInset.body) {
+          assert.ok(Math.abs(provenanceChild.left - provenanceInset.panelLeft - 16) <= 1);
+          assert.ok(provenanceChild.right <= provenanceInset.panelRight - 16 + 1);
+        }
+        const provenanceText = provenanceInset.body.filter(
+          (provenanceChild) => provenanceChild.tag !== "TEXTAREA",
+        );
+        assert.equal(provenanceText.length, 3);
+        assert.ok(
+          provenanceText.every(
+            (provenanceChild) =>
+              provenanceChild.textLeft !== null &&
+              Math.abs(provenanceChild.textLeft - provenanceInset.panelLeft - 16) <= 1,
+          ),
+        );
+      }
+    }
   }
   await page.mouse.move(0, 0);
   return { stage, neutral, hovered, focusTraversal, focused, opened, closed };

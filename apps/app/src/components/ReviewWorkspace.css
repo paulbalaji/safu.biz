@@ -199,6 +199,12 @@
 .review-page .review-main > .review-risk-note {
   padding-inline: var(--space-4);
 }
+.review-page .review-main > .safe-builder-source {
+  padding-inline: var(--space-4);
+}
+.review-page .review-main > .safe-builder-source > summary {
+  margin-inline: 0;
+}
 .review-page .review-main .signed-fields {
   margin-block: var(--space-2) var(--space-3);
   gap: var(--space-3);
