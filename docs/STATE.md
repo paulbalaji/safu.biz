@@ -10,10 +10,36 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #240](https://github.com/paulbalaji/safu.biz/pull/240), source `403b017f26fae57eb072c23b5bf93a1c93253782`, main `56f7d9dd2e091a00579ad485bedc049572976465`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #240](https://github.com/paulbalaji/safu.biz/pull/240), main `56f7d9dd2e091a00579ad485bedc049572976465`, tree `85b0788b834575c71fac7ae569e290b07acc26cb`, Worker `c9691c58-e741-4d80-a0b6-66b2179c117a` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #240 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #241](https://github.com/paulbalaji/safu.biz/pull/241), source `63ef33cbea4e1a3360406933ecd936aae59d13ac`, main `dc09a2e7189f6dcbfc0db2b39f2f7ff08815cbf6`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #241](https://github.com/paulbalaji/safu.biz/pull/241), main `dc09a2e7189f6dcbfc0db2b39f2f7ff08815cbf6`, tree `139ce9a77ba3ae28b945919495976b086f372f20`, Worker `6fe5a173-cac4-45b8-be38-fc5abc53f010` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #241 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #241
+
+Composed transaction Review uses expandable Safe details when the current header,
+network, Safe snapshot and inspected proposal match. Imported Builder calls,
+recovered proposals, specialized reviews and stale or mismatched contexts keep
+the full account strip. Full addresses and all transaction checks remain available.
+
+Nine local jobs passed on the final revision. They generated 168 images; ten
+selected frames passed independent review. The Builder-import regression failed
+on the previous layout and passed in six Chromium/WebKit contexts, preserving
+120 controlled API requests, 24 inspections and zero wallet/external requests
+or browser errors. The earlier source-CI failure remains historical evidence.
+All sixteen source and sixteen distinct main checks passed.
+
+The frozen merged build matched 717 source entries and 275 output roles:
+992 roles and 22,109,119 bytes. App and staged App assets changed and matched;
+Core, service, Site and Marketing outputs stayed equal to #240. Deployment passed
+158 operator GETs, including 140 exact asset responses totaling 3,409,248 bytes
+across four origins, with one App CLI and zero Marketing CLI. Independent
+operational and terminal reviews passed.
+
+The original capture, observation, proposal and `2026-10-27T04:25:22.793Z` expiry
+were preserved without renewal or source/RPC work in the retention checks.
+Protected settings stayed unchanged. Native/API and publisher activation remain
+disabled; full hosted, device and public-chain signing acceptance remain separate.
 
 ### Closed release #240
 
