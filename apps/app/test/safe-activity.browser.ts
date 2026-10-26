@@ -1,3 +1,4 @@
+import { checkHistoryFilterKeyboard } from "./history-filter-keyboard-fixture.js";
 import {
   activityHeader,
   stableActivityHeader,
@@ -2203,31 +2204,17 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
           assert.equal(await imports.getAttribute("open"), null);
           await source.press("Enter");
           await panelHandle.dispose();
-          const filter = page.getByTestId("toggle-history-filter");
-          await filter.click();
-          const filterPanel = page.getByTestId("history-filter");
-          await filterPanel.getByRole("button", { name: "Received", exact: true }).click();
-          assert.equal(await filter.getAttribute("aria-pressed"), "true");
-          assert.equal(await exportButton.isVisible(), true);
-          const clearFilter = filterPanel.getByRole("button", { name: "Clear", exact: true });
-          const clearTarget = await clearFilter.boundingBox();
-          assert.ok(clearTarget);
-          measurements.push({ scenario: scenario.name, theme, clearTarget });
-          assert.ok(
-            clearTarget.width >= 44 && clearTarget.height >= 44,
-            "Clear retains a 44 px target in both dimensions",
-          );
-          await filter.focus();
-          await frames(page);
-          await page.screenshot({
-            path: resolve(output, `mixed-history-${width}-${theme}-filter-active.png`),
-            fullPage: false,
+          await checkHistoryFilterKeyboard({
+            page,
+            rows,
+            exportButton,
+            output,
+            width,
+            theme,
+            scenario,
+            measurements,
+            frames,
           });
-          await clearFilter.click();
-          await filter.click();
-          assert.equal(await filter.getAttribute("aria-expanded"), "false");
-          assert.equal(await filter.getAttribute("aria-pressed"), "false");
-          assert.equal(await rows.count(), 4);
           const lastToggle = rows.last().getByTestId("toggle-activity-details");
           await lastToggle.scrollIntoViewIfNeeded();
           await rows.last().getByTestId("toggle-activity-summary").focus();

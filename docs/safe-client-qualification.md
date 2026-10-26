@@ -13,14 +13,15 @@ base-URL-only migration or complete Transaction Service compatibility claim.
 The current test dependency is API Kit 5.0.4; the dated 4.2.0 results below
 remain historical. The 25 October requalification is recorded separately below.
 The current source also implements a bounded retained-confirmation GET; its
-local qualification is recorded below. The current SafeInfo candidate is locally
-qualified separately at the end; its CI/release/deployment remain pending. Earlier
-501 observations remain dated results, not the current candidate info contract.
+local qualification is recorded below. SafeInfo was deployed in #234 behind
+disabled Native/API gates after source/main CI and immutable qualification. Its
+dated local results are recorded separately at the end. Earlier 501 observations
+retain their original scope; the current scoped info contract returns 200.
 
 ## Consumer contract matrix
 
-This table describes the current source, including the locally qualified SafeInfo
-candidate. It is not a production activation claim; both Native/API gates are off.
+This table describes the implementation deployed in #234. Both Native/API gates
+remain off in production; deployment is not feature activation.
 
 All paths below are relative to
 `/api/native/compat/v1/chains/{chainId}/safes/{safe}/api`. Both feature gates,
@@ -33,7 +34,7 @@ credential returns 401 before routing or storage.
 | API Kit `proposeTransaction` | `POST /v2/safes/{safe}/multisig-transactions/`             | Flat ten signed fields plus `contractTransactionHash`, `sender`, `signature`; optional SDK `origin`                          | Empty 201; actual SDK serialization and native record roundtrip passed. `origin`, null data and unsafe numeric nonce return 400.                                                                                                                                      |
 | Legacy REST proposal         | `POST /v1/safes/{safe}/multisig-transactions/`             | One inspected client sends nested `safeTransactionData` plus `safeAddress`, `safeTxHash`, `senderAddress`, `senderSignature` | 404 before storage. The same nested shape on v2 returns 400. Argument names alone are insufficient to establish wire compatibility.                                                                                                                                   |
 | API Kit / REST confirmation  | `POST /v1/multisig-transactions/{hash}/confirmations/`     | Exactly `{ signature }`                                                                                                      | 201 `{ signature }`; shared current-owner validation, atomic append and exact retry. Native detail supplies retained evidence separately.                                                                                                                             |
-| Safe info                    | `GET /v1/safes/{safe}/`                                    | Owners, threshold, nonce and observed runtime/extensions                                                                     | Candidate 200 with nine scoped fields, 17 client methods/max 4 in flight and 16 KiB DTO; locally qualified, CI/deploy pending. No signing/quorum/finality authority.                                                                                                  |
+| Safe info                    | `GET /v1/safes/{safe}/`                                    | Owners, threshold, nonce and observed runtime/extensions                                                                     | 200 with nine scoped fields, 17 client methods/max 4 in flight and 16 KiB DTO; deployed in #234 behind disabled gates after local qualification and source/main CI. No signing/quorum/finality authority.                                                             |
 | Transaction detail           | `GET /v2/multisig-transactions/{hash}/`                    | Signed fields, confirmations, submission/execution metadata                                                                  | 501. Native retained detail is a separate contract, not an upstream response.                                                                                                                                                                                         |
 | Confirmation list            | `GET /v1/multisig-transactions/{hash}/confirmations/`      | API Kit 5 `getTransactionConfirmations`; no query parameters                                                                 | Implemented bounded retained history: `count` and `results` with owner, admission timestamp, signature and wire type. Local profiles and source/main CI passed; deployed in #232 behind disabled production gates. No current-owner/quorum or complete history claim. |
 | Pending helper               | `GET /v2/safes/{safe}/multisig-transactions/`              | `executed=false`, `nonce__gte`; optional `has_confirmations`, `ordering`, `limit`, `offset`                                  | Valid supported query forms return 501 without storage/RPC. Actual SDK query values were captured, including `limit=100&offset=100`.                                                                                                                                  |
@@ -51,7 +52,7 @@ by the local fixtures below. Its pending helper treats `currentNonce: 0` as abse
 requests Safe info; a positive value skips that request. `hasConfirmations: false`
 is omitted by this SDK version. `getNextNonce` depends on Safe info and the first
 pending page, choosing its maximum nonce plus one, or rereading Safe info when
-empty. The candidate returns info 200, then refuses the unsupported pending page
+empty. The implementation returns info 200, then refuses the unsupported pending page
 with 501; it does not fabricate an empty queue or next nonce. Explicit caller nonce selection still needs
 its own account/queue policy and fresh execution checks.
 
@@ -105,8 +106,8 @@ continuation, mutation-race and resource policies before consumer migration.
 
 ## Reproducible local evidence
 
-The dated sections below retain their historical counts. The SafeInfo candidate
-section records the current 35/four/32/four/fifteen injected profiles.
+The dated sections below retain their historical counts. The SafeInfo section
+records the later 35/four/32/four/fifteen injected profiles separately.
 
 The checked-in fixture resolves the workspace test dependency pinned to API Kit
 5.0.4 in `apps/service/package.json`, checks its unmodified ESM entry SHA-256
@@ -409,7 +410,7 @@ the GET. Missing retained identity returns 404, expired identity 410, disallowed
 scope 403 and missing credential 401; gates off return 404. Malformed paths,
 unknown or duplicate queries and invalid/oversized peer responses remain explicit
 refusals. In that #232 epoch, Safe info, transaction detail, general/pending lists
-and next nonce returned 501. The later SafeInfo candidate below changes only info;
+and next nonce returned 501. The later #234 SafeInfo implementation changes only info;
 no complete Transaction Service claim is introduced.
 
 All 43 focused HTTP tests and the required check passed. The cases cover EOA and
@@ -486,13 +487,14 @@ from historical reads. Complete Transaction Service compatibility, App native
 integration, public transport, physical wallets and activation remain separate
 gates.
 
-## SafeInfo candidate local qualification
+## SafeInfo qualification and release #234
 
-This is a candidate implementation and local qualification, separate from the
-closed #233 release. Candidate source/main CI, immutable release qualification,
-deployment and production activation are pending. Native coordination and owner
-API gates remain off. Historical #232 and earlier 87-call results above keep
-their original scope; they are not promoted to cover this feature.
+SafeInfo passed its local qualification, all 32 distinct source/main checks and
+immutable release qualification, then deployed in #234. The release and retained
+production settings are recorded in [implementation state](STATE.md). Native
+coordination and owner API gates remain off. The local code and docs-only epochs
+below remain dated evidence; historical #232 and earlier 87-call results keep
+their original scope and are not promoted to cover this feature.
 
 Authenticated `GET /v1/safes/{safe}/` returns exactly `address`, `nonce`,
 `threshold`, `owners`, `singleton`, `modules`, `fallbackHandler`, `guard` and
@@ -567,8 +569,8 @@ SAFU_NATIVE_OWNED_CHAIN_REPORT="$SAFE_INFO_REPORT_PATH" \
   node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info
 ```
 
-A separate three-minute CI step is declared but has not yet run in Depot for
-this candidate. Existing stream/abort cancellation tests passed; shared JSON
+The separate three-minute SafeInfo step is included in #234's passed source/main
+CI gates. Existing stream/abort cancellation tests passed; shared JSON
 reading still lacks proven cleanup on declared-size early refusal. No runtime
 leak was observed. Bounded cleanup/physical-settlement handling remains an
 explicit follow-up before Native activation; a potentially hanging bare

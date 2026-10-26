@@ -194,6 +194,8 @@ function ScopedSafeActivity({
   const contacts = contactBook.forChain(scope.chainId);
   const [historyQueryDraft, setHistoryQueryDraft] = useState(selectedHistoryFilter?.query ?? "");
   const [historyFilterOpen, setHistoryFilterOpen] = useState(false);
+  const historyFilterTrigger = useRef<HTMLButtonElement>(null);
+  const historySearch = useRef<HTMLInputElement>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [historyFilterError, setHistoryFilterError] = useState<string>();
   const [historyExportError, setHistoryExportError] = useState<string>();
@@ -849,6 +851,7 @@ function ScopedSafeActivity({
               type="button"
               className="text-button safe-activity-toolbar-action"
               data-testid="toggle-history-filter"
+              ref={historyFilterTrigger}
               aria-expanded={historyFilterOpen}
               aria-controls={`${tabsId}-history-filter`}
               aria-pressed={selectedHistoryFilter !== undefined}
@@ -1040,6 +1043,31 @@ function ScopedSafeActivity({
                   className="history-filter"
                   id={`${tabsId}-history-filter`}
                   data-testid="history-filter"
+                  onKeyDown={(event) => {
+                    if (
+                      event.key !== "Escape" ||
+                      event.defaultPrevented ||
+                      event.nativeEvent.isComposing
+                    )
+                      return;
+                    const target = event.target;
+                    const trigger = historyFilterTrigger.current;
+                    if (
+                      document.activeElement !== target ||
+                      (target !== historySearch.current &&
+                        !(
+                          target instanceof HTMLButtonElement && target.form === event.currentTarget
+                        )) ||
+                      !trigger?.isConnected ||
+                      trigger.getAttribute("aria-expanded") !== "true" ||
+                      trigger.getAttribute("aria-controls") !== event.currentTarget.id
+                    )
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setHistoryFilterOpen(false);
+                    trigger.focus();
+                  }}
                   onSubmit={(event) => {
                     event.preventDefault();
                     applyHistoryFilter({
@@ -1079,6 +1107,7 @@ function ScopedSafeActivity({
                     <span className="sr-only">Search observed History</span>
                     <input
                       type="search"
+                      ref={historySearch}
                       value={historyQueryDraft}
                       maxLength={80}
                       placeholder="Search History"
@@ -1690,7 +1719,7 @@ function ScopedSafeActivity({
                           tokenSnapshots={tokenSnapshots}
                           audit={
                             <section className="transaction-approval-candidates">
-                              {kind === "history" && auditActions}
+                              {auditActions}
                               <TransactionTimeline
                                 input={{
                                   proposal: row.proposal,
@@ -1704,7 +1733,6 @@ function ScopedSafeActivity({
                                   now: dateNow,
                                 }}
                               />
-                              {kind !== "history" && auditActions}
                               {row.approvalCandidates.length > 0 && (
                                 <details
                                   className="disclosure transaction-candidate-details"

@@ -43,7 +43,7 @@ requests, fourteen Worker RPC reads and three checkpoints; the original keeps
 its four-request contract. Both remain local evidence with production activation
 and complete Transaction Service compatibility outside their scope.
 
-The SafeInfo candidate adds one separate three-minute `--safe-info` step to
+Release #234 adds one separate three-minute `--safe-info` step to
 `checks`, using the same pinned ordinary SDK/Worker/SQLite and owned Safe setup.
 Its local run passed nine functional HTTP requests, 82 Worker RPC reads and three
 checkpoints within the unchanged 120-second actor bound; four existing contract
@@ -51,9 +51,10 @@ transactions are retained. Original four/14/three and history seven/14/three
 profiles remain separate. The local five injected profiles now use 35/four/32/four/15
 requests, 90 total, because successful info introduces three real SDK dependencies
 before unsupported pending/nextnonce responses. No quota/clock bypass or fake
-successful pending page is used. The declared new CI step has not run in Depot
-for this candidate; local check/test/build results do not substitute for its
-source and main CI gates. No runner, cache, credential or activation policy changes.
+successful pending page is used. All sixteen source and sixteen distinct main
+checks passed for #234, including this required step; the local results above
+retain their own earlier epoch. No runner, cache, credential or activation policy
+changes were made. Deployment keeps Native/API production flags off.
 
 The complete `checks` job and nine browser-fixture shards run independently. Every
 existing behavior command still runs exactly once, including explicit WebKit

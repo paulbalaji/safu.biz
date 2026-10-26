@@ -106,6 +106,162 @@ async function activityNativeAmountTypography(row: Locator) {
   }
   return null;
 }
+async function activityQueueActionPlacement(row: Locator) {
+  const placement = await row.evaluate((card) => {
+    if (
+      card.getAttribute("data-kind") !== "pending" ||
+      card.getAttribute("data-expanded") !== "true"
+    )
+      return null;
+    const audits = card.querySelectorAll(
+      ".safe-activity-expanded .transaction-approval-candidates",
+    );
+    if (audits.length !== 1) throw new Error("Open Queue row must own one audit section");
+    const audit = audits[0];
+    if (!audit) throw new Error("Missing Queue audit section");
+    const groups = audit.querySelectorAll(":scope > .safe-activity-row-actions");
+    const timelines = audit.querySelectorAll(':scope > [data-testid="transaction-timeline"]');
+    const notes = audit.querySelectorAll(":scope > .transaction-candidate-note");
+    if (groups.length !== 1 || timelines.length !== 1 || notes.length !== 1)
+      throw new Error("Queue action group, passive timeline and provenance must remain unique");
+    const group = groups[0],
+      timeline = timelines[0],
+      note = notes[0];
+    if (
+      !(group instanceof HTMLElement) ||
+      !(timeline instanceof HTMLElement) ||
+      !(note instanceof HTMLElement)
+    )
+      throw new Error("Missing actual Queue action/audit/provenance elements");
+    const reviews = group.querySelectorAll('[data-testid="open-imported-proposal"]');
+    const review = reviews[0];
+    if (reviews.length !== 1 || !(review instanceof HTMLButtonElement))
+      throw new Error("Queue action group must own one native Review button");
+    const headings = timeline.querySelectorAll("h2");
+    if (headings.length !== 1 || headings[0]?.textContent?.trim() !== "Audit log")
+      throw new Error("The passive Audit log must remain visible and named");
+    const groupRect = group.getBoundingClientRect(),
+      timelineRect = timeline.getBoundingClientRect();
+    const noteRect = note.getBoundingClientRect(),
+      reviewRect = review.getBoundingClientRect();
+    const feedbacks = group.querySelectorAll(
+      '[data-testid="activity-review-error"],[data-testid="activity-review-pending"]',
+    );
+    if (feedbacks.length > 1) throw new Error("The Queue row cannot duplicate its active feedback");
+    const feedback = feedbacks[0];
+    const feedbackRect = feedback?.getBoundingClientRect();
+    return {
+      hash: card.getAttribute("data-proposal-hash"),
+      rendered: [group, timeline, note, review].every((node) => {
+        const bounds = node.getBoundingClientRect(),
+          style = getComputedStyle(node);
+        return (
+          node.isConnected &&
+          node.getClientRects().length > 0 &&
+          bounds.width > 0 &&
+          bounds.height > 0 &&
+          style.display !== "none" &&
+          !["hidden", "collapse"].includes(style.visibility) &&
+          Number(style.opacity) > 0
+        );
+      }),
+      groupRole: group.getAttribute("role"),
+      groupName: group.getAttribute("aria-label"),
+      sourceNote: note.innerText.trim(),
+      noteBeforeActions: Boolean(
+        note.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      actionsBeforeAudit: Boolean(
+        group.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+      noteBottom: noteRect.bottom,
+      groupTop: groupRect.top,
+      groupBottom: groupRect.bottom,
+      auditTop: timelineRect.top,
+      groupSize: [groupRect.width, groupRect.height],
+      auditSize: [timelineRect.width, timelineRect.height],
+      review: {
+        text: review.textContent?.trim(),
+        disabled: review.disabled,
+        tabIndex: review.tabIndex,
+        width: reviewRect.width,
+        height: reviewRect.height,
+      },
+      eventCount: timeline.querySelectorAll('[data-testid="timeline-event"]').length,
+      positiveTabStops: [
+        ...audit.querySelectorAll("button,a[href],input,select,textarea,summary,[tabindex]"),
+      ].filter((node) => node instanceof HTMLElement && node.tabIndex > 0).length,
+      feedback: feedback
+        ? {
+            type: feedback.getAttribute("data-testid"),
+            role: feedback.getAttribute("role"),
+            text: feedback.textContent?.trim(),
+            top: feedbackRect?.top,
+            bottom: feedbackRect?.bottom,
+            width: feedbackRect?.width,
+            height: feedbackRect?.height,
+            visible:
+              feedback instanceof HTMLElement &&
+              feedback.getClientRects().length > 0 &&
+              !["hidden", "collapse"].includes(getComputedStyle(feedback).visibility) &&
+              Number(getComputedStyle(feedback).opacity) > 0,
+          }
+        : null,
+    };
+  });
+  if (!placement) return null;
+  assert.match(placement.hash ?? "", /^0x[0-9a-f]{64}$/);
+  assert.equal(placement.rendered, true, "Action, context and Audit log remain rendered");
+  assert.equal(placement.groupRole, "group");
+  assert.equal(placement.groupName, "Transaction actions");
+  assert.equal(placement.review.text, "Review");
+  assert.equal(placement.review.disabled, false);
+  assert.equal(placement.review.tabIndex, 0, "The native Review action remains keyboard eligible");
+  assert.ok(placement.review.width >= 44 && placement.review.height >= 44);
+  assert.ok(
+    placement.groupSize.every((size) => size > 0) && placement.auditSize.every((size) => size > 0),
+  );
+  assert.ok(placement.eventCount >= 1, "Moving actions retains meaningful passive audit events");
+  assert.match(placement.sourceNote, /Source-reported.*unverified/);
+  assert.equal(placement.noteBeforeActions, true, "Unverified context precedes the user action");
+  assert.equal(
+    placement.actionsBeforeAudit,
+    true,
+    "The user action precedes passive audit history",
+  );
+  assert.ok(placement.noteBottom <= placement.groupTop + 0.5);
+  assert.ok(
+    placement.groupBottom <= placement.auditTop + 0.5,
+    "Actions occupy the rail before Audit log in the rendered layout",
+  );
+  assert.equal(
+    placement.positiveTabStops,
+    0,
+    "Positive tabindex must not contradict the native DOM order",
+  );
+  if (placement.feedback) {
+    assert.ok(
+      placement.feedback.text &&
+        placement.feedback.top !== undefined &&
+        placement.feedback.bottom !== undefined,
+    );
+    assert.ok(
+      placement.feedback.visible &&
+        (placement.feedback.width ?? 0) > 0 &&
+        (placement.feedback.height ?? 0) > 0,
+      "Current feedback remains visible after expanding",
+    );
+    assert.ok(
+      placement.feedback.top >= placement.groupTop - 0.5 &&
+        placement.feedback.bottom <= placement.groupBottom + 0.5,
+    );
+    assert.ok(
+      placement.feedback.bottom <= placement.auditTop + 0.5,
+      "Current row feedback precedes Audit log",
+    );
+  }
+  return placement;
+}
 export async function checkActivityHeader(
   page: Page,
   row: Locator,
@@ -119,6 +275,7 @@ export async function checkActivityHeader(
     phase: string;
     header: Header;
     nativeAmountTypography: Awaited<ReturnType<typeof activityNativeAmountTypography>>;
+    queueActionPlacement: Awaited<ReturnType<typeof activityQueueActionPlacement>>;
   }[] = [];
   async function observe(phase: string) {
     await page.evaluate(
@@ -129,7 +286,8 @@ export async function checkActivityHeader(
     );
     const header = await activityHeader(row);
     const nativeAmountTypography = await activityNativeAmountTypography(row);
-    states.push({ phase, header, nativeAmountTypography });
+    const queueActionPlacement = await activityQueueActionPlacement(row);
+    states.push({ phase, header, nativeAmountTypography, queueActionPlacement });
     return header;
   }
   await page.mouse.move(0, 0);
@@ -202,6 +360,33 @@ export async function checkActivityHeader(
       opened.every(({ nativeAmountTypography }) => Boolean(nativeAmountTypography)),
       "Known native fixture cannot skip amount typography through a changed title",
     );
+  }
+  if (
+    [
+      "matched-scan-1164",
+      "matched-scan-1280",
+      "matched-scan-390",
+      "matched-scan-320",
+      "row-feedback-320",
+      "row-feedback-390",
+      "row-feedback-1280",
+    ].includes(label)
+  ) {
+    const opened = states.filter(({ phase }) => phase.endsWith("-open"));
+    assert.equal(opened.length, 4, "Known Queue states retain all four expanded observations");
+    assert.ok(
+      opened.every(({ queueActionPlacement }) => queueActionPlacement !== null),
+      "Known Queue fixtures cannot skip action placement through a changed kind or expansion",
+    );
+    if (label.startsWith("row-feedback-"))
+      assert.ok(
+        opened.every(
+          ({ queueActionPlacement }) =>
+            queueActionPlacement?.feedback?.type === "activity-review-error" &&
+            queueActionPlacement.feedback.role === "alert",
+        ),
+        "The actual error remains in the preceding Queue action group",
+      );
   }
   records.push({ label, headerStates: states });
   states.forEach(({ header }) => stableActivityHeader(before, header));
