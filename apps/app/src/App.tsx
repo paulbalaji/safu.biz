@@ -815,9 +815,17 @@ export function App() {
       file?.focus();
       return;
     }
+    // Contacts restores its own trigger before paint when returning from Send.
+    if (
+      view === "overview" &&
+      accountSection === "contacts" &&
+      safe &&
+      contactsReturn?.scope === activityScope(safe)
+    )
+      return;
     if (previous !== undefined && previous !== next)
       mainElement.current?.querySelector("h1")?.focus();
-  }, [view, activeId, newTransactionOpen]);
+  }, [view, activeId, newTransactionOpen, accountSection, safe, contactsReturn]);
 
   useEffect(() => {
     const intent = handoffRecoveryFocus.current;

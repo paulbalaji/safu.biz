@@ -718,7 +718,7 @@ async function run(browser: Browser, engine: string, scenario: string, width: nu
         const panel = page.getByTestId("retained-transaction");
         await panel.waitFor();
         assert.equal(
-          (await panel.locator(".section-heading > h2").innerText()).trim(),
+          (await panel.locator(":scope > .section-heading > h2").innerText()).trim(),
           `#${selectedProposal.transaction.nonce} · ${scenario === "delegate" ? "Delegatecall" : "Send"}`,
         );
         assert.match(await panel.innerText(), /2 imported approval candidates/);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useContacts } from "../contacts-context.js";
 import { MAX_CONTACTS_PER_CHAIN, type Contact } from "../contacts.js";
 import "./Contacts.css";
@@ -42,15 +42,13 @@ export function Contacts({
   const addName = useRef<HTMLInputElement>(null);
   const editor = useRef<HTMLDetailsElement>(null);
   const returnSend = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!initialSession) return;
     if (editor.current) editor.current.open = initialSession.editorOpen;
     const target = returnSend.current;
-    const frame = requestAnimationFrame(() => {
-      if (target?.isConnected && !target.disabled) target.focus();
-      onRestored();
-    });
-    return () => cancelAnimationFrame(frame);
+    // Restore before paint so a delayed focus change cannot interrupt new input.
+    if (target?.isConnected && !target.disabled) target.focus();
+    onRestored();
   }, [initialSession, onRestored]);
   function closeEditor() {
     if (!editor.current) return;

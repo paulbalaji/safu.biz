@@ -952,11 +952,75 @@ try {
           await page.getByTestId("edit-transaction").click();
           await page.getByTestId("send-view").waitFor();
           assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
-          await page.getByTestId("cancel-transaction").click();
-          await page.getByTestId("contacts-page").waitFor();
+          // Hold app RAF callbacks through Cancel so deferred return focus cannot
+          // win the gap between fill's input focus and its separate text insertion.
+          const returnFrames = await page.evaluateHandle<() => void>(String.raw`(() => {
+            const request = window.requestAnimationFrame, cancel = window.cancelAnimationFrame;
+            const pending = new Map();
+            let next = 0, restored = false, flushQueued = false;
+            const restore = () => {
+              restored = true;
+              window.requestAnimationFrame = request;
+              window.cancelAnimationFrame = cancel;
+              document.removeEventListener("focusin", onFocus, true);
+            };
+            function onFocus(event) {
+              if (!(event.target instanceof HTMLInputElement) ||
+                  event.target.dataset.testid !== "contacts-search" || flushQueued) return;
+              flushQueued = true;
+              // selectText may itself focus before its final input.focus call.
+              // A microtask flush runs after both, before the next protocol input.
+              queueMicrotask(() => {
+                if (restored) return;
+                const frames = [...pending.values()]; pending.clear(); restore();
+                for (const callback of frames) callback(performance.now());
+              });
+            }
+            window.requestAnimationFrame = (callback) => {
+              if (pending.size >= 32) throw new Error("Unexpected Cancel RAF callback volume");
+              const id = --next; pending.set(id, callback); return id;
+            };
+            window.cancelAnimationFrame = (id) => {
+              if (!pending.delete(id)) cancel.call(window, id);
+            };
+            document.addEventListener("focusin", onFocus, true);
+            return () => {
+              const frames = [...pending.values()]; pending.clear(); restore();
+              for (const callback of frames) request.call(window, callback);
+            };
+          })()`);
+          try {
+            await page.getByTestId("cancel-transaction").click();
+            await page.getByTestId("contacts-page").waitFor();
+            assert.equal(
+              await page.evaluate((target) => {
+                const active = document.activeElement;
+                return (
+                  active instanceof HTMLButtonElement &&
+                  active.dataset.testid === "send-to-contact" &&
+                  active.closest("li")?.textContent?.includes(target)
+                );
+              }, recipient),
+              true,
+              "Cancel restores Send focus before another input can be edited",
+            );
+            await page.getByTestId("contacts-search").fill("recipient");
+            assert.equal(
+              await page
+                .getByTestId("contacts-search")
+                .evaluate((input) => input === document.activeElement),
+              true,
+              "Typing keeps search focus after pending return frames are released",
+            );
+          } finally {
+            try {
+              await returnFrames.evaluate((release) => release());
+            } finally {
+              await returnFrames.dispose();
+            }
+          }
           // Remove the bound contact AFTER explicit Review has actually entered its
           // ordinary Safe GET, but BEFORE that response reaches the post-refresh guard.
-          await page.getByTestId("contacts-search").fill("recipient");
           const inFlightContactsState = await page.evaluate(() => ({
             query: document.querySelector<HTMLInputElement>("[data-testid=contacts-search]")?.value,
             name: document.querySelector<HTMLInputElement>("[data-testid=contact-name]")?.value,
