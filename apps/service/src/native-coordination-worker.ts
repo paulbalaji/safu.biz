@@ -51,6 +51,7 @@ export class NativeCoordination extends DurableObject<NativeWorkerBindings> {
           transactionHash,
           createOwnedNativeExecutionClient(this.env, proposal.chainId, signal),
           signal,
+          this.env.SAFU_NATIVE_EXECUTION_PROFILE,
         ),
       readSafeInfo: async (scope, signal) => {
         signal.throwIfAborted();

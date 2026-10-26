@@ -198,3 +198,25 @@ with 18 functional HTTP requests and 21 local transactions. The actor completed
 in 5,146 ms and the outer supervisor in 6,106 ms. All six recorded child groups
 and the supervisor group closed. These are local profile results, with the same
 production and provider qualification limits described above.
+
+### Separate experimental SafeL2 1.3 profile
+
+The explicit local profile `owned-geth-path-safe130l2-v1` selects the pinned
+GnosisSafeL2 1.3.0 and GnosisSafeProxy runtimes. It does not infer a release from
+proposal text or fall back between versions. Ordinary Native profiles and the
+existing 1.5 success and inner-failure modes keep their behavior.
+
+The optional owned fixture flag `--execution-detail-safe130l2` exercises a real
+unindexed `ExecutionFailure` and `ExecutionSuccess`, exact entry runtime and
+threshold/nonce storage, same-block threshold change, and a matching legacy event
+from an unsupported singleton. Its original admission, CLI reference attachment,
+API Kit 5.0.4 reads, CAS, restart, fixed seven-day retention and refusal checks
+remain in place. The strict CLI execution-success assertion stays success-only.
+
+This candidate has no local runtime result yet. Its finite envelope is the same
+as the existing inner-failure mode: setup76 plus Worker100 equals176 RPC,
+nine traces,18 functional HTTP,21 transactions and six nested processes. The
+500k proof gas,6M setup gas, time, byte and150MiB disk bounds are unchanged.
+An oversize report or any unsupported evidence still refuses. Qualification of
+this explicit loopback profile would not qualify a remote provider, current
+owners/quorum, finality, pending lists, next nonce or production activation.

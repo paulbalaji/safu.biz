@@ -8,21 +8,32 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                             |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #252](https://github.com/paulbalaji/safu.biz/pull/252), source `6c0aed87c5692e3bd6b78878c6221d5674d218d8`, main `1f63b540f1b7827a63a79da9af35f59862679be9`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #252](https://github.com/paulbalaji/safu.biz/pull/252), main `1f63b540f1b7827a63a79da9af35f59862679be9`, tree `72da8b46921b0d155bfd1c23bd12cbe9cf3bcf15`, Worker `10c5e4bf-be45-4d4a-b653-c7abf5741041` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #252 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                 |
+| Surface     | Current verified state                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), source `941d3b667af7504a220e50607e61042ea78ff15b`, main `88295b9812819f2979ccef4ab617849f6273565b`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #252](https://github.com/paulbalaji/safu.biz/pull/252), main `1f63b540f1b7827a63a79da9af35f59862679be9`, tree `72da8b46921b0d155bfd1c23bd12cbe9cf3bcf15`, Worker `10c5e4bf-be45-4d4a-b653-c7abf5741041` at 100% traffic. |
+| Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Marketing transaction example under qualification
+### Closed Marketing release #253
 
 The homepage example hides its decorative account-header divider while retaining
 the one-pixel footprint, spacing, typography, corners and example content. The
-before campaign generated eight Chromium/WebKit scenes across Overview and
-Architecture at desktop and narrow widths; four were independently inspected.
-All eight offline checks, the fresh tooling integrity check and ten ownership
-controls passed. Candidate rendering and delivery remain pending.
+before and candidate campaigns each generated eight Chromium/WebKit scenes
+across Overview and Architecture at desktop and narrow widths; four candidate
+images were independently inspected. All eight saved geometry and interaction
+results matched baseline exactly. Offline checks, the fresh tooling integrity
+check and ownership controls passed.
+
+Required checks, the forced build, the production Marketing build and all sixteen
+source plus sixteen distinct main CI checks passed. All 724 source files and 296
+output roles matched the fresh merged build. Fifteen local jobs included a zero
+network, 26-response static preflight. Normal prebuilt delivery used one Marketing
+CLI and zero App CLI, with 46 operator GETs: ten before, ten after and 26 matching
+asset responses totaling 319,608 bytes across two origins. Independent operational
+review passed. The App version, protected settings, original retained data,
+proposal and fixed expiry remained unchanged. Native/API routes and publishers
+remain disabled.
 
 The baseline preserves an unrelated capture discrepancy: selected Architecture
 full-page images show Skip to content despite the passive pre-capture measurement

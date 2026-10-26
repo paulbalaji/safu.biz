@@ -19,9 +19,18 @@ export async function verifyNativeExecutedTransaction(
   transactionHash: NativeCoordinationRecord["proposal"]["safeTxHash"],
   client: OwnedExecutionDetailClient,
   signal: AbortSignal,
+  profile = "owned-geth-path-v7",
 ) {
   try {
-    return await readOwnedVerifiedExecutedTransaction(proposal, transactionHash, client, signal);
+    if (profile !== "owned-geth-path-v7" && profile !== "owned-geth-path-safe130l2-v1")
+      throw new ApiError(501, "native_compat_unsupported", "Unavailable");
+    return await readOwnedVerifiedExecutedTransaction(
+      proposal,
+      transactionHash,
+      client,
+      signal,
+      profile === "owned-geth-path-safe130l2-v1" ? "safe-l2-1.3.0" : "safe-1.5.0",
+    );
   } catch (error) {
     if (
       error instanceof ExecutionEvidenceUnavailable ||
@@ -37,7 +46,11 @@ export function createOwnedNativeExecutionClient(
   chainId: number,
   signal: AbortSignal,
 ): OwnedExecutionDetailClient {
-  if (env.SAFU_NATIVE_EXECUTION_PROFILE !== "owned-geth-path-v7" || chainId !== 1337)
+  if (
+    (env.SAFU_NATIVE_EXECUTION_PROFILE !== "owned-geth-path-v7" &&
+      env.SAFU_NATIVE_EXECUTION_PROFILE !== "owned-geth-path-safe130l2-v1") ||
+    chainId !== 1337
+  )
     throw new ApiError(501, "native_compat_unsupported", "Unavailable");
   const configured = configuredChains(env).find((chain) => chain.chainId === chainId);
   if (!configured) throw new ApiError(501, "native_compat_unsupported", "Unavailable");
