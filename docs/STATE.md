@@ -8,12 +8,43 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                                                                                     |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CI baseline | [PR #239](https://github.com/paulbalaji/safu.biz/pull/239), source `01af2e01b62893cb447c17bbb891b959a0113773`, main `c63f369ffc992a33ba65abd62a2f83e8a17bc259`; all sixteen PR and sixteen distinct main checks passed.                                                                    |
-| App         | Combined [#238](https://github.com/paulbalaji/safu.biz/pull/238)/[#239](https://github.com/paulbalaji/safu.biz/pull/239), main `c63f369ffc992a33ba65abd62a2f83e8a17bc259`, tree `833a2de1cb7ee4602e2389f0ebacc775b7553f6c`, Worker `d61006d1-39f4-440f-bb31-ce57ae84cf73` at 100% traffic. |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #239 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh.                                                         |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                                                                           |
+| Surface     | Current verified state                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #240](https://github.com/paulbalaji/safu.biz/pull/240), source `403b017f26fae57eb072c23b5bf93a1c93253782`, main `56f7d9dd2e091a00579ad485bedc049572976465`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #240](https://github.com/paulbalaji/safu.biz/pull/240), main `56f7d9dd2e091a00579ad485bedc049572976465`, tree `85b0788b834575c71fac7ae569e290b07acc26cb`, Worker `c9691c58-e741-4d80-a0b6-66b2179c117a` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #240 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #240
+
+Contract forms use one accessible raw-unit explanation for integer arguments and
+remove the decorative footer divider. Address, text and byte help, validation and
+encoding remain unchanged.
+
+The existing contract-feedback campaign passed eleven scenarios, including
+invalid-value refusal with no inspection and exact corrected Review. The existing
+mixed-batch campaign passed six Chromium/WebKit contexts with 24 inspections; the
+ABI campaign passed four viewport widths. The campaigns generated 44 images;
+twelve selected frames passed independent visual review. Those six local jobs
+retain their original source epoch. Final source differed only in documentation;
+all other 716 source entries were identical, and a fresh required check passed
+on the final epoch. All 32 distinct source/main CI checks passed.
+
+A frozen install and forced merged-main build matched all 717 source entries and
+275 output roles: 992 roles and 22,097,356 bytes. App and staged App assets changed
+and matched each other; Core, compiled service, Site and Marketing remained equal
+to #239. Nine BEFORE, nine AFTER and 140 static GETs passed: 158 operator GETs,
+one App CLI and zero Marketing CLI. All static responses were 200 and matched
+3,406,830 qualified bytes across four origins. Independent operational and
+terminal metadata reviews passed.
+
+The original 4,340-byte capture, 1,789-byte observation, proposal bytes and
+`2026-10-27T04:25:22.793Z` expiry were preserved without TTL renewal or source/RPC
+work in the retention checks. CPU 250, three namespace identities and the
+Alchemy server-secret binding stayed unchanged. Native/API, publishers,
+diagnostics, observability, logs and traces remain off; invocation logging
+stays configured true. Recorded owned processes closed and used copies were
+disarmed. These checks do not establish complete hosted or device parity.
 
 ### Closed combined release #238/#239
 
@@ -1063,6 +1094,12 @@ explicit payer submission and receipt verification are separate operations. See
 Audit logs keep a lone missing timestamp beside its event. Repeated missing times
 share one note, leaving room for actor addresses beside the event labels. Reported
 events retain their source qualification and underlying evidence.
+
+Ordinary composed Review uses compact Safe details when the visible header,
+current Safe snapshot, selected network and inspected proposal match exactly.
+The native disclosure keeps the full address accessible. Imported, recovered,
+specialized, stale or mismatched contexts retain the full proposal account strip.
+The change affects presentation, not authorization or inspection.
 
 Review retains every signed field and canonical hash. Approval accepts current or
 future nonces after current-owner checks; execution requires the current nonce,

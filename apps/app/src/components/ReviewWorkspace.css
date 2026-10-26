@@ -18,6 +18,30 @@
 .review-page .review-heading h1 {
   font-size: var(--text-2xl);
 }
+.review-page .review-title-with-safe {
+  min-width: 0;
+}
+.review-page .review-title-with-safe + .quiet-badge {
+  align-self: flex-start;
+  margin-top: var(--space-1);
+}
+.review-page .review-matched-safe {
+  max-width: 100%;
+}
+.review-page .review-matched-safe > summary {
+  min-height: var(--target);
+  color: var(--muted);
+}
+.review-page .review-matched-safe > div {
+  display: grid;
+  gap: var(--space-1);
+  padding-block: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.review-page .review-matched-safe code {
+  font-size: inherit;
+}
 .review-page > .review-identity {
   display: flex;
   align-items: center;
