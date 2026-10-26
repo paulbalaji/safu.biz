@@ -108,6 +108,34 @@ const bindings = {
 };
 let currentOwnerAddresses;
 const currentOwnerInspections = [];
+const safeInfoReads = [];
+const maximumInjectedInfoReads = pageRevisionProfile
+  ? 1
+  : safeScopeProfile || rateLimitProfile || currentOwnerProfile
+    ? 0
+    : 4;
+const injectedRequestLimit =
+  safeScopeProfile || currentOwnerProfile
+    ? 4
+    : pageRevisionProfile
+      ? 15
+      : rateLimitProfile
+        ? 32
+        : 35;
+function injectedSafeInfo() {
+  return {
+    address: scope.safe,
+    nonce: "7",
+    threshold: 2,
+    owners: coordinationOwners.map(({ address }) => address),
+    singleton: "0x2222222222222222222222222222222222222222",
+    modules: [],
+    fallbackHandler: "0x0000000000000000000000000000000000000000",
+    guard: "0x0000000000000000000000000000000000000000",
+    version: "1.5.0",
+  };
+}
+
 const createController = () =>
   new NativeCoordinationController(database, bindings, {
     now: () => time.now,
@@ -121,6 +149,19 @@ const createController = () =>
         : inspected;
       currentOwnerInspections.push(current);
       return current;
+    },
+    readSafeInfo: async (selected, actionSignal) => {
+      actionSignal.throwIfAborted();
+      assert.deepEqual(selected, scope);
+      assert(safeInfoReads.length < maximumInjectedInfoReads, "Only declared injected info reads");
+      const info = injectedSafeInfo();
+      assert(Buffer.byteLength(JSON.stringify(info)) <= 16 * 1024);
+      safeInfoReads.push({
+        scope: selected,
+        info,
+        source: "Injected synthetic DTO, not fresh RPC/runtime evidence",
+      });
+      return { scope: selected, info };
     },
     alarms: {
       get: async () => alarm,
@@ -148,7 +189,10 @@ let ownerRequestPlan = [];
 let pageRequestPlan = [];
 async function transport(input, init) {
   signal.throwIfAborted();
-  assert.ok(captures.length < 32, "Fixture request budget exceeded");
+  assert.ok(
+    captures.length < injectedRequestLimit,
+    "Explicit changed-contract profile request budget exceeded",
+  );
   if (safeScopeProfile) assert.ok(captures.length < 4, "Configured-Safe profile has four requests");
   if (currentOwnerProfile)
     assert.ok(captures.length < 4, "Current-owner profile has four requests");
@@ -417,7 +461,7 @@ async function runConfiguredSafeScope(sdk) {
           authorizationHeaders: 4,
           credentialValuesRecorded: false,
           requestLimit: 4,
-          unchangedDefaultRequestLimit: 32,
+          historicalDefaultRequestLimit: 32,
           deadlineMs: 20000,
         },
       },
@@ -785,7 +829,7 @@ async function runCurrentOwner(sdk) {
           authorizationHeaders: 4,
           credentialValuesRecorded: false,
           requestLimit: 4,
-          unchangedDefaultRequestLimit: 32,
+          historicalDefaultRequestLimit: 32,
           deadlineMs: 20000,
         },
       },
@@ -874,27 +918,86 @@ async function runDefaultSdk(sdk) {
     });
   }
   const beforeUnsupported = inspectionCount;
-  await [
-    () => sdk.getSafeInfo(coordinationSafe),
-    () => sdk.getTransaction(direct.proposal.safeTxHash),
-    readConfirmations,
-    () => sdk.getPendingTransactions(coordinationSafe),
-    () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 0 }),
-    () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7 }),
-    () => sdk.getNextNonce(coordinationSafe),
-  ].reduce(async (previous, action) => {
+  const ownerPath = new URL(ownerBase).pathname;
+  const infoRequest = {
+    method: "GET",
+    path: `${ownerPath}/v1/safes/${scope.safe}/`,
+    query: {},
+    status: 200,
+  };
+  const pendingRequest = {
+    method: "GET",
+    path: `${ownerPath}/v2/safes/${scope.safe}/multisig-transactions/`,
+    query: { executed: "false", nonce__gte: "7" },
+    status: 501,
+  };
+  async function readInfo() {
+    assert.deepEqual(await sdk.getSafeInfo(coordinationSafe), injectedSafeInfo());
+  }
+  const metadataCases = [
+    { action: readInfo, success: true, requests: [infoRequest] },
+    {
+      action: () => sdk.getTransaction(direct.proposal.safeTxHash),
+      requests: [
+        {
+          method: "GET",
+          path: `${ownerPath}/v2/multisig-transactions/${direct.proposal.safeTxHash}/`,
+          query: {},
+          status: 501,
+        },
+      ],
+    },
+    {
+      action: readConfirmations,
+      success: true,
+      requests: [
+        {
+          method: "GET",
+          path: `${ownerPath}/v1/multisig-transactions/${direct.proposal.safeTxHash}/confirmations/`,
+          query: {},
+          status: 200,
+        },
+      ],
+    },
+    {
+      action: () => sdk.getPendingTransactions(coordinationSafe),
+      requests: [infoRequest, pendingRequest],
+    },
+    {
+      action: () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 0 }),
+      requests: [infoRequest, pendingRequest],
+    },
+    {
+      action: () => sdk.getPendingTransactions(coordinationSafe, { currentNonce: 7 }),
+      requests: [pendingRequest],
+    },
+    { action: () => sdk.getNextNonce(coordinationSafe), requests: [infoRequest, pendingRequest] },
+  ];
+  await metadataCases.reduce(async (previous, item) => {
     await previous;
-    if (action === readConfirmations) await action();
+    const first = captures.length;
+    if (item.success) await item.action();
     else
-      await assert.rejects(
-        action,
-        /Safe info, transaction detail, pending lists and next nonce are unavailable/,
-      );
+      await assert.rejects(item.action, (error) => {
+        assert.equal(error.name, "HttpError");
+        assert.equal(error.statusCode, 501);
+        assert.equal(error.data.code, "native_compat_unsupported");
+        assert.equal(error.message, error.data.detail);
+        return true;
+      });
+    assert.deepEqual(
+      captures
+        .slice(first)
+        .map(({ method, path, query, status }) => ({ method, path, query, status })),
+      item.requests,
+      "Actual installed SDK metadata dependencies, no retry/fallback or fabricated pending page",
+    );
   }, Promise.resolve());
+  assert.equal(safeInfoReads.length, 4);
   assert.equal(
     inspectionCount,
     beforeUnsupported,
-    "Unsupported reads never inspect or manufacture complete queue/nonce",
+    "Info uses its declared callback; unsupported reads never inspect or manufacture queue/nonce",
   );
   const assertSdkFailure = (action, statusCode, code) =>
     assert.rejects(action, (error) => {
@@ -970,7 +1073,7 @@ async function runDefaultSdk(sdk) {
     );
   }, Promise.resolve());
   assert.equal(inspectionCount, beforeUnsupported);
-  assert.equal(captures.length, 27);
+  assert.equal(captures.length, 30);
   assert.equal(inspectionCount, 5);
 
   // An independently generated second encoding must not replace this owner's
@@ -1042,7 +1145,7 @@ async function runDefaultSdk(sdk) {
     directResult.record,
     "Exact retry after conflict must preserve original bytes and nonrenewed expiry",
   );
-  assert.equal(captures.length, 31);
+  assert.equal(captures.length, 34);
   assert.equal(inspectionCount, 7);
 
   // A custom URL alone supplies no Safu credential. Exercise the actual SDK
@@ -1088,7 +1191,7 @@ async function runDefaultSdk(sdk) {
     beforeMissingKey,
     "Missing-key SDK read must refuse before binding, inspection, SQL or alarm work",
   );
-  assert.equal(captures.length, 32, "Missing-key SDK read must not retry or fall back");
+  assert.equal(captures.length, 35, "Missing-key SDK read must not retry or fall back");
   assert.deepEqual(captures.at(-1), {
     method: "GET",
     path: `${new URL(ownerBase).pathname}/v1/safes/${scope.safe}/`,
@@ -1100,8 +1203,31 @@ async function runDefaultSdk(sdk) {
     authorizationPresent: false,
     status: 401,
   });
-  assert.equal(captures.filter((entry) => entry.authorizationPresent).length, 31);
+  assert.equal(captures.filter((entry) => entry.authorizationPresent).length, 34);
   assert.equal(captures.filter((entry) => !entry.authorizationPresent).length, 1);
+  // One declared direct verification SELECT; transport count is not an admission count.
+  const nativeRate = database.connection
+    .prepare("SELECT start,count FROM native_http_rate WHERE id=1")
+    .get();
+  assert(nativeRate);
+  assert.equal(nativeRate.count, 23);
+  assert.equal(bindingCount, 23);
+  const beforeAdmission = captures.filter(
+    (entry) =>
+      [401, 404, 501].includes(entry.status) ||
+      (entry.status === 400 && entry.query.executed === "true"),
+  );
+  assert.equal(beforeAdmission.length, 12);
+  assert.deepEqual(
+    Object.fromEntries(
+      [401, 404, 501, 400].map((status) => [
+        status,
+        beforeAdmission.filter((entry) => entry.status === status).length,
+      ]),
+    ),
+    { 401: 1, 404: 4, 501: 6, 400: 1 },
+  );
+  assert.equal(captures.length - beforeAdmission.length, 23);
   signal.throwIfAborted();
   const report = {
     scope:
@@ -1114,7 +1240,7 @@ async function runDefaultSdk(sdk) {
       exactTenFieldsAndHashes: true,
       declaredSdkNumericNonce: true,
       actualProductionTranslator: true,
-      explicitUnsupportedReadsAndNextNonce: true,
+      explicitInfoAndUnsupportedPendingDetailNextNonce: true,
       exactPendingQuerySerialization: true,
       sdkStatusCodeAndStructuredErrors: true,
       sdkAlternativeOwnerSignatureConflict: true,
@@ -1135,7 +1261,23 @@ async function runDefaultSdk(sdk) {
       authorizationHeaders: captures.filter((entry) => entry.authorizationPresent).length,
       unauthenticatedRequests: captures.filter((entry) => !entry.authorizationPresent).length,
       credentialValuesRecorded: false,
-      requestLimit: 32,
+      requestLimit: 35,
+      historicalDefaultRequestLimit: 32,
+      addedInfoPendingDependencies: 3,
+      injectedSafeInfoReads: safeInfoReads,
+      injectedRPC: 0,
+      admissionReconciliation: {
+        actualForwardedNamespaceCalls: bindingCount,
+        actualDurableAttemptCount: nativeRate.count,
+        frontAdmittedReads: bindingCount,
+        beforeAdmissionRefusals: beforeAdmission.length,
+        productionFrontRateLimit: 30,
+        productionNativeSingletonRateLimit: 30,
+        productionFrontPermits: 8,
+        productionNativePermits: 2,
+        scope:
+          "One configured Safe; singleton native rate id1 shared across scopes. Serial awaited calls do not prove8/2 saturation. One directSQLite verification SELECT separate from controller counters; no quota or clock bypass.",
+      },
       deadlineMs: 20000,
     },
   };
@@ -1241,7 +1383,12 @@ async function runPageRevision(sdk) {
     assert.deepEqual(captured.fields, ["signature"]);
     assert.equal(captured.bodySha256, digest(JSON.stringify({ signature })));
   }
-  await unsupported(() => sdk.getSafeInfo(coordinationSafe));
+  const infoBefore = captures.length;
+  assert.deepEqual(await sdk.getSafeInfo(coordinationSafe), injectedSafeInfo());
+  assert.equal(captures.length, infoBefore + 1);
+  assert.equal(captures.at(-1).status, 200);
+  assert.equal(safeInfoReads.length, 1);
+  assert.equal(inspectionCount, 0);
   await [first, retained].reduce(async (previous, submission) => {
     await previous;
     const transaction = {
@@ -1363,7 +1510,7 @@ async function runPageRevision(sdk) {
   assert.equal(captures.length, 15);
   assert.deepEqual(
     captures.map((entry) => entry.status),
-    [501, 201, 201, 200, 200, 201, 200, 201, 409, 200, 200, 200, 501, 501, 200],
+    [200, 201, 201, 200, 200, 201, 200, 201, 409, 200, 200, 200, 501, 501, 200],
   );
   assert.equal(inspectionCount, 4);
   assert.equal(alarm, originalAlarm);
@@ -1373,6 +1520,8 @@ async function runPageRevision(sdk) {
     scope:
       "Actual API Kit5.0.4 SDK writes plus native retained-only pagination through injected app/controller/SQLite. No network, Worker, complete STS reads or activation proof.",
     pins,
+    safeInfoReads,
+    safeInfoScope: "Injected synthetic callback only; no fresh chain/runtime qualification",
     wallMs: performance.now() - started,
     requests: captures,
     originalRecord,
@@ -1399,7 +1548,7 @@ async function runPageRevision(sdk) {
       credentialValuesRecorded: false,
       externalRequests: 0,
       requestLimit: 15,
-      unchangedDefaultRequestLimit: 32,
+      historicalDefaultRequestLimit: 32,
       deadlineMs: 20000,
     },
   };

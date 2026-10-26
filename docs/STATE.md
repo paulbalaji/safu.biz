@@ -1,6 +1,6 @@
 # Implementation state
 
-Updated 25 October 2026. This page describes supported behavior, the deployed
+Updated 26 October 2026. This page describes supported behavior, the deployed
 release and remaining gates. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
@@ -8,12 +8,55 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                                |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #232](https://github.com/paulbalaji/safu.biz/pull/232), `1d5cc53ab4203a347b8ae7a8249c71475aa82aac`; all sixteen PR and sixteen distinct main checks passed.                                                                       |
-| App         | [PR #232](https://github.com/paulbalaji/safu.biz/pull/232), main `1d5cc53ab4203a347b8ae7a8249c71475aa82aac`, Worker `6e7a95fb-5aeb-421d-be2e-58f6309a5357` at 100% traffic.                                                           |
-| Marketing   | [PR #227](https://github.com/paulbalaji/safu.biz/pull/227), last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c`; App #232 verified unchanged assets without redeploying or refreshing Marketing version metadata. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                      |
+| Surface     | Current verified state                                                                                                                                                                                                             |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #233](https://github.com/paulbalaji/safu.biz/pull/233), `651af0ed763dbf40e36a93724375a44e84ac05eb`; all sixteen PR and sixteen distinct main checks passed.                                                                    |
+| App         | [PR #233](https://github.com/paulbalaji/safu.biz/pull/233), main `651af0ed763dbf40e36a93724375a44e84ac05eb`, tree `d05c2770af11839036082d50266eb3c32f70e61e`, Worker `2f267b6f-e5bd-4817-8004-2b4643d6cdfb` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #233 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #233
+
+PR #233 makes expanded Activity native amounts use the surrounding human-readable
+font and numeric style while retaining exact quantity/unit text and detailed raw
+fields. Four whole Chromium/WebKit Activity and mixed-History campaigns generated
+174 PNGs (47 + 47 + 40 + 40); targeted native-amount frames were independently
+reviewed. Header stability, hover/focus, raw/refusal cases and request ledgers
+passed. This is not an all-image identity or all-174-personally-viewed claim.
+The three earlier browser failures remain preserved; final source passed the
+required check, build, workspace tests and all 32 source/main checks. Its immutable
+build matched 714 source entries and 275 output roles. App assets changed;
+Core, compiled service and Marketing outputs stayed equal to #232.
+
+One App deployment closed with nine BEFORE, nine AFTER and 140 exact static GETs:
+158 operator GETs and one App CLI, zero Marketing CLI. All 140 asset responses
+across four origins were 200 and matched 3,400,144 qualified bytes. The original
+4,340-byte capture and 1,789-byte observation, proposal bytes and
+`2026-10-27T04:25:22.793Z` expiry were preserved without a TTL renewal. CPU 250,
+three namespace identities and the Alchemy server-secret binding were unchanged.
+Native coordination, owner API, publishers, diagnostics, observability, logs and
+traces remain off; the configured invocation-logging flag stayed true. Known
+owned processes closed and used copies were disarmed. Marketing version metadata
+was not refreshed; its 26 static asset rows were freshly verified.
+
+### SafeInfo candidate: local qualification only
+
+The separate current candidate implements authenticated, chain/Safe-scoped
+`GET /v1/safes/{safe}/` with nine validated fields. A read uses at most 17 client
+RPC methods and four in flight, complete extensions and official runtime checks,
+with matching opening/final numeric-height headers. It refuses 1.4.0, incomplete
+modules and malformed peers; observed metadata does not authorize signing, quorum
+or execution. Production Native/API gates remain off. See the exact
+[contract and local evidence](safe-client-qualification.md#safeinfo-candidate-local-qualification).
+
+Its fixed code epoch passed check, 76 focused cases, ten forced build tasks and
+sixteen workspace test tasks, including 1,493 service tests in 36 files. Five
+injected SDK profiles passed 90 requests; the original four-HTTP and seven-HTTP
+owned profiles passed again, and the new SafeInfo profile passed nine HTTP,
+82 Worker RPC reads and three checkpoints. These are local results only: this
+candidate's source/main CI, immutable release build and deployment remain pending.
+
+### Prior release #232
 
 PR #232 deploys bounded retained-confirmation history for API Kit 5 behind the
 existing disabled native/API gates. Local qualification is recorded
@@ -999,11 +1042,12 @@ PR #232 implements authenticated/scoped
 time and Safe signature wire type through existing Core-validated record reads.
 It makes no fresh owner, quorum or execution claim and does not renew proposal
 bytes, revision or expiry. Read-rate and alarm housekeeping remain possible.
-Safe info, transaction detail, general/pending lists and next nonce remain 501;
-all confirmation-list query parameters are refused. Native coordination and API
-compatibility remain off in production.
+At release #232, Safe info, transaction detail, general/pending lists and next
+nonce remained 501. The current SafeInfo candidate separately qualifies info 200;
+pending, detail and next-nonce operations still refuse. All confirmation-list query parameters are
+refused. Native coordination and API compatibility remain off in production.
 
-Fresh local qualification passed: all 43 focused HTTP cases, the required check
+The #232 local qualification passed: all 43 focused HTTP cases, the required check
 and the five injected SDK profiles at their original 32/four/32/four/fifteen
 request counts. The original ordinary SDK/owned-Safe profile passed four HTTP
 requests, fourteen Worker RPC reads and three checkpoints. The new history
@@ -1045,7 +1089,7 @@ activation.
   read, latency and capacity budgets. Deployed retention does not discover
   previously unobserved rows.
 - Complete native coordination's full-store/concurrency, billed runtime/cost,
-  public-transport cancellation, App integration of the qualified local two-browser
+  public-transport cancellation and bounded body cleanup on early refusal, App integration of the qualified local two-browser
   consumer, and activation/rollback gates. Broader API Kit/REST reads need an actual
   consumer contract and honest coverage semantics.
 - Preserve the worklist's security/performance, diagnostic privacy, marketing

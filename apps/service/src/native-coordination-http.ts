@@ -21,6 +21,11 @@ import {
   NativeCoordinationAdmissionFailure,
   type NativeCoordinationDatabase,
 } from "./native-coordination-store.js";
+import {
+  NATIVE_SAFE_INFO_BYTES,
+  NATIVE_SAFE_INFO_ENVELOPE_BYTES,
+  parseNativeSafeInfoEnvelope,
+} from "./native-safe-info.js";
 import type { ServiceBindings } from "./index.js";
 
 export const NATIVE_COORDINATION_NAME = "native-coordination-v1";
@@ -61,7 +66,7 @@ function compatFailure(status: number, code: string) {
       code,
       detail:
         code === "native_compat_unsupported"
-          ? "Safe info, transaction detail, pending lists and next nonce are unavailable; use native retained-record reads."
+          ? "Transaction detail, pending lists and next nonce are unavailable; use native retained-record reads."
           : "Native owner API request failed.",
     }),
     { status, headers: response.headers },
@@ -101,9 +106,11 @@ function compatibilityRoute(request: Request, scopes: NativeCoordinationScope[],
         ? "confirmSignature"
         : request.method === "GET" && confirmationPath
           ? "detail"
-          : request.method === "GET"
-            ? "unsupported"
-            : undefined;
+          : request.method === "GET" && infoPath
+            ? "safeInfo"
+            : request.method === "GET"
+              ? "unsupported"
+              : undefined;
   if (!kind) throw new ApiError(405, "native_method", "Invalid method");
   const values = Object.fromEntries(url.searchParams);
   const pendingKeys = [
@@ -156,7 +163,9 @@ function compatibilityRoute(request: Request, scopes: NativeCoordinationScope[],
           ? "confirm"
           : kind === "detail"
             ? "confirmations"
-            : "unsupported",
+            : kind === "safeInfo"
+              ? "safeInfo"
+              : "unsupported",
   };
 }
 /** Retained admission history only, never current owners, quorum or execution evidence. */
@@ -348,6 +357,7 @@ export class NativeCoordinationController {
     private readonly options: {
       now: () => number;
       inspect: Parameters<typeof nativeCoordinationStore>[1]["inspect"];
+      readSafeInfo: (scope: NativeCoordinationScope, signal: AbortSignal) => Promise<unknown>;
       equal?: NativeCredentialEqual;
       alarms: {
         get(): Promise<number | null>;
@@ -418,6 +428,14 @@ export class NativeCoordinationController {
       const action = (async () => {
         await this.repairAlarm(actionSignal);
         actionSignal.throwIfAborted();
+        if (selected.kind === "safeInfo") {
+          const value = parseNativeSafeInfoEnvelope(
+            await this.options.readSafeInfo(selected.scope, actionSignal),
+            selected.scope,
+          );
+          actionSignal.throwIfAborted();
+          return boundedResponse(value, NATIVE_SAFE_INFO_ENVELOPE_BYTES);
+        }
         if (selected.kind === "detail")
           return boundedResponse(
             nativeCoordinationRecordSchema.parse(
@@ -609,7 +627,12 @@ export function mountNativeCoordinationRoutes(
           .getByName(NATIVE_COORDINATION_NAME)
           .fetch(new Request(context.req.raw, { headers, signal }));
         try {
-          const maximum = selected.kind === "list" ? 64 * 1024 : LIMITS.recordBytes + 4096;
+          const maximum =
+            selected.kind === "safeInfo"
+              ? NATIVE_SAFE_INFO_ENVELOPE_BYTES
+              : selected.kind === "list"
+                ? 64 * 1024
+                : LIMITS.recordBytes + 4096;
           const body = await readJson(response, signal, maximum);
           if (!response.ok) {
             if (selected.compat && response.headers.has(signatureHeader))
@@ -637,6 +660,18 @@ export function mountNativeCoordinationRoutes(
           }
           if (selected.compat && ![200, 201].includes(response.status))
             throw new ApiError(503, "native_response", "Unavailable");
+          if (selected.kind === "safeInfo") {
+            if (
+              response.status !== 200 ||
+              response.headers.has(signatureHeader) ||
+              response.headers.get("Cache-Control") !== "no-store" ||
+              response.headers.get("X-Content-Type-Options") !== "nosniff"
+            )
+              throw new ApiError(503, "native_response", "Unavailable");
+            const value = parseNativeSafeInfoEnvelope(body, selected.scope);
+            signal.throwIfAborted();
+            return boundedResponse(value.info, NATIVE_SAFE_INFO_BYTES);
+          }
           const value =
             selected.kind === "list"
               ? nativeCoordinationListSchema.parse(body)

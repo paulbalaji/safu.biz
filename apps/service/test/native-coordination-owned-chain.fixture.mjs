@@ -50,8 +50,13 @@ import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
-assert.equal(process.argv.length, confirmationHistoryProfile ? 3 : 2);
-const maximumFunctional = confirmationHistoryProfile ? 7 : 4;
+const safeInfoProfile = process.argv[2] === "--safe-info";
+assert.equal(process.argv.length, safeInfoProfile || confirmationHistoryProfile ? 3 : 2);
+const maximumFunctional = safeInfoProfile ? 9 : confirmationHistoryProfile ? 7 : 4;
+const maximumWorkerRpc = safeInfoProfile ? 82 : 14;
+const maximumRpcRequestBytes = safeInfoProfile ? 128 * 1024 : 65536;
+const maximumRpcResponseBytes = safeInfoProfile ? 512 * 1024 : 65536;
+const maximumRpcResponseBody = safeInfoProfile ? 64 * 1024 : 16384;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const service = join(root, "apps/service");
 const reportPath = process.env.SAFU_NATIVE_OWNED_CHAIN_REPORT;
@@ -135,7 +140,9 @@ let readyCalls = 0,
   checkpointCalls = 0,
   rpcRequestBytes = 0,
   rpcResponseBytes = 0,
-  responseBytes = 0;
+  responseBytes = 0,
+  rpcActive = 0,
+  rpcPeak = 0;
 let worker, bridge, failure, report, failurePhase;
 const cleanupFailures = [];
 let phase = "setup";
@@ -328,6 +335,7 @@ try {
   }, Promise.resolve());
   assert(ready);
   const transactions = [];
+  const officialInfoRuntimes = new Map();
   async function mined(hash, label) {
     const receipt = await client.waitForTransactionReceipt({ hash, timeout: 10000, retryCount: 0 });
     assert.equal(receipt.status, "success");
@@ -346,6 +354,7 @@ try {
       }),
       file,
     );
+    if (safeInfoProfile) officialInfoRuntimes.set(file, artifact.deployedBytecode);
     assert(receipt.contractAddress);
     const address = getAddress(receipt.contractAddress);
     assert.equal(
@@ -399,7 +408,14 @@ try {
   const signature = await removed.signTypedData(safeTypedData(proposal));
   let rpcPhase = "queued-admission";
   bridge = createServer(async (request, response) => {
+    let counted = false;
     try {
+      if (safeInfoProfile) {
+        rpcActive++;
+        counted = true;
+        rpcPeak = Math.max(rpcPeak, rpcActive);
+        assert(rpcActive <= 4);
+      }
       assert.equal(request.method, "POST");
       assert.equal(request.url, "/");
       let body = "";
@@ -408,12 +424,23 @@ try {
         assert(Buffer.byteLength(body) <= 8192);
       }
       rpcRequestBytes += Buffer.byteLength(body);
-      assert(rpcRequestBytes <= 65536 && rpc.length < 14);
+      assert(rpcRequestBytes <= maximumRpcRequestBytes && rpc.length < maximumWorkerRpc);
       const parsed = z
         .object({
           jsonrpc: z.literal("2.0"),
           id: z.union([z.number(), z.string()]),
-          method: z.enum(["eth_chainId", "eth_blockNumber", "eth_call"]),
+          method: z.enum(
+            safeInfoProfile
+              ? [
+                  "eth_chainId",
+                  "eth_blockNumber",
+                  "eth_call",
+                  "eth_getBlockByNumber",
+                  "eth_getStorageAt",
+                  "eth_getCode",
+                ]
+              : ["eth_chainId", "eth_blockNumber", "eth_call"],
+          ),
           params: z.array(z.unknown()).optional(),
         })
         .parse(JSON.parse(body));
@@ -426,9 +453,9 @@ try {
         signal: signal(),
       });
       const bytes = Buffer.from(await upstream.arrayBuffer());
-      assert(bytes.length <= 16384);
+      assert(bytes.length <= maximumRpcResponseBody);
       rpcResponseBytes += bytes.length;
-      assert(rpcResponseBytes <= 65536);
+      assert(rpcResponseBytes <= maximumRpcResponseBytes);
       assert.equal(upstream.status, 200);
       const result = z.object({ result: z.unknown() }).parse(JSON.parse(bytes.toString("utf8")));
       row.result = result.result;
@@ -438,6 +465,8 @@ try {
       stop.abort(new Error("Worker issued invalid or unbounded RPC"));
       response.writeHead(502);
       response.end();
+    } finally {
+      if (counted) rpcActive--;
     }
   });
   bridge.listen(0, "127.0.0.1");
@@ -555,6 +584,148 @@ try {
     assert.equal(values.get("getThreshold"), 2n);
     assert.equal(values.get("getTransactionHash"), proposal.safeTxHash);
   }
+  const safeInfoReads = [];
+  let safeInfoDecodedBytes = 0;
+  const infoPath = `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/safes/${safe}/`;
+  const infoHttp = { method: "GET", path: infoPath, status: 200 };
+  const pendingHttp = {
+    method: "GET",
+    path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v2/safes/${safe}/multisig-transactions/`,
+    status: 501,
+  };
+  const infoAbi = parseAbi([
+    "function VERSION() view returns (string)",
+    "function nonce() view returns (uint256)",
+    "function getOwners() view returns (address[])",
+    "function getThreshold() view returns (uint256)",
+    "function getModulesPaginated(address start,uint256 pageSize) view returns (address[],address)",
+  ]);
+  const sentinel = "0x0000000000000000000000000000000000000001";
+  const guardSlot = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
+  const fallbackSlot = "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5";
+  function inspectInfoWave(label, state) {
+    const rows = rpc.filter((row) => row.phase === label);
+    assert.equal(rows.length, 17);
+    assert.deepEqual(
+      Object.fromEntries(
+        ["eth_chainId", "eth_getBlockByNumber", "eth_call", "eth_getStorageAt", "eth_getCode"].map(
+          (method) => [method, rows.filter((row) => row.method === method).length],
+        ),
+      ),
+      { eth_chainId: 2, eth_getBlockByNumber: 4, eth_call: 6, eth_getStorageAt: 3, eth_getCode: 2 },
+    );
+    assert(!rows.some((row) => row.method === "eth_blockNumber"));
+    const at = `0x${BigInt(state.blockNumber).toString(16)}`;
+    assert.equal(rows[0].method, "eth_chainId");
+    assert.equal(rows[1].method, "eth_getBlockByNumber");
+    const headers = rows.filter((row) => row.method === "eth_getBlockByNumber");
+    assert.deepEqual(
+      headers.map((row) => row.params),
+      [
+        ["latest", false],
+        ["latest", false],
+        [at, false],
+        [at, false],
+      ],
+    );
+    const parsedHeaders = headers.map((row) =>
+      z
+        .object({
+          number: z.string().regex(/^0x[0-9a-f]+$/),
+          hash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+        })
+        .parse(row.result),
+    );
+    for (const value of parsedHeaders) {
+      assert.equal(BigInt(value.number).toString(), state.blockNumber);
+      assert.equal(value.hash, parsedHeaders[0].hash);
+    }
+    for (const chainObservation of rows.filter((row) => row.method === "eth_chainId"))
+      assert.equal(BigInt(chainObservation.result), 31337n);
+    for (const blockObservation of rows.filter((row) =>
+      ["eth_call", "eth_getStorageAt", "eth_getCode"].includes(row.method),
+    ))
+      assert.equal(blockObservation.params.at(-1), at);
+    const calls = rows.filter((row) => row.method === "eth_call");
+    const decoded = calls.map((row) => {
+      const transaction = row.params[0];
+      assert.equal(getAddress(transaction.to), safe);
+      return { row, call: decodeFunctionData({ abi: infoAbi, data: transaction.data }) };
+    });
+    assert.deepEqual(
+      rows
+        .slice(2, 6)
+        .map((row) => decodeFunctionData({ abi: infoAbi, data: row.params[0].data }).functionName)
+        .sort(),
+      ["VERSION", "nonce", "getOwners", "getThreshold"].sort(),
+    );
+    assert.deepEqual(
+      decoded.map(({ call }) => call.functionName).sort(),
+      ["VERSION", "VERSION", "nonce", "getOwners", "getThreshold", "getModulesPaginated"].sort(),
+    );
+    for (const { row, call } of decoded) {
+      const value = decodeFunctionResult({
+        abi: infoAbi,
+        functionName: call.functionName,
+        data: row.result,
+      });
+      if (call.functionName === "VERSION") assert.equal(value, "1.5.0");
+      else if (call.functionName === "nonce") assert.equal(value.toString(), state.nonce);
+      else if (call.functionName === "getOwners") assert.deepEqual(value, state.owners);
+      else if (call.functionName === "getThreshold") assert.equal(value, BigInt(state.threshold));
+      else {
+        assert.deepEqual(call.args, [sentinel, 16n]);
+        assert.deepEqual(value, [[], sentinel]);
+      }
+    }
+    const storage = rows.filter((row) => row.method === "eth_getStorageAt");
+    assert.deepEqual(
+      storage.map((row) => row.params[1]).sort(),
+      [guardSlot, fallbackSlot, "0x0"].sort(),
+    );
+    for (const row of storage) {
+      assert.equal(getAddress(row.params[0]), safe);
+      assert.match(row.result, /^0x[0-9a-fA-F]{64}$/);
+      assert.equal(
+        getAddress(`0x${row.result.slice(-40)}`),
+        row.params[1] === "0x0" ? singleton : zeroAddress,
+      );
+    }
+    const code = rows.filter((row) => row.method === "eth_getCode");
+    assert.deepEqual(code.map((row) => getAddress(row.params[0])).sort(), [safe, singleton].sort());
+    for (const row of code) {
+      const expected = officialInfoRuntimes.get(
+        getAddress(row.params[0]) === safe ? "SafeProxy" : "Safe",
+      );
+      assert(expected);
+      assert.equal(row.result.toLowerCase(), expected.toLowerCase());
+    }
+    assert.equal(rpcActive, 0);
+    assert(rpcPeak <= 4);
+  }
+  async function readSafeInfo(label, state) {
+    assert(safeInfoProfile && functional.length < maximumFunctional);
+    rpcPhase = label;
+    const value = await sdk.getSafeInfo(safe);
+    const bytes = Buffer.byteLength(JSON.stringify(value));
+    assert(bytes <= 16 * 1024);
+    safeInfoDecodedBytes += bytes;
+    assert(safeInfoDecodedBytes <= 3 * 16 * 1024);
+    assert.deepEqual(value, {
+      address: safe,
+      nonce: state.nonce,
+      threshold: state.threshold,
+      owners: state.owners,
+      singleton,
+      modules: [],
+      fallbackHandler: zeroAddress,
+      guard: zeroAddress,
+      version: "1.5.0",
+    });
+    functional.push(infoHttp);
+    safeInfoReads.push({ label, value, decodedObjectBytes: bytes });
+    inspectInfoWave(label, state);
+  }
   const confirmationHistoryReads = [];
   async function readConfirmationHistory(label, expected, expectedRpc) {
     assert(confirmationHistoryProfile && functional.length < maximumFunctional);
@@ -601,6 +772,7 @@ try {
   };
   if (confirmationHistoryProfile)
     await readConfirmationHistory("before-removal", expectedHistory, 7);
+  if (safeInfoProfile) await readSafeInfo("safe-info-before-removal", initial);
   const baseline = await checkpoint("before-removal");
   const physical = baseline.ownerChain.proposals[0];
   assert.equal(physical.hash, proposal.safeTxHash);
@@ -611,8 +783,11 @@ try {
   assert.equal(physical.created_at, originalRecord.createdAt);
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
-  assert.equal(baseline.signals.started, confirmationHistoryProfile ? 3 : 2);
-  assert.equal(baseline.ownerChain.rate[0].count, confirmationHistoryProfile ? 3 : 2);
+  assert.equal(baseline.signals.started, safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2);
+  assert.equal(
+    baseline.ownerChain.rate[0].count,
+    safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
+  );
   assert.deepEqual(
     nativeCoordinationRecordSchema.parse(JSON.parse(baseline.ownerChain.proposals[0].record)),
     originalRecord,
@@ -625,6 +800,7 @@ try {
     },
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
     ...(confirmationHistoryProfile ? [confirmationGet] : []),
+    ...(safeInfoProfile ? [infoHttp] : []),
   ]);
   const governance = createSafeGovernancePlan({
     state: initial,
@@ -686,20 +862,24 @@ try {
     status: 422,
     signatureSha256: digest(signature),
   });
-  assert.equal(rpc.length, 14);
+  assert.equal(rpc.length, safeInfoProfile ? 31 : 14);
   inspectWave("removed-owner-refusal", current);
   const afterRefusal = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
   assert.equal(afterRefusal.text, original.text);
   if (confirmationHistoryProfile)
     await readConfirmationHistory("after-removal", expectedHistory, 14);
+  if (safeInfoProfile) await readSafeInfo("safe-info-after-removal", current);
   const refused = await checkpoint("after-refusal");
-  assert.equal(refused.signals.started, confirmationHistoryProfile ? 6 : 4);
+  assert.equal(refused.signals.started, safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4);
   assert.deepEqual(storedState(refused), storedState(baseline));
   assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
-  assert.equal(refused.ownerChain.rate[0].count, confirmationHistoryProfile ? 6 : 4);
+  assert.equal(
+    refused.ownerChain.rate[0].count,
+    safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+  );
   assert.equal(
     functional.length,
-    confirmationHistoryProfile ? 6 : 4,
+    safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
     "No automatic SDK retries or fallback",
   );
   assert.deepEqual(refused.http.requests, [
@@ -711,23 +891,82 @@ try {
     },
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
     ...(confirmationHistoryProfile ? [confirmationGet] : []),
+    ...(safeInfoProfile ? [infoHttp] : []),
   ]);
   mark("restart-same-sqlite");
   await terminate(worker);
   await startWorker();
   if (confirmationHistoryProfile)
     await readConfirmationHistory("after-restart", expectedHistory, 14);
+  if (safeInfoProfile) {
+    await readSafeInfo("safe-info-after-restart", current);
+    rpcPhase = "safe-info-next-nonce";
+    await assert.rejects(
+      () => sdk.getNextNonce(safe),
+      (error) => {
+        assert.equal(error.name, "HttpError");
+        assert.equal(error.statusCode, 501);
+        assert.equal(error.data.code, "native_compat_unsupported");
+        assert.equal(error.message, error.data.detail);
+        return true;
+      },
+    );
+    // Actual separate HTTP ledger below must earn BOTH info200 and pending501.
+    functional.push(infoHttp, pendingHttp);
+    inspectInfoWave("safe-info-next-nonce", current);
+  }
   const restarted = await checkpoint("after-restart");
   assert.deepEqual(storedState(restarted), storedState(baseline));
   assert.deepEqual(
     restarted.ownerChain.rate,
-    confirmationHistoryProfile
-      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
-      : refused.ownerChain.rate,
+    safeInfoProfile
+      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 2 }))
+      : confirmationHistoryProfile
+        ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
+        : refused.ownerChain.rate,
   );
-  assert.equal(restarted.signals.started, confirmationHistoryProfile ? 1 : 0);
-  assert.deepEqual(restarted.http.requests, confirmationHistoryProfile ? [confirmationGet] : []);
-  assert.equal(rpc.length, 14);
+  assert.equal(restarted.signals.started, safeInfoProfile ? 2 : confirmationHistoryProfile ? 1 : 0);
+  assert.deepEqual(
+    restarted.http.requests,
+    safeInfoProfile
+      ? [infoHttp, infoHttp, pendingHttp]
+      : confirmationHistoryProfile
+        ? [confirmationGet]
+        : [],
+  );
+  assert.equal(rpc.length, maximumWorkerRpc);
+  if (safeInfoProfile) {
+    assert.equal(functional.length, 9);
+    assert.equal(safeInfoReads.length, 3);
+    assert.equal(checkpointCalls, 3);
+    assert.equal(checkpoints.length, 3);
+    assert(rpcPeak <= 4 && rpcActive === 0);
+    assert.deepEqual(
+      Object.fromEntries(
+        [
+          "eth_chainId",
+          "eth_blockNumber",
+          "eth_getBlockByNumber",
+          "eth_call",
+          "eth_getStorageAt",
+          "eth_getCode",
+        ].map((method) => [method, rpc.filter((row) => row.method === method).length]),
+      ),
+      {
+        eth_chainId: 10,
+        eth_blockNumber: 2,
+        eth_getBlockByNumber: 16,
+        eth_call: 34,
+        eth_getStorageAt: 12,
+        eth_getCode: 8,
+      },
+    );
+    assert.equal(
+      transactions.length,
+      4,
+      "Existing deploySafe/deployProxy/setup/removeOwner only; no extra transaction",
+    );
+  }
   assert(Date.now() < originalRecord.expiresAt);
   stop.signal.throwIfAborted();
   report = {
@@ -740,6 +979,32 @@ try {
           confirmationHistoryReads,
           historyScope:
             "Historical admitted signatures; no current-owner, quorum or execution claim from GET.",
+        }
+      : {}),
+    ...(safeInfoProfile
+      ? {
+          profile: "safe-info",
+          safeInfoReads,
+          safeInfoDecodedBytes,
+          safeInfoScope:
+            "Three observed ordinarySDK DTOs plus getNextNonce info200/pending501 ledger. Current snapshot only; never execution authority. Decoded-object bytes, not a raw SDK HTTP body-byte counter.",
+          safeInfoPendingQueryScope:
+            "HTTP ledger saves method/path/status only; exact SDK dependent query serialization covered separately by injected consumer, not invented here.",
+          responseCounterScope:
+            "responseBytes is existing packet() readiness/checkpoint/native response bodies, not all SDK wire bytes. safeInfoDecodedBytes measures three decoded SDK info objects only; fourth info is internal to failed getNextNonce. Source DTO cap16KiB applies to all four.",
+          rpcPeak,
+          rpcActive,
+          profileLimits: {
+            functionalHttp: 9,
+            workerRpcCalls: 82,
+            checkpoints: 3,
+            deadlineMs: 120000,
+            requestBody: 8192,
+            requestAggregate: 131072,
+            responseBody: 65536,
+            responseAggregate: 524288,
+            decodedInfoDTO: 16384,
+          },
         }
       : {}),
     sdkPins,
@@ -768,7 +1033,14 @@ try {
       remainingQuorumValid: true,
       noAutomaticRetry: true,
       workerInspections: 2,
-      workerRpcCalls: 14,
+      ...(safeInfoProfile
+        ? {
+            freshSafeInfoSnapshots: 4,
+            noFabricatedPendingNonce: true,
+            unchangedFourContractTransactions: true,
+          }
+        : {}),
+      workerRpcCalls: maximumWorkerRpc,
       functionalHttp: maximumFunctional,
       readOnlyCheckpoints: 3,
       maximumHealthReads: 20,
