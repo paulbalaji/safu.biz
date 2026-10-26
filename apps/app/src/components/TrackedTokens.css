@@ -383,13 +383,13 @@
     width: 46%;
   }
   .tracked-token-table th:last-child {
-    width: 68px;
+    width: 64px;
   }
   .tracked-token-table :is(th, td):nth-child(2) {
     padding-inline: 2px;
   }
   .tracked-tokens .tracked-token-table .tracked-token-actions .button {
-    padding-inline: 6px;
+    padding-inline: var(--space-1);
   }
 }
 
