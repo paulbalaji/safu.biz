@@ -213,7 +213,14 @@ from an unsupported singleton. Its original admission, CLI reference attachment,
 API Kit 5.0.4 reads, CAS, restart, fixed seven-day retention and refusal checks
 remain in place. The strict CLI execution-success assertion stays success-only.
 
-This candidate has no local runtime result yet. Its finite envelope is the same
+The first local run refused its final report because the expanded legacy evidence
+exceeded the unchanged 256KiB report cap; it did not produce an accepted runtime
+report. The corrected candidate retains full signed transaction bytes in the RPC
+ledger and preserves raw receipts. Transaction summaries record calldata length
+and hash instead of duplicating input data from the signed envelopes. The existing 1.5 report shape stays
+unchanged. This candidate has no accepted local runtime result yet.
+
+Its finite envelope is the same
 as the existing inner-failure mode: setup76 plus Worker100 equals176 RPC,
 nine traces,18 functional HTTP,21 transactions and six nested processes. The
 500k proof gas,6M setup gas, time, byte and150MiB disk bounds are unchanged.

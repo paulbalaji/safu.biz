@@ -27,9 +27,9 @@ check and ownership controls passed.
 
 Required checks, the forced build, the production Marketing build and all sixteen
 source plus sixteen distinct main CI checks passed. All 724 source files and 296
-output roles matched the fresh merged build. Fifteen local jobs included a zero
-network, 26-response static preflight. Normal prebuilt delivery used one Marketing
-CLI and zero App CLI, with 46 operator GETs: ten before, ten after and 26 matching
+output roles matched the fresh merged build. Fifteen local jobs included a local
+preflight for 26 planned GETs, with zero network requests. Normal prebuilt delivery
+used one Marketing CLI and zero App CLI, with 46 operator GETs: ten before, ten after and 26 matching
 asset responses totaling 319,608 bytes across two origins. Independent operational
 review passed. The App version, protected settings, original retained data,
 proposal and fixed expiry remained unchanged. Native/API routes and publishers

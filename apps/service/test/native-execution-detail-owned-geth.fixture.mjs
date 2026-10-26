@@ -1446,6 +1446,8 @@ const report = normalize({
           version: runtimeVersion,
           variant: "SafeL2",
           executedOutcomeABI: "unindexed",
+          transactionInputEvidence:
+            "Full signed transaction bytes remain in rpcLedger eth_sendRawTransaction params; transaction summaries retain input byte length and keccak256.",
         },
       }
     : {}),
@@ -1469,7 +1471,13 @@ const report = normalize({
   rpcAccountingScope:
     "setupCalls/workerCalls and requestBytes count scheduled attempts before the bounded queue; rpcLedger records dispatched fetches only. peakRPC counts acquired physical slots; queuedRPCPeak is separate. No external error message is retained.",
   processes: processEvidence,
-  transactions,
+  transactions: safe130L2Profile
+    ? transactions.map(({ input, ...transaction }) => ({
+        ...transaction,
+        inputBytes: (input.length - 2) / 2,
+        inputHash: keccak256(input),
+      }))
+    : transactions,
   receiptFacts,
   traceFiles: traceFiles.map(({ context: _context, ...d }) => d),
   checkpoints,
