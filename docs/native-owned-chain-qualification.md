@@ -152,3 +152,49 @@ This qualifies the explicit owned path-state profile only. It does not establish
 a generic remote provider's reconstruction cost, atomic reorg/finality behavior,
 historical owner-list/current quorum, production edge or public-chain execution.
 Native/API and publishers remain off in production.
+
+### Executed inner-failure consumer
+
+The executed-detail path distinguishes a canonical Safe inner failure from an
+unexecuted or unknown transaction. A single recognized `ExecutionFailure` for the
+exact proposal returns `isExecuted: true` and `isSuccessful: false` only after the
+same entry-runtime, transaction-context and repeated canonical receipt checks.
+Outer reverts, unavailable or conflicting outcome evidence remain unsupported.
+A handled inner VM fault is allowed only with that matching failure outcome;
+reported success retains the no-fault trace gate and outer trace errors refuse.
+A separate collector-failure flag and complete entry witness are required, so
+witness/database or step-limit errors cannot be accepted as an inner failure.
+The CLI execution-success assertion stays success-only; historical confirmations
+never become current owner or execution authority.
+
+An optional source consumer uses `--execution-detail-inner-failure` in place of
+`--execution-detail`. It admits the proposal before execution and uses a genuine
+Safe self-call to `changeThreshold(0)` with explicit `safeTxGas: 100000`: the
+outer transaction succeeds, the Safe emits failure and consumes nonce zero,
+and the threshold remains two. The ordinary API Kit detail must preserve that
+failure across attachment, read and SQLite restart. The existing successful
+same-block threshold and fake-singleton refusal cases remain in this mode.
+
+Its two additional fixture-only state reads declare setup76/total176 RPC attempts;
+the default profile stays setup74/total174. Both retain Worker100 RPC, nine traces,
+18 functional HTTP requests and all per-proof, gas, time, payload, process and
+disk limits. This source scenario has separate run records; the dated successful
+consumer above does not qualify it. Production remains disabled and the owned
+profile remains Safe1.5 on chain1337; Safe1.3 and remote-provider qualification
+are separate work.
+
+The separate 26 October 2026 inner-failure consumer passed with the real local
+Geth, Worker, SQLite, CLI reference attachment and unmodified API Kit 5.0.4.
+The Safe emitted the matching failure event with an outer success receipt,
+consumed nonce zero and retained threshold two. API Kit returned executed true
+and success false before and after restart. The successful same-block threshold
+case, fake entry-runtime refusal, attachment CAS, authentication, duplicate
+attachment and fixed-expiry refusals also passed. The shared CLI success
+assertion rejected the failed receipt; this is separate from running an actual
+CLI execute command against that failure.
+
+The run used 163 RPC attempts: 63 setup and 100 Worker, including nine traces,
+with 18 functional HTTP requests and 21 local transactions. The actor completed
+in 5,146 ms and the outer supervisor in 6,106 ms. All six recorded child groups
+and the supervisor group closed. These are local profile results, with the same
+production and provider qualification limits described above.

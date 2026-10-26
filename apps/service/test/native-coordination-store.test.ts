@@ -401,6 +401,7 @@ const storageProof: ExecutionVerifier = async (proposal, transactionHash) => ({
   blockNumber: 4,
   blockTimestamp: "1000",
   historicalThreshold: 2,
+  isSuccessful: true,
   ethGasPrice: null,
 });
 function attachment(proposal: Parameters<typeof coordinationInspection>[0]) {

@@ -31,6 +31,7 @@ import {
   encodeExecuteTransaction,
   validateAndPackSignatures,
   assertSafeExecutionReceipt,
+  readSafeExecutionOutcome,
   nativeExecutedTransactionDetailSchema,
 } from "@safu/core";
 import {
@@ -40,11 +41,11 @@ import {
 } from "@safu/core/native-coordination";
 assert.equal(process.version, "v26.12.1");
 assert.equal(process.argv.length, 3);
-assert.equal(
-  process.argv[2],
-  "--execution-detail",
+assert(
+  ["--execution-detail", "--execution-detail-inner-failure"].includes(process.argv[2]),
   "Explicit owned profile required before any launch",
 );
+const innerFailureProfile = process.argv[2] === "--execution-detail-inner-failure";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const reportPath = process.env.SAFU_NATIVE_EXECUTION_DETAIL_REPORT;
 const manifestPath = process.env.SAFU_NATIVE_GETH_MANIFEST;
@@ -154,9 +155,9 @@ const limits = {
   functionalHTTP: 18,
   healthHTTP: 30,
   checkpoints: 4,
-  setupRPC: 74,
+  setupRPC: innerFailureProfile ? 76 : 74,
   workerRPC: 100,
-  totalRPC: 174,
+  totalRPC: innerFailureProfile ? 176 : 174,
   traceRPC: 9,
   receiptRPC: 40,
   setupTransactions: 21,
@@ -515,8 +516,9 @@ const setupABI = parseAbi([
 const thresholdABI = parseAbi([
   "function changeThreshold(uint256 threshold)",
   "function getThreshold() view returns(uint256)",
+  "function nonce() view returns(uint256)",
 ]);
-function proposal(safe, nonce, to = payer.address, data = "0x", operation = 0) {
+function proposal(safe, nonce, to = payer.address, data = "0x", operation = 0, safeTxGas = "0") {
   return createProposal({
     chainId: 1337,
     safe,
@@ -525,7 +527,7 @@ function proposal(safe, nonce, to = payer.address, data = "0x", operation = 0) {
       value: "0",
       data,
       operation,
-      safeTxGas: "0",
+      safeTxGas,
       baseGas: "0",
       gasPrice: "0",
       gasToken: zeroAddress,
@@ -707,7 +709,7 @@ async function sdkRefusal(p, method = "getTransaction") {
     },
   );
 }
-async function detail(p, r, threshold) {
+async function detail(p, r, threshold, isSuccessful = true) {
   const value = nativeExecutedTransactionDetailSchema.parse(
     await sdk(p.safe).getTransaction(p.safeTxHash),
   );
@@ -715,7 +717,7 @@ async function detail(p, r, threshold) {
   assert.equal(value.transactionHash, r.transactionHash);
   assert.equal(value.confirmationsRequired, threshold);
   assert.equal(value.isExecuted, true);
-  assert.equal(value.isSuccessful, true);
+  assert.equal(value.isSuccessful, isSuccessful);
   assert.equal(value.trusted, false);
   assert.equal(value.signatures, null);
   assert(!Object.hasOwn(value, "confirmations"));
@@ -883,7 +885,16 @@ try {
   const singleton = await deploy("Safe", safeArtifact.bytecode),
     safeA = await newSafe("SafeA", singleton),
     safeB = await newSafe("SafeB", singleton);
-  const basic = proposal(safeA, 0),
+  const basic = innerFailureProfile
+      ? proposal(
+          safeA,
+          0,
+          safeA,
+          encodeFunctionData({ abi: thresholdABI, functionName: "changeThreshold", args: [0n] }),
+          0,
+          "100000",
+        )
+      : proposal(safeA, 0),
     basicSignature = await signed(basic),
     retained = proposal(
       safeB,
@@ -1041,7 +1052,32 @@ try {
   ]);
   const basicReceipt = basics[0];
   assert.equal(basicReceipt.transactionIndex, 0);
-  assertSafeExecutionReceipt(basic, "1.5.0", basicReceipt);
+  let basicFailureState = null;
+  if (innerFailureProfile) {
+    assert.equal(basicReceipt.status, "success");
+    assert.equal(readSafeExecutionOutcome(basic, "1.5.0", basicReceipt).status, "inner-failure");
+    assert.throws(() => assertSafeExecutionReceipt(basic, "1.5.0", basicReceipt));
+    // Fixture-only post-state oracles; canonical entry context still comes from Core's hash-bound trace.
+    const threshold = await client.readContract({
+      address: safeA,
+      abi: thresholdABI,
+      functionName: "getThreshold",
+    });
+    const nonce = await client.readContract({
+      address: safeA,
+      abi: thresholdABI,
+      functionName: "nonce",
+    });
+    assert.equal(threshold, 2n);
+    assert.equal(nonce, 1n);
+    basicFailureState = {
+      outerStatus: "success",
+      outcome: "inner-failure",
+      thresholdAfter: threshold.toString(),
+      nonceAfter: nonce.toString(),
+      safeTxGas: basic.transaction.safeTxGas,
+    };
+  } else assertSafeExecutionReceipt(basic, "1.5.0", basicReceipt);
   phase = "real-same-block-threshold";
   const lower = proposal(
       safeB,
@@ -1197,7 +1233,7 @@ try {
     hold = null;
     await pending.catch(() => {});
   }
-  const basicDetail = await detail(basic, basicReceipt, 2);
+  const basicDetail = await detail(basic, basicReceipt, 2, !innerFailureProfile);
   const duplicate = await cliAttach(basic, basicReceipt.transactionHash);
   assert.equal(duplicate.created, false);
   await request(attachPath(basic), {
@@ -1235,7 +1271,7 @@ try {
   phase = "same-sqlite-restart-and-fresh-sdk";
   await closeChild(worker);
   await startWorker();
-  await detail(basic, basicReceipt, 2);
+  await detail(basic, basicReceipt, 2, !innerFailureProfile);
   await detail(retained, retainedReceipt, 1);
   const restarted = await stats("restart-read-only");
   assert.deepEqual(durable(restarted), durable(attached));
@@ -1272,6 +1308,7 @@ try {
   proof = {
     basicDetail,
     retainedDetail,
+    ...(innerFailureProfile ? { basicInnerFailure: basicFailureState } : {}),
     baselineCheckpoint: "admitted-before-execution",
     attachedCheckpoint: "attached-and-read",
     restartedCheckpoint: "restart-read-only",
@@ -1364,7 +1401,9 @@ assert(
 const report = normalize({
   passed: !failure,
   failure,
-  profile: "owned-geth-native-detail-cli-apikit.v1",
+  profile: innerFailureProfile
+    ? "owned-geth-native-inner-failure-cli-apikit.v1"
+    : "owned-geth-native-detail-cli-apikit.v1",
   durationMs: Date.now() - started,
   limits,
   setupCalls,

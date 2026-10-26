@@ -212,7 +212,7 @@ export function nativeExecutedTransactionDetail(
     proposer: null,
     proposedByDelegate: null,
     isExecuted: true,
-    isSuccessful: true,
+    isSuccessful: verified.isSuccessful,
     ethGasPrice: verified.ethGasPrice,
     maxFeePerGas: null,
     maxPriorityFeePerGas: null,
