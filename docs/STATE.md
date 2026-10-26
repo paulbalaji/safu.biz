@@ -10,10 +10,23 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                             |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #235](https://github.com/paulbalaji/safu.biz/pull/235), source `473f78300d1e4df4f872ed46aa96403ba597da8b`, main `301db8dc526c707d5155b0e83d7ff9fa7938937f`; all sixteen PR and sixteen distinct main checks passed.            |
-| App         | [PR #235](https://github.com/paulbalaji/safu.biz/pull/235), main `301db8dc526c707d5155b0e83d7ff9fa7938937f`, tree `02edd8a312825c5f5d027efd7d3fdfca845b576b`, Worker `8c57ca00-1fa4-47dc-a97f-94c74e7fdab8` at 100% traffic.       |
-| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #235 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
+| CI baseline | [PR #236](https://github.com/paulbalaji/safu.biz/pull/236), source `edd2a0206c0c9f06380305fb6da0f5496f75382e`, main `bae10006bf0e55c4c24e86e1378f29f23eec0357`; all sixteen PR and sixteen distinct main checks passed.            |
+| App         | [PR #236](https://github.com/paulbalaji/safu.biz/pull/236), main `bae10006bf0e55c4c24e86e1378f29f23eec0357`, tree `b8f6f54fa711f0f9e59da59f43dc074dfa97c04d`, Worker `ead7eaf1-86b8-46f0-9ea1-dda0bdc10a8f` at 100% traffic.       |
+| Marketing   | Last independently closed Worker `894a999c-0ac9-49ed-9486-22c767e2822c` (#227); version metadata remains historical. App #236 freshly verified 26 unchanged Marketing asset rows, with no Marketing deployment or version refresh. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.14.0, Foundry 1.5.0 and Wrangler 4.152.0.                                                                                                                                                   |
+
+### Closed release #236
+
+Review's full Safe transaction hash now supports native keyboard focus and exact selection with the existing focus style. No clipboard API or signing action is added.
+Seven local jobs passed at one source epoch: check, workspace tests, forced build, and Review/quorum in Chromium and WebKit.
+Each Review campaign recorded 20 hash facts, 45 layout PNGs and 42 geometry measurements; the PNGs precede the hash-focus checks.
+All 32 distinct source/main CI checks passed. The immutable build matched 717 source entries and 275 output roles: 992 roles and 22,038,971 bytes.
+App assets changed; Core, compiled service, Site and Marketing outputs stayed equal to #235.
+Nine BEFORE, nine AFTER and 140 static GETs passed: 158 operator GETs, one App CLI and zero Marketing CLI.
+All 140 asset responses were 200 and matched 3,401,294 qualified bytes across four origins.
+The original 4,340-byte capture, 1,789-byte observation, proposal bytes and `2026-10-27T04:25:22.793Z` expiry remain unchanged, without TTL renewal or source/RPC work.
+CPU 250, three namespace identities and the Alchemy server-secret binding are preserved. Native/API, publishers, diagnostics, observability, logs and traces remain off; invocation logging stays configured true.
+Recorded owned processes closed and used copies were disarmed. Operational and terminal evidence are independently closed.
 
 ### Closed release #235
 
@@ -35,7 +48,7 @@ Core, compiled service, Site and Marketing outputs remained literal #234.
 
 One App deployment passed nine BEFORE, nine AFTER and 140 static GETs: 158
 operator GETs, one App CLI and zero Marketing CLI. AFTER independently verified
-the Worker above at 100% traffic. All 140 asset responses across four origins
+Worker `8c57ca00-1fa4-47dc-a97f-94c74e7fdab8` at 100% traffic. All 140 asset responses across four origins
 were 200 and matched 3,400,946 qualified bytes. The original 4,340-byte capture,
 1,789-byte observation, proposal bytes and `2026-10-27T04:25:22.793Z` expiry were
 preserved without TTL renewal or source/RPC work. CPU 250, three namespace

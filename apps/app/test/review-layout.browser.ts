@@ -425,9 +425,40 @@ async function inspect(
             "Direct encoded calls precede optional root technical decoding",
           );
           assert.equal(await page.getByTestId("review-delegate-warning").isVisible(), true);
-          assert.match(
+          assert.equal(
             await explanation.locator(":scope > .explanation-evidence").first().innerText(),
-            /The target implementation is unverified/,
+            "Matches a Safe MultiSend encoding.",
+            "The root lead identifies the encoding without repeating the required implementation warning",
+          );
+          const rootIssues = explanation.locator(":scope > .explanation-issues");
+          const batchConstraints = analyzeTransaction(
+            scenario.proposal,
+          ).explanation.root.issues.filter(
+            (issue) => issue.code === "batch_context" || issue.code === "batch_call_context",
+          );
+          assert.ok(batchConstraints.some((issue) => issue.code === "batch_context"));
+          await batchConstraints.reduce<Promise<void>>(async (completedConstraint, issue) => {
+            await completedConstraint;
+            const warning = rootIssues
+              .getByTestId("explanation-issue")
+              .filter({ hasText: issue.message });
+            assert.equal(await warning.count(), 1);
+            assert.equal(await warning.isVisible(), true);
+            assert.equal(
+              await warning.evaluate((node) =>
+                node.closest("[data-testid=review-decoding-details]"),
+              ),
+              null,
+              "Required batch implementation and operation constraints stay outside optional decoding",
+            );
+          }, Promise.resolve());
+          assert.equal(
+            await rootIssues
+              .getByTestId("explanation-issue")
+              .filter({ hasText: /implementation is unverified/ })
+              .count(),
+            1,
+            "One default-visible root implementation qualification remains",
           );
         }
         if (scenario.name === "nested-batch") {

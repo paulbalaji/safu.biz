@@ -1022,7 +1022,7 @@ try {
           const historyPath = origin + `${base}/transactions/history`;
           const invalidQuery = "Treasury\u0085";
           await filter.getByRole("searchbox").fill(invalidQuery);
-          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          await filter.getByRole("button", { name: "Apply", exact: true }).click();
           assert.equal(page.url(), historyPath);
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 3);
           assert.equal(
@@ -1088,7 +1088,7 @@ try {
           await page.waitForURL(origin + `${base}/transactions/history`);
           await filter.getByRole("searchbox").fill("#7");
           assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
-          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          await filter.getByRole("button", { name: "Apply", exact: true }).click();
           await page.waitForURL(origin + `${base}/transactions/history?q=%237`);
           assert.equal(await filter.getByTestId("history-filter-error").count(), 0);
           assert.equal(await page.getByTestId("incoming-transfer-row").count(), 0);
@@ -1118,7 +1118,7 @@ try {
           await filter.getByRole("button", { name: "Clear", exact: true }).click();
           await page.waitForURL(origin + `${base}/transactions/history`);
           await filter.getByRole("searchbox").fill("Treasury sender");
-          await filter.getByRole("button", { name: "Filter", exact: true }).click();
+          await filter.getByRole("button", { name: "Apply", exact: true }).click();
           await page.waitForURL(origin + `${base}/transactions/history?q=Treasury%20sender`);
           assert.match(await filter.innerText(), /Showing 5 of 6 observed records/);
           assert.equal(ledger.length, before, "contact filter makes no API request");

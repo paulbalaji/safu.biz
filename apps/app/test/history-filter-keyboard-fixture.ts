@@ -26,6 +26,34 @@ export async function checkHistoryFilterKeyboard({
   const filter = page.getByTestId("toggle-history-filter");
   await filter.click();
   const filterPanel = page.getByTestId("history-filter");
+  const namedFilter = page.getByRole("button", { name: "Filter", exact: true });
+  assert.equal(await namedFilter.count(), 1, "Filter uniquely names the History opener");
+  assert.equal(await namedFilter.getAttribute("data-testid"), "toggle-history-filter");
+  assert.equal(await namedFilter.getAttribute("type"), "button");
+  assert.equal(await filterPanel.getByRole("button", { name: "Filter", exact: true }).count(), 0);
+  const apply = filterPanel.getByRole("button", { name: "Apply", exact: true });
+  assert.equal(await apply.count(), 1, "The owned History panel has one Apply submit action");
+  assert.equal(
+    await apply.evaluate(
+      (button) =>
+        button instanceof HTMLButtonElement &&
+        button.type === "submit" &&
+        button.form === button.closest('[data-testid="history-filter"]'),
+    ),
+    true,
+    "Apply is a native submit button owned by the exact History form",
+  );
+  assert.equal(
+    await filterPanel.evaluate(
+      (form) =>
+        form instanceof HTMLFormElement &&
+        Array.from(form.elements).filter(
+          (element) => element instanceof HTMLButtonElement && element.type === "submit",
+        ).length === 1,
+    ),
+    true,
+    "No second or foreign submit action is hidden behind the Apply label",
+  );
   await filterPanel.getByRole("button", { name: "Received", exact: true }).click();
   assert.equal(await filter.getAttribute("aria-pressed"), "true");
   assert.equal(await exportButton.isVisible(), true);
