@@ -48,6 +48,7 @@ export function Contacts({
     const target = returnSend.current;
     // Restore before paint so a delayed focus change cannot interrupt new input.
     if (target?.isConnected && !target.disabled) target.focus();
+    else search.current?.focus();
     onRestored();
   }, [initialSession, onRestored]);
   function closeEditor() {
