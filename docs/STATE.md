@@ -46,8 +46,10 @@ including all six open-picker views. The installed virtual clock was resumed
 following the controlled debounce; native timing was not claimed restored.
 
 Required checks, 5,187 Vitest tests, thirteen Node checks and forced builds passed.
-All sixteen source and sixteen distinct main CI checks passed. All 729 source
-and 300 runtime entries matched before/after browser checks and the merged build.
+All sixteen source and sixteen distinct main CI checks passed. Separate source
+and build snapshots before and after the browser campaign, and the merged build,
+matched all 729 source and 300 runtime entries. The browser driver separately
+checked the clean source head, tree and status.
 One App deployment and no Marketing deployment followed; 158 live GETs passed,
 including 140 exact asset responses across four origins. Independent operational
 review and eighteen fresh named process absences passed. Native/API routes,
