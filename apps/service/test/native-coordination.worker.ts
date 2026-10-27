@@ -15,6 +15,7 @@ interface FixtureBindings extends NativeWorkerBindings {
   FIXTURE_INTERNAL_BODY_QUALIFICATION?: string;
   FIXTURE_MAX_ADMISSION?: string;
   FIXTURE_OWNER_CHAIN_QUALIFICATION?: string;
+  FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION?: string;
 }
 let offset = 0;
 const workerSignals = { started: 0, aborted: 0 };
@@ -119,11 +120,14 @@ export class NativeCoordinationLocal extends NativeCoordination {
   private readonly bodyDiagnostic: boolean;
   private readonly maximumAdmission: boolean;
   private readonly ownerChainQualification: boolean;
+  private readonly ownerChainPaginationQualification: boolean;
   constructor(ctx: DurableObjectState, env: FixtureBindings) {
     super(ctx, env, { now: () => Date.now() + Number(env.FIXTURE_OFFSET) });
     this.bodyDiagnostic = env.FIXTURE_BODY_DIAGNOSTIC === "1";
     this.maximumAdmission = env.FIXTURE_MAX_ADMISSION === "1";
     this.ownerChainQualification = env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1";
+    this.ownerChainPaginationQualification =
+      this.ownerChainQualification && env.FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION === "1";
   }
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
@@ -171,7 +175,11 @@ export class NativeCoordinationLocal extends NativeCoordination {
                   )
                   .toArray(),
                 proposals: this.ctx.storage.sql
-                  .exec("SELECT * FROM native_coordination_proposals ORDER BY id LIMIT 2")
+                  .exec(
+                    this.ownerChainPaginationQualification
+                      ? "SELECT * FROM native_coordination_proposals ORDER BY id LIMIT 3"
+                      : "SELECT * FROM native_coordination_proposals ORDER BY id LIMIT 2",
+                  )
                   .toArray(),
                 scopes: this.ctx.storage.sql
                   .exec("SELECT * FROM native_coordination_scopes ORDER BY scope LIMIT 2")

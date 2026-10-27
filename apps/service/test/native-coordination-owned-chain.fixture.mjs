@@ -52,11 +52,13 @@ import {
 import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
+const retainedListPaginationProfile = process.argv[2] === "--retained-list-pagination-safe130l2";
 const concurrentConfirmationsProfile = process.argv[2] === "--concurrent-confirmations-safe130l2";
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
 const nativeListProfile = process.argv[2] === "--safe-info-safe130l2-native-list";
 const safe130L2InfoProfile = process.argv[2] === "--safe-info-safe130l2" || nativeListProfile;
-const safe130L2Profile = safe130L2InfoProfile || concurrentConfirmationsProfile;
+const safe130L2Profile =
+  safe130L2InfoProfile || concurrentConfirmationsProfile || retainedListPaginationProfile;
 const safeInfoProfile = process.argv[2] === "--safe-info" || safe130L2InfoProfile;
 const expectedSafeVersion = safe130L2Profile ? "1.3.0" : "1.5.0";
 const safe130L2Artifacts = {
@@ -71,18 +73,31 @@ const safe130L2Artifacts = {
 };
 assert.equal(
   process.argv.length,
-  safeInfoProfile || confirmationHistoryProfile || concurrentConfirmationsProfile ? 3 : 2,
+  safeInfoProfile ||
+    confirmationHistoryProfile ||
+    concurrentConfirmationsProfile ||
+    retainedListPaginationProfile
+    ? 3
+    : 2,
 );
-const maximumFunctional = concurrentConfirmationsProfile
+const maximumFunctional = retainedListPaginationProfile
   ? 13
-  : nativeListProfile
-    ? 12
+  : concurrentConfirmationsProfile
+    ? 13
+    : nativeListProfile
+      ? 12
+      : safeInfoProfile
+        ? 9
+        : confirmationHistoryProfile
+          ? 7
+          : 4;
+const maximumWorkerRpc = retainedListPaginationProfile
+  ? 28
+  : concurrentConfirmationsProfile
+    ? 49
     : safeInfoProfile
-      ? 9
-      : confirmationHistoryProfile
-        ? 7
-        : 4;
-const maximumWorkerRpc = concurrentConfirmationsProfile ? 49 : safeInfoProfile ? 82 : 14;
+      ? 82
+      : 14;
 const maximumRpcRequestBytes =
   safeInfoProfile || concurrentConfirmationsProfile ? 128 * 1024 : 65536;
 const maximumRpcResponseBytes =
@@ -122,7 +137,7 @@ const inputFiles = [
         "contracts/artifacts/safe-1.5.0/SafeProxy.json",
       ]),
   "pnpm-lock.yaml",
-  ...(nativeListProfile
+  ...(nativeListProfile || retainedListPaginationProfile
     ? [
         "apps/cli/src/index.ts",
         "apps/cli/src/native-list.ts",
@@ -154,7 +169,7 @@ async function snapshot() {
     },
     Promise.resolve(),
   );
-  if (nativeListProfile) {
+  if (nativeListProfile || retainedListPaginationProfile) {
     await walk("apps/cli/dist");
     const compiled = paths.filter((path) => path.startsWith("apps/cli/dist/"));
     assert.equal(
@@ -226,6 +241,11 @@ function launch(command, args, childEnvironment = environment) {
   assert(!stop.signal.aborted);
   if (nativeListProfile)
     assert(children.length < 6, "Anvil + two Worker starts + three CLI children only");
+  if (retainedListPaginationProfile)
+    assert(
+      children.length < 10,
+      "Retained pagination: Anvil + two Worker starts + seven CLI children only",
+    );
   if (concurrentConfirmationsProfile)
     assert(children.length < 3, "Concurrent profile: Anvil plus two Worker starts only");
   const child = spawn(command, args, {
@@ -484,7 +504,7 @@ try {
   bridge = createServer(async (request, response) => {
     let counted = false;
     try {
-      if (safeInfoProfile || concurrentConfirmationsProfile) {
+      if (safeInfoProfile || concurrentConfirmationsProfile || retainedListPaginationProfile) {
         rpcActive++;
         counted = true;
         rpcPeak = Math.max(rpcPeak, rpcActive);
@@ -551,7 +571,7 @@ try {
       assert.equal(upstream.status, 200);
       const result = z.object({ result: z.unknown() }).parse(JSON.parse(bytes.toString("utf8")));
       row.result = result.result;
-      if (concurrentConfirmationsProfile) {
+      if (concurrentConfirmationsProfile || retainedListPaginationProfile) {
         row.responseStatus = upstream.status;
         row.responseBytes = bytes.length;
         row.responseSha256 = digest(bytes);
@@ -586,6 +606,9 @@ try {
       vars: {
         FIXTURE_OFFSET: "0",
         FIXTURE_OWNER_CHAIN_QUALIFICATION: "1",
+        ...(retainedListPaginationProfile
+          ? { FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION: "1" }
+          : {}),
         SAFU_NATIVE_COORDINATION_ENABLED: "1",
         SAFU_NATIVE_COORDINATION_OWNER_API_ENABLED: "1",
         NATIVE_COORDINATION_API_KEY: key,
@@ -642,8 +665,8 @@ try {
         overflow: z.literal(false),
       })
       .parse(JSON.parse(observedHttp));
-    assert.equal(value.ownerChain.proposals.length, 1);
-    assert.equal(value.ownerChain.meta[0].records, 1);
+    assert.equal(value.ownerChain.proposals.length, retainedListPaginationProfile ? 3 : 1);
+    assert.equal(value.ownerChain.meta[0].records, retainedListPaginationProfile ? 3 : 1);
     assert.equal(value.ownerChain.scopes.length, 1);
     assert.equal(typeof value.alarm, "number");
     checkpoints.push({ label, ...value });
@@ -653,7 +676,7 @@ try {
     const { rate: _rate, ...state } = value.ownerChain;
     return { ...state, alarm: value.alarm };
   }
-  function inspectWave(label, expectedState, suppliedRows) {
+  function inspectWave(label, expectedState, suppliedRows, expectedProposal = proposal) {
     const rows = suppliedRows ?? rpc.filter((row) => row.phase === label);
     assert.equal(rows.length, 7);
     assert.equal(rows.filter((row) => row.method === "eth_chainId").length, 1);
@@ -667,6 +690,21 @@ try {
       assert.equal(BigInt(block).toString(), expectedState.blockNumber);
       const decoded = decodeFunctionData({ abi: safeAbi, data: transaction.data });
       assert(!values.has(decoded.functionName));
+      if (retainedListPaginationProfile && decoded.functionName === "getTransactionHash") {
+        const tx = expectedProposal.transaction;
+        assert.deepEqual(decoded.args, [
+          tx.to,
+          BigInt(tx.value),
+          tx.data,
+          tx.operation,
+          BigInt(tx.safeTxGas),
+          BigInt(tx.baseGas),
+          BigInt(tx.gasPrice),
+          tx.gasToken,
+          tx.refundReceiver,
+          BigInt(tx.nonce),
+        ]);
+      }
       values.set(
         decoded.functionName,
         decodeFunctionResult({
@@ -680,7 +718,7 @@ try {
     assert.equal(values.get("nonce").toString(), expectedState.nonce);
     assert.deepEqual(values.get("getOwners"), expectedState.owners);
     assert.equal(values.get("getThreshold"), 2n);
-    assert.equal(values.get("getTransactionHash"), proposal.safeTxHash);
+    assert.equal(values.get("getTransactionHash"), expectedProposal.safeTxHash);
   }
   const safeInfoReads = [];
   let safeInfoDecodedBytes = 0;
@@ -1059,6 +1097,466 @@ try {
     path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
     status: 200,
   };
+  async function qualifyRetainedPagination(originalRecord, originalResponse) {
+    assert(retainedListPaginationProfile && functional.length === 2 && rpc.length === 7);
+    const pages = [],
+      cliReads = [],
+      admissions = [],
+      cursorFiles = [];
+    let cliStdoutBytes = 0;
+    const listHttp = (status) => ({ method: "GET", path: nativeBase, status });
+    const proposeHttp = {
+      method: "POST",
+      path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v2/safes/${safe}/multisig-transactions/`,
+      status: 201,
+    };
+    const confirmHttp = {
+      method: "POST",
+      path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+      status: 201,
+    };
+    const expected = new Map([
+      [
+        proposal.safeTxHash,
+        {
+          proposal,
+          signatures: new Map([[removed.address, signature]]),
+          from: originalRecord.createdAt,
+          to: originalRecord.createdAt,
+        },
+      ],
+    ]);
+    async function readPage(label, cursor, status = 200) {
+      assert(cliReads.length < 7 && functional.length < maximumFunctional);
+      stop.signal.throwIfAborted();
+      const tokenEnv = "SAFU_OWNED_NATIVE_LIST_TOKEN";
+      const childEnvironment = { ...environment, [tokenEnv]: key };
+      assert(!Object.hasOwn(childEnvironment, "SAFU_PRIVATE_KEY"));
+      assert(!Object.hasOwn(childEnvironment, "SAFU_RPC_URL"));
+      const args = [
+        join(root, "apps/cli/dist/index.js"),
+        "native-list",
+        "--chain-id",
+        "31337",
+        "--safe",
+        safe,
+        "--native-url",
+        origin + "/",
+        "--native-token-env",
+        tokenEnv,
+        "--nonce-gte",
+        "1",
+        "--limit",
+        "1",
+      ];
+      let cursorFile;
+      if (cursor) {
+        const body = Buffer.from(JSON.stringify(cursor) + "\n");
+        assert(body.length <= 2048);
+        cursorFile = join(directory, `retained-cursor-${cliReads.length}.json`);
+        await writeFile(cursorFile, body, { flag: "wx", mode: 0o600 });
+        cursorFiles.push({
+          path: cursorFile,
+          bytes: body.length,
+          sha256: digest(body),
+          value: cursor,
+        });
+        args.push("--cursor-file", cursorFile);
+      }
+      const rpcBefore = rpc.length,
+        observedBefore = Date.now();
+      const child = launch(process.execPath, args, childEnvironment),
+        processRecord = processes.at(-1);
+      assert.equal(processRecord.pid, child.pid);
+      let stdout = Buffer.alloc(0),
+        stderr = Buffer.alloc(0);
+      child.stdout.on("data", (chunk) => {
+        if (stdout.length + chunk.length > 4096) {
+          stop.abort(new Error("Retained page stdout exceeded4KiB"));
+          return;
+        }
+        stdout = Buffer.concat([stdout, chunk]);
+      });
+      child.stderr.on("data", (chunk) => {
+        if (stderr.length + chunk.length > 1024) {
+          stop.abort(new Error("Retained page stderr exceeded1KiB"));
+          return;
+        }
+        stderr = Buffer.concat([stderr, chunk]);
+      });
+      const [code, childSignal] = await once(child, "close", {
+        signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+      });
+      stop.signal.throwIfAborted();
+      assert.deepEqual(
+        { code, signal: childSignal },
+        { code: status === 200 ? 0 : 1, signal: null },
+      );
+      assert.deepEqual(processRecord.exit, { code, signal: childSignal });
+      let groupGone = false;
+      try {
+        process.kill(-child.pid, 0);
+      } catch (error) {
+        if (error.code !== "ESRCH") throw error;
+        groupGone = true;
+      }
+      assert(groupGone);
+      assert.equal(rpc.length, rpcBefore, "Every explicit CLI page/refusal adds zero RPC");
+      cliStdoutBytes += stdout.length;
+      assert(cliStdoutBytes <= 32768);
+      if (cursorFile) assert.equal(digest(await readFile(cursorFile)), cursorFiles.at(-1).sha256);
+      let value = null;
+      if (status === 200) {
+        assert.equal(stderr.length, 0);
+        value = nativeCoordinationListSchema.parse(
+          JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(stdout)),
+        );
+        assert.equal(value.coverage, "retained-native-records");
+        assert.deepEqual(value.scope, { chainId: 31337, safe });
+        assert.equal(value.count, 3);
+        assert.equal(value.results.length, 1);
+        assert(value.observedAt >= observedBefore && value.observedAt <= Date.now());
+        if (cursor) {
+          assert.equal(value.revision, cursor.revision);
+          assert.equal(value.count, cursor.count);
+          assert(value.observedAt >= cursor.observedAt);
+        }
+        pages.push({ label, value });
+      } else {
+        assert.equal(status, 409);
+        assert.equal(stdout.length, 0);
+        assert.equal(
+          stderr.toString("utf8"),
+          "safu: Native retained proposals could not be read (HTTP 409). Start a new list without the cursor. No request was retried.\n",
+        );
+      }
+      functional.push(listHttp(status));
+      cliReads.push({
+        label,
+        status,
+        value,
+        args,
+        cursor: cursor ?? null,
+        stdoutBytes: stdout.length,
+        stdoutSha256: digest(stdout),
+        stderrBytes: stderr.length,
+        stderrSha256: digest(stderr),
+        stderrUtf8: stderr.toString("utf8"),
+        pid: child.pid,
+        exit: processRecord.exit,
+        close: { code, signal: childSignal },
+        groupGone,
+        privateKeyEnvironmentAbsent: true,
+        chainRpcBefore: rpcBefore,
+        chainRpcAfter: rpc.length,
+      });
+      return value;
+    }
+    const actor = owners[1];
+    assert(actor && initial.owners.includes(actor.address));
+    await ["1", "2"].reduce(async (previous, value) => {
+      await previous;
+      const candidate = createProposal({
+        chainId: 31337,
+        safe,
+        transaction: { ...proposal.transaction, nonce: "2", value },
+      });
+      assert(!expected.has(candidate.safeTxHash));
+      const signed = await actor.signTypedData(safeTypedData(candidate));
+      const from = Date.now();
+      rpcPhase = `pagination-propose-${value}`;
+      await sdk.proposeTransaction({
+        safeAddress: safe,
+        safeTransactionData: { ...candidate.transaction, nonce: 2 },
+        safeTxHash: candidate.safeTxHash,
+        senderAddress: actor.address,
+        senderSignature: signed,
+      });
+      const to = Date.now();
+      functional.push({ ...proposeHttp, safeTxHash: candidate.safeTxHash });
+      inspectWave(rpcPhase, initial, undefined, candidate);
+      expected.set(candidate.safeTxHash, {
+        proposal: candidate,
+        signatures: new Map([[actor.address, signed]]),
+        from,
+        to,
+      });
+      admissions.push({
+        phase: rpcPhase,
+        proposal: candidate,
+        owner: actor.address,
+        signature: signed,
+        from,
+        to,
+      });
+    }, Promise.resolve());
+    assert.equal(expected.size, 3);
+    assert.equal(rpc.length, 21);
+    const first = await readPage("before-merge-first");
+    assert.equal(first.revision, 3);
+    assert(first.next);
+    assert.equal(first.next.offset, 1);
+    const second = await readPage("before-merge-second", first.next);
+    assert(second.next);
+    assert.equal(second.next.offset, 2);
+    assert.equal(second.revision, 3);
+    assert.equal(first.results[0].nonce, "2");
+    assert.equal(second.results[0].nonce, "2");
+    assert(
+      first.results[0].safeTxHash < second.results[0].safeTxHash,
+      "Same-nonce identities sort by exact hash",
+    );
+    assert.notEqual(first.results[0].safeTxHash, second.results[0].safeTxHash);
+    const mergeSignature = await actor.signTypedData(safeTypedData(proposal));
+    rpcPhase = "pagination-current-owner-merge";
+    assert.deepEqual(await sdk.confirmTransaction(proposal.safeTxHash, mergeSignature), {
+      signature: mergeSignature,
+    });
+    functional.push(confirmHttp);
+    inspectWave(rpcPhase, initial);
+    expected.get(proposal.safeTxHash).signatures.set(actor.address, mergeSignature);
+    assert.equal(rpc.length, 28);
+    await readPage("stale-after-merge", first.next, 409);
+    const beforeRestart = await checkpoint("pagination-after-merge-before-restart");
+    function verifySql(value) {
+      const meta = value.ownerChain.meta[0];
+      assert.equal(meta.records, 3);
+      assert.equal(meta.scopes, 1);
+      assert.equal(meta.revision, 4);
+      assert.equal(value.ownerChain.proposals.length, 3);
+      assert.equal(value.ownerChain.scopes.length, 1);
+      assert.equal(value.ownerChain.scopes[0].records, 3);
+      let recordBytes = 0;
+      const metadata = [];
+      for (const row of value.ownerChain.proposals) {
+        const retained = nativeCoordinationRecordSchema.parse(JSON.parse(row.record));
+        const e = expected.get(row.hash);
+        assert(e);
+        assert.deepEqual(retained.proposal, e.proposal);
+        assert.equal(row.hash, e.proposal.safeTxHash);
+        assert.equal(row.scope, `31337:${safe}`);
+        assert.equal(row.id, `${row.scope}:${row.hash}`);
+        assert.equal(row.nonce_key, e.proposal.transaction.nonce.padStart(78, "0"));
+        assert.equal(row.bytes, Buffer.byteLength(row.record));
+        recordBytes += row.bytes;
+        assert.equal(retained.createdAt, row.created_at);
+        assert.equal(retained.expiresAt, row.expires_at);
+        assert(retained.createdAt >= e.from && retained.createdAt <= e.to);
+        assert.equal(retained.expiresAt - retained.createdAt, 7 * 24 * 60 * 60 * 1000);
+        assert.equal(retained.confirmations.length, e.signatures.size);
+        assert.equal(row.confirmations, e.signatures.size);
+        const seen = new Set();
+        for (const confirmation of retained.confirmations) {
+          assert(!seen.has(confirmation.owner));
+          seen.add(confirmation.owner);
+          assert.equal(confirmation.signature, e.signatures.get(confirmation.owner));
+          assert.equal(confirmation.observation.nonce, "0");
+          assert.equal(confirmation.observation.nonceRelation, "queued");
+          assert.equal(confirmation.observation.version, expectedSafeVersion);
+        }
+        if (row.hash === proposal.safeTxHash) {
+          assert.equal(retained.createdAt, originalRecord.createdAt);
+          assert.equal(retained.expiresAt, originalRecord.expiresAt);
+          assert.deepEqual(
+            retained.confirmations.find((entry) => entry.owner === removed.address),
+            originalRecord.confirmations[0],
+          );
+        }
+        metadata.push({
+          safeTxHash: row.hash,
+          nonce: retained.proposal.transaction.nonce,
+          createdAt: row.created_at,
+          expiresAt: row.expires_at,
+          confirmations: row.confirmations,
+        });
+      }
+      assert.equal(meta.bytes, recordBytes);
+      assert.equal(value.ownerChain.scopes[0].bytes, recordBytes);
+      return metadata.sort((a, b) =>
+        BigInt(a.nonce) > BigInt(b.nonce)
+          ? -1
+          : BigInt(a.nonce) < BigInt(b.nonce)
+            ? 1
+            : a.safeTxHash < b.safeTxHash
+              ? -1
+              : a.safeTxHash > b.safeTxHash
+                ? 1
+                : 0,
+      );
+    }
+    const rows = verifySql(beforeRestart);
+    assert.equal(rows.length, 3);
+    assert.deepEqual(first.results, [rows[0]]);
+    assert.deepEqual(second.results, [rows[1]]);
+    assert.equal(beforeRestart.signals.started, 8);
+    assert.equal(beforeRestart.ownerChain.rate[0].count, 8);
+    assert.deepEqual(beforeRestart.http.requests, [
+      proposeHttp,
+      { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+      proposeHttp,
+      proposeHttp,
+      listHttp(200),
+      listHttp(200),
+      confirmHttp,
+      listHttp(409),
+    ]);
+    mark("pagination-restart-same-sqlite");
+    await terminate(worker);
+    await startWorker();
+    const fresh = await readPage("after-restart-fresh-first");
+    assert.equal(fresh.revision, 4);
+    assert(fresh.next);
+    assert.equal(fresh.next.key, first.next.key);
+    assert.deepEqual(fresh.results, [rows[0]]);
+    const continued = await readPage("after-restart-second", fresh.next);
+    assert(continued.next);
+    assert.deepEqual(continued.results, [rows[1]]);
+    const last = await readPage("after-restart-third", continued.next);
+    assert.equal(last.next, null);
+    assert.deepEqual(last.results, [rows[2]]);
+    assert.deepEqual(
+      [fresh, continued, last].flatMap((page) => page.results),
+      rows,
+    );
+    assert.equal(
+      new Set([fresh, continued, last].flatMap((page) => page.results.map((row) => row.safeTxHash)))
+        .size,
+      3,
+    );
+    const afterPages = await checkpoint("pagination-after-restart-pages");
+    assert.deepEqual(storedState(afterPages), storedState(beforeRestart));
+    assert.deepEqual(verifySql(afterPages), rows);
+    assert.equal(afterPages.signals.started, 3);
+    assert.equal(afterPages.ownerChain.rate[0].count, 11);
+    assert.equal(afterPages.ownerChain.rate[0].start, beforeRestart.ownerChain.rate[0].start);
+    assert.deepEqual(afterPages.http.requests, [listHttp(200), listHttp(200), listHttp(200)]);
+    await readPage("stale-after-restart", first.next, 409);
+    const rpcBeforePending = rpc.length;
+    await assert.rejects(
+      () => sdk.getPendingTransactions(safe, { currentNonce: 1 }),
+      (error) => {
+        assert.equal(error.name, "HttpError");
+        assert.equal(error.statusCode, 501);
+        assert.equal(error.data.code, "native_compat_unsupported");
+        assert.equal(error.message, error.data.detail);
+        return true;
+      },
+    );
+    functional.push(pendingHttp);
+    assert.equal(rpc.length, rpcBeforePending);
+    const afterRefusals = await checkpoint("pagination-after-restart-refusals");
+    assert.deepEqual(storedState(afterRefusals), storedState(beforeRestart));
+    assert.deepEqual(verifySql(afterRefusals), rows);
+    assert.equal(afterRefusals.signals.started, 4);
+    assert.equal(afterRefusals.ownerChain.rate[0].count, 12);
+    assert.equal(afterRefusals.ownerChain.rate[0].start, beforeRestart.ownerChain.rate[0].start);
+    assert.deepEqual(afterRefusals.http.requests, [
+      listHttp(200),
+      listHttp(200),
+      listHttp(200),
+      listHttp(409),
+      pendingHttp,
+    ]);
+    assert.equal(functional.length, 13);
+    assert.equal(rpc.length, 28);
+    assert.equal(cliReads.length, 7);
+    assert.equal(children.length, 10);
+    assert.equal(processes.length, 10);
+    assert.equal(checkpointCalls, 3);
+    assert.equal(checkpoints.length, 3);
+    assert.equal(
+      transactions.length,
+      3,
+      "Only existing singleton/proxy/setup transactions; no execution/owner-change transaction in this cursor mode",
+    );
+    assert.equal(rpcActive, 0);
+    assert(rpcPeak <= 4);
+    assert.deepEqual(
+      Object.fromEntries(
+        ["eth_chainId", "eth_blockNumber", "eth_call"].map((method) => [
+          method,
+          rpc.filter((row) => row.method === method).length,
+        ]),
+      ),
+      { eth_chainId: 4, eth_blockNumber: 4, eth_call: 20 },
+    );
+    assert(Date.now() < originalRecord.expiresAt);
+    stop.signal.throwIfAborted();
+    return {
+      passed: true,
+      profile: "retained-list-pagination-safe130l2",
+      sdkPins,
+      functional,
+      readyCalls,
+      checkpointCalls,
+      rpc,
+      rpcRequestBytes,
+      rpcResponseBytes,
+      responseBytes,
+      initial,
+      originalRecord,
+      originalRecordSha256: digest(originalResponse.text),
+      transactions,
+      checkpoints,
+      cliReads,
+      cliStdoutBytes,
+      cursorFiles,
+      admissions,
+      retainedMetadata: rows,
+      mergeSignature,
+      rpcPeak,
+      rpcActive,
+      nativeListCliPins: before.filter((input) => input.path.startsWith("apps/cli/")),
+      qualification:
+        "Owned official SafeL2 1.3.0/Anvil31337; ordinaryAPIKit admissions plus actual compiled native-list oneGET children to actual Worker/SQLite. Three retained identities inclsame-nonce competition; oldcursor409 before/after restart, explicit freshpages, fixedTTL/records/revision/alarm, pending501. Not complete Safe pending/history, App polling, currentquorum/execution authority or production activation.",
+      assertions: {
+        exactThreeRetainedIdentities: true,
+        exactNonceThenHashOrdering: true,
+        staleCursorBeforeAndAfterRestart409: true,
+        restartPreservesAllThreeSQLRecordsAndFirstObservedAlarm: true,
+        noImplicitPageOrRetry: true,
+        listAndRefusalsAddedRpc: 0,
+        privateSigningKeyAbsentFromCLI: true,
+        pendingRemains501: true,
+        workerInspections: 4,
+        workerRpcCalls: 28,
+        functionalHttp: 13,
+        readOnlyCheckpoints: 3,
+        maximumHealthReads: 20,
+        deadlineMs: 120000,
+      },
+      limits: {
+        functionalHttp: 13,
+        workerRpcCalls: 28,
+        checkpoints: 3,
+        transactions: 3,
+        children: 10,
+        cliInvocations: 7,
+        cliSuccessful: 5,
+        cliStaleRefusals: 2,
+        cliWorkMs: 15000,
+        cliHttpMs: 10000,
+        cliResponseBytes: 65536,
+        cliStdoutPerChild: 4096,
+        cliStderrPerChild: 1024,
+        cliStdoutAggregate: 32768,
+        cursorFileBytes: 2048,
+        maximumPhysicalRpcHttp: 4,
+        workerHttpJournalPerLifetime: 8,
+        actualWorkerHttpLifetimes: [8, 5],
+        requestBody: 8192,
+        requestAggregate: 65536,
+        responseBody: 16384,
+        responseAggregate: 65536,
+        packetResponseBody: 1048576,
+        packetResponseAggregate: 4194304,
+        finalReportBytes: 1048576,
+        deadlineMs: 120000,
+      },
+      responseCounterScope:
+        "responseBytes is existing packet() native/checkpoint/readiness bodies, not everySDK HTTP wire byte. CLI stdout/stderr and28 RPC raw response bodies/bytes/SHA separately retained under newmode bounds; HTTPjournal records method/path/status only, not rawquery or errorbody. CLI stderr+actualjournal prove409, not an invented independent raw409body capture.",
+    };
+  }
   mark("worker-admission");
   await startWorker();
   await sdk.proposeTransaction({
@@ -1078,622 +1576,634 @@ try {
   assert.equal(originalRecord.confirmations[0].observation.nonceRelation, "queued");
   assert.equal(originalRecord.confirmations[0].observation.nonce, "0");
   inspectWave("queued-admission", initial);
-  const expectedHistory = {
-    count: 1,
-    results: [
+  if (retainedListPaginationProfile) {
+    report = await qualifyRetainedPagination(originalRecord, original);
+  } else {
+    const expectedHistory = {
+      count: 1,
+      results: [
+        {
+          owner: removed.address,
+          signature,
+          submissionDate: new Date(originalRecord.confirmations[0].confirmedAt).toISOString(),
+          signatureType: "EOA",
+        },
+      ],
+    };
+    if (confirmationHistoryProfile)
+      await readConfirmationHistory("before-removal", expectedHistory, 7);
+    if (safeInfoProfile) await readSafeInfo("safe-info-before-removal", initial);
+    if (nativeListProfile) await readNativeList("before-removal", originalRecord);
+    if (concurrentConfirmationsProfile) {
+      mark("concurrent-merge-and-controller-busy");
+      concurrentOwnerSignatures = await Promise.all(
+        owners.slice(1).map(async (owner) => ({
+          owner: owner.address,
+          signature: await owner.signTypedData(safeTypedData(proposal)),
+        })),
+      );
+      assert.equal(concurrentOwnerSignatures.length, 2);
+      await validateAndPackSignatures(
+        proposal,
+        concurrentOwnerSignatures,
+        initial.owners,
+        initial.threshold,
+      );
+      rpcPhase = "concurrent-merge";
+      let arrived, release;
+      const bothArrived = new Promise((resolveArrival) => {
+        arrived = resolveArrival;
+      });
+      const released = new Promise((resolveRelease) => {
+        release = resolveRelease;
+      });
+      const barrierStartedAt = Date.now();
+      const barrier = {
+        startedAt: barrierStartedAt,
+        deadline: barrierStartedAt + 1000,
+        arrivals: [],
+        arrived,
+        released,
+        releasedAt: null,
+      };
+      mergeBarrier = barrier;
+      const timeout = setTimeout(
+        () => {
+          stop.abort(new Error("Concurrent two-arrival barrier exceeded 1s"));
+          arrived();
+          release();
+        },
+        Math.max(0, barrier.deadline - Date.now()),
+      );
+      const merged = Promise.allSettled(
+        concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
+      );
+      try {
+        await bothArrived;
+        stop.signal.throwIfAborted();
+        assert.equal(barrier.arrivals.length, 2);
+        assert.equal(rpc.length, 9, "Only the two held first chainId requests started");
+        const rpcBeforeBusy = rpc.length;
+        await concurrentConfirmation(signature, 429, "native_busy");
+        assert.equal(rpc.length, rpcBeforeBusy, "Controller busy refusal starts no RPC");
+        assert(Date.now() <= barrier.deadline);
+        concurrentEvidence.busy = {
+          status: 429,
+          code: "native_busy",
+          rpcBefore: rpcBeforeBusy,
+          rpcAfter: rpc.length,
+          scope: "Controller active-request cap, not inner store admission-busy proof",
+        };
+        barrier.releasedAt = Date.now();
+        clearTimeout(timeout);
+        release();
+        const settled = await merged;
+        assert(settled.every((result) => result.status === "fulfilled"));
+        inspectConcurrentWave("concurrent-merge", initial);
+        concurrentEvidence.barrier = {
+          startedAt: barrier.startedAt,
+          deadline: barrier.deadline,
+          arrivals: barrier.arrivals,
+          releasedAt: barrier.releasedAt,
+          maximumHoldMs: 1000,
+        };
+        concurrentEvidence.merge = {
+          rpcBefore: 7,
+          rpcAfter: rpc.length,
+          acceptedOwners: concurrentOwnerSignatures.map((entry) => entry.owner),
+        };
+      } finally {
+        clearTimeout(timeout);
+        release();
+        mergeBarrier = undefined;
+        await merged;
+      }
+      await readConcurrentHistory("after-merge-before-removal");
+    }
+    const baseline = await checkpoint("before-removal");
+    joinNativeListCheckpoint(baseline);
+    const physical = baseline.ownerChain.proposals[0];
+    assert.equal(physical.hash, proposal.safeTxHash);
+    assert.equal(physical.scope, `31337:${safe}`);
+    assert.equal(physical.nonce_key, "1".padStart(78, "0"));
+    assert.equal(physical.confirmations, concurrentConfirmationsProfile ? 3 : 1);
+    assert.equal(physical.expires_at, originalRecord.expiresAt);
+    assert.equal(physical.created_at, originalRecord.createdAt);
+    assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
+    assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
+    assert.equal(
+      baseline.signals.started,
+      concurrentConfirmationsProfile
+        ? 6
+        : nativeListProfile
+          ? 4
+          : safeInfoProfile
+            ? 3
+            : confirmationHistoryProfile
+              ? 3
+              : 2,
+    );
+    assert.equal(
+      baseline.ownerChain.rate[0].count,
+      concurrentConfirmationsProfile
+        ? 6
+        : nativeListProfile
+          ? 4
+          : safeInfoProfile
+            ? 3
+            : confirmationHistoryProfile
+              ? 3
+              : 2,
+    );
+    const retainedRecord = concurrentConfirmationsProfile
+      ? nativeCoordinationRecordSchema.parse(JSON.parse(physical.record))
+      : originalRecord;
+    if (concurrentConfirmationsProfile) {
+      assert.deepEqual(retainedRecord.proposal, originalRecord.proposal);
+      assert.equal(retainedRecord.createdAt, originalRecord.createdAt);
+      assert.equal(retainedRecord.expiresAt, originalRecord.expiresAt);
+      assert.deepEqual(
+        retainedRecord.confirmations.find((entry) => entry.owner === removed.address),
+        originalRecord.confirmations[0],
+      );
+      assert.equal(baseline.ownerChain.meta[0].revision, 3);
+      assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[0].value);
+    }
+    assert.deepEqual(
+      nativeCoordinationRecordSchema.parse(JSON.parse(physical.record)),
+      retainedRecord,
+    );
+    assert.deepEqual(baseline.http.requests, [
       {
-        owner: removed.address,
-        signature,
-        submissionDate: new Date(originalRecord.confirmations[0].confirmedAt).toISOString(),
-        signatureType: "EOA",
+        method: "POST",
+        path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v2/safes/${safe}/multisig-transactions/`,
+        status: 201,
       },
-    ],
-  };
-  if (confirmationHistoryProfile)
-    await readConfirmationHistory("before-removal", expectedHistory, 7);
-  if (safeInfoProfile) await readSafeInfo("safe-info-before-removal", initial);
-  if (nativeListProfile) await readNativeList("before-removal", originalRecord);
-  if (concurrentConfirmationsProfile) {
-    mark("concurrent-merge-and-controller-busy");
-    concurrentOwnerSignatures = await Promise.all(
+      { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+      ...(concurrentConfirmationsProfile
+        ? [
+            {
+              method: "POST",
+              path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+              status: 429,
+            },
+            ...Array.from({ length: 2 }, () => ({
+              method: "POST",
+              path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+              status: 201,
+            })),
+            confirmationGet,
+          ]
+        : []),
+      ...(confirmationHistoryProfile ? [confirmationGet] : []),
+      ...(safeInfoProfile ? [infoHttp] : []),
+      ...(nativeListProfile ? [nativeListHttp] : []),
+    ]);
+    const governance = createSafeGovernancePlan({
+      state: initial,
+      change: { kind: "remove_owner", owner: removed.address, threshold: 2 },
+    }).proposal;
+    const approvals = await Promise.all(
+      owners.slice(1).map(async (owner) => ({
+        owner: owner.address,
+        signature: await owner.signTypedData(safeTypedData(governance)),
+      })),
+    );
+    const packed = await validateAndPackSignatures(
+      governance,
+      approvals,
+      initial.owners,
+      initial.threshold,
+    );
+    mark("execute-owned-owner-removal");
+    const removalReceipt = await mined(
+      await wallet.sendTransaction({
+        to: safe,
+        data: encodeExecuteTransaction(governance, packed),
+        gas: 500000n,
+      }),
+      "removeOwner nonce0",
+    );
+    assertSafeExecutionReceipt(governance, expectedSafeVersion, removalReceipt);
+    const current = serializeSafeState(await readSafeState({ chainId: 31337, safe }, client));
+    assert.equal(current.nonce, "1");
+    assert.equal(current.threshold, 2);
+    assert.equal(current.owners.length, 2);
+    assert(!current.owners.includes(removed.address));
+    assert.deepEqual(
+      new Set(current.owners),
+      new Set(owners.slice(1).map((owner) => owner.address)),
+    );
+    const currentApprovals = await Promise.all(
       owners.slice(1).map(async (owner) => ({
         owner: owner.address,
         signature: await owner.signTypedData(safeTypedData(proposal)),
       })),
     );
-    assert.equal(concurrentOwnerSignatures.length, 2);
-    await validateAndPackSignatures(
-      proposal,
-      concurrentOwnerSignatures,
-      initial.owners,
-      initial.threshold,
-    );
-    rpcPhase = "concurrent-merge";
-    let arrived, release;
-    const bothArrived = new Promise((resolveArrival) => {
-      arrived = resolveArrival;
-    });
-    const released = new Promise((resolveRelease) => {
-      release = resolveRelease;
-    });
-    const barrierStartedAt = Date.now();
-    const barrier = {
-      startedAt: barrierStartedAt,
-      deadline: barrierStartedAt + 1000,
-      arrivals: [],
-      arrived,
-      released,
-      releasedAt: null,
-    };
-    mergeBarrier = barrier;
-    const timeout = setTimeout(
-      () => {
-        stop.abort(new Error("Concurrent two-arrival barrier exceeded 1s"));
-        arrived();
-        release();
-      },
-      Math.max(0, barrier.deadline - Date.now()),
-    );
-    const merged = Promise.allSettled(
-      concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
-    );
-    try {
-      await bothArrived;
-      stop.signal.throwIfAborted();
-      assert.equal(barrier.arrivals.length, 2);
-      assert.equal(rpc.length, 9, "Only the two held first chainId requests started");
-      const rpcBeforeBusy = rpc.length;
-      await concurrentConfirmation(signature, 429, "native_busy");
-      assert.equal(rpc.length, rpcBeforeBusy, "Controller busy refusal starts no RPC");
-      assert(Date.now() <= barrier.deadline);
-      concurrentEvidence.busy = {
-        status: 429,
-        code: "native_busy",
-        rpcBefore: rpcBeforeBusy,
-        rpcAfter: rpc.length,
-        scope: "Controller active-request cap, not inner store admission-busy proof",
-      };
-      barrier.releasedAt = Date.now();
-      clearTimeout(timeout);
-      release();
-      const settled = await merged;
-      assert(settled.every((result) => result.status === "fulfilled"));
-      inspectConcurrentWave("concurrent-merge", initial);
-      concurrentEvidence.barrier = {
-        startedAt: barrier.startedAt,
-        deadline: barrier.deadline,
-        arrivals: barrier.arrivals,
-        releasedAt: barrier.releasedAt,
-        maximumHoldMs: 1000,
-      };
-      concurrentEvidence.merge = {
-        rpcBefore: 7,
-        rpcAfter: rpc.length,
-        acceptedOwners: concurrentOwnerSignatures.map((entry) => entry.owner),
-      };
-    } finally {
-      clearTimeout(timeout);
-      release();
-      mergeBarrier = undefined;
-      await merged;
-    }
-    await readConcurrentHistory("after-merge-before-removal");
-  }
-  const baseline = await checkpoint("before-removal");
-  joinNativeListCheckpoint(baseline);
-  const physical = baseline.ownerChain.proposals[0];
-  assert.equal(physical.hash, proposal.safeTxHash);
-  assert.equal(physical.scope, `31337:${safe}`);
-  assert.equal(physical.nonce_key, "1".padStart(78, "0"));
-  assert.equal(physical.confirmations, concurrentConfirmationsProfile ? 3 : 1);
-  assert.equal(physical.expires_at, originalRecord.expiresAt);
-  assert.equal(physical.created_at, originalRecord.createdAt);
-  assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
-  assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
-  assert.equal(
-    baseline.signals.started,
-    concurrentConfirmationsProfile
-      ? 6
-      : nativeListProfile
-        ? 4
-        : safeInfoProfile
-          ? 3
-          : confirmationHistoryProfile
-            ? 3
-            : 2,
-  );
-  assert.equal(
-    baseline.ownerChain.rate[0].count,
-    concurrentConfirmationsProfile
-      ? 6
-      : nativeListProfile
-        ? 4
-        : safeInfoProfile
-          ? 3
-          : confirmationHistoryProfile
-            ? 3
-            : 2,
-  );
-  const retainedRecord = concurrentConfirmationsProfile
-    ? nativeCoordinationRecordSchema.parse(JSON.parse(physical.record))
-    : originalRecord;
-  if (concurrentConfirmationsProfile) {
-    assert.deepEqual(retainedRecord.proposal, originalRecord.proposal);
-    assert.equal(retainedRecord.createdAt, originalRecord.createdAt);
-    assert.equal(retainedRecord.expiresAt, originalRecord.expiresAt);
-    assert.deepEqual(
-      retainedRecord.confirmations.find((entry) => entry.owner === removed.address),
-      originalRecord.confirmations[0],
-    );
-    assert.equal(baseline.ownerChain.meta[0].revision, 3);
-    assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[0].value);
-  }
-  assert.deepEqual(
-    nativeCoordinationRecordSchema.parse(JSON.parse(physical.record)),
-    retainedRecord,
-  );
-  assert.deepEqual(baseline.http.requests, [
-    {
-      method: "POST",
-      path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v2/safes/${safe}/multisig-transactions/`,
-      status: 201,
-    },
-    { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
-    ...(concurrentConfirmationsProfile
-      ? [
-          {
-            method: "POST",
-            path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
-            status: 429,
-          },
-          ...Array.from({ length: 2 }, () => ({
-            method: "POST",
-            path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
-            status: 201,
-          })),
-          confirmationGet,
-        ]
-      : []),
-    ...(confirmationHistoryProfile ? [confirmationGet] : []),
-    ...(safeInfoProfile ? [infoHttp] : []),
-    ...(nativeListProfile ? [nativeListHttp] : []),
-  ]);
-  const governance = createSafeGovernancePlan({
-    state: initial,
-    change: { kind: "remove_owner", owner: removed.address, threshold: 2 },
-  }).proposal;
-  const approvals = await Promise.all(
-    owners.slice(1).map(async (owner) => ({
-      owner: owner.address,
-      signature: await owner.signTypedData(safeTypedData(governance)),
-    })),
-  );
-  const packed = await validateAndPackSignatures(
-    governance,
-    approvals,
-    initial.owners,
-    initial.threshold,
-  );
-  mark("execute-owned-owner-removal");
-  const removalReceipt = await mined(
-    await wallet.sendTransaction({
-      to: safe,
-      data: encodeExecuteTransaction(governance, packed),
-      gas: 500000n,
-    }),
-    "removeOwner nonce0",
-  );
-  assertSafeExecutionReceipt(governance, expectedSafeVersion, removalReceipt);
-  const current = serializeSafeState(await readSafeState({ chainId: 31337, safe }, client));
-  assert.equal(current.nonce, "1");
-  assert.equal(current.threshold, 2);
-  assert.equal(current.owners.length, 2);
-  assert(!current.owners.includes(removed.address));
-  assert.deepEqual(new Set(current.owners), new Set(owners.slice(1).map((owner) => owner.address)));
-  const currentApprovals = await Promise.all(
-    owners.slice(1).map(async (owner) => ({
-      owner: owner.address,
-      signature: await owner.signTypedData(safeTypedData(proposal)),
-    })),
-  );
-  await validateAndPackSignatures(proposal, currentApprovals, current.owners, current.threshold);
-  rpcPhase = "removed-owner-refusal";
-  mark("retry-exact-retained-signature");
-  await assert.rejects(
-    () => sdk.confirmTransaction(proposal.safeTxHash, signature),
-    (error) => {
-      assert.equal(error.name, "HttpError");
-      assert.equal(error.statusCode, 422);
-      assert.deepEqual(error.data, {
-        code: "native_confirmation_invalid",
-        detail: "Native owner API request failed.",
-      });
-      assert.equal(error.message, error.data.detail);
-      return true;
-    },
-  );
-  functional.push({
-    method: "POST",
-    path: "SDK confirmTransaction",
-    status: 422,
-    signatureSha256: digest(signature),
-  });
-  assert.equal(rpc.length, concurrentConfirmationsProfile ? 28 : safeInfoProfile ? 31 : 14);
-  inspectWave("removed-owner-refusal", current);
-  const afterRefusal = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
-  assert.equal(afterRefusal.text, concurrentConfirmationsProfile ? physical.record : original.text);
-  if (confirmationHistoryProfile)
-    await readConfirmationHistory("after-removal", expectedHistory, 14);
-  if (safeInfoProfile) await readSafeInfo("safe-info-after-removal", current);
-  if (nativeListProfile) await readNativeList("after-removal", originalRecord);
-  const refused = await checkpoint("after-refusal");
-  joinNativeListCheckpoint(refused);
-  assert.equal(
-    refused.signals.started,
-    concurrentConfirmationsProfile
-      ? 8
-      : nativeListProfile
-        ? 8
-        : safeInfoProfile
-          ? 6
-          : confirmationHistoryProfile
-            ? 6
-            : 4,
-  );
-  assert.deepEqual(storedState(refused), storedState(baseline));
-  assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
-  assert.equal(
-    refused.ownerChain.rate[0].count,
-    concurrentConfirmationsProfile
-      ? 8
-      : nativeListProfile
-        ? 8
-        : safeInfoProfile
-          ? 6
-          : confirmationHistoryProfile
-            ? 6
-            : 4,
-  );
-  assert.equal(
-    functional.length,
-    concurrentConfirmationsProfile
-      ? 8
-      : nativeListProfile
-        ? 8
-        : safeInfoProfile
-          ? 6
-          : confirmationHistoryProfile
-            ? 6
-            : 4,
-    "No automatic SDK retries or fallback",
-  );
-  assert.deepEqual(refused.http.requests, [
-    ...baseline.http.requests,
-    {
-      method: "POST",
-      path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
-      status: 422,
-    },
-    { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
-    ...(confirmationHistoryProfile ? [confirmationGet] : []),
-    ...(safeInfoProfile ? [infoHttp] : []),
-    ...(nativeListProfile ? [nativeListHttp] : []),
-  ]);
-  mark("restart-same-sqlite");
-  await terminate(worker);
-  await startWorker();
-  if (concurrentConfirmationsProfile) {
-    mark("concurrent-retries-and-conflict-after-restart");
-    assert(concurrentOwnerSignatures.every((entry) => current.owners.includes(entry.owner)));
-    await readConcurrentHistory("after-removal-and-restart");
-    rpcPhase = "concurrent-exact-retries";
-    const retries = await Promise.allSettled(
-      concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
-    );
-    assert(retries.every((result) => result.status === "fulfilled"));
-    inspectConcurrentWave("concurrent-exact-retries", current);
-    concurrentEvidence.retries = {
-      rpcBefore: 28,
-      rpcAfter: rpc.length,
-      retainedOwnersStillCurrent: true,
-    };
-    const alternativeOwner = owners[1];
-    assert(alternativeOwner && current.owners.includes(alternativeOwner.address));
-    const personal = await alternativeOwner.signMessage({ message: { raw: proposal.safeTxHash } });
-    assert(["1b", "1c"].includes(personal.slice(-2)));
-    const alternativeSignature = `${personal.slice(0, -2)}${personal.endsWith("1b") ? "1f" : "20"}`;
-    assert.notEqual(alternativeSignature, concurrentOwnerSignatures[0].signature);
-    await validateAndPackSignatures(
-      proposal,
-      [
-        { owner: alternativeOwner.address, signature: alternativeSignature },
-        concurrentOwnerSignatures[1],
-      ],
-      current.owners,
-      current.threshold,
-    );
-    rpcPhase = "concurrent-alternate-conflict";
-    await concurrentConfirmation(alternativeSignature, 409, "native_confirmation_conflict");
-    inspectWave("concurrent-alternate-conflict", current);
-    concurrentEvidence.conflict = {
-      status: 409,
-      owner: alternativeOwner.address,
-      coreValidatedSameOwnerAlternative: true,
-      signatureSha256: digest(alternativeSignature),
-      rpcBefore: 42,
-      rpcAfter: rpc.length,
-    };
-    await readConcurrentHistory("after-retries-and-conflict");
-  }
-  if (confirmationHistoryProfile)
-    await readConfirmationHistory("after-restart", expectedHistory, 14);
-  if (safeInfoProfile) {
-    await readSafeInfo("safe-info-after-restart", current);
-    rpcPhase = "safe-info-next-nonce";
+    await validateAndPackSignatures(proposal, currentApprovals, current.owners, current.threshold);
+    rpcPhase = "removed-owner-refusal";
+    mark("retry-exact-retained-signature");
     await assert.rejects(
-      () => sdk.getNextNonce(safe),
+      () => sdk.confirmTransaction(proposal.safeTxHash, signature),
       (error) => {
         assert.equal(error.name, "HttpError");
-        assert.equal(error.statusCode, 501);
-        assert.equal(error.data.code, "native_compat_unsupported");
+        assert.equal(error.statusCode, 422);
+        assert.deepEqual(error.data, {
+          code: "native_confirmation_invalid",
+          detail: "Native owner API request failed.",
+        });
         assert.equal(error.message, error.data.detail);
         return true;
       },
     );
-    // Actual separate HTTP ledger below must earn BOTH info200 and pending501.
-    functional.push(infoHttp, pendingHttp);
-    inspectInfoWave("safe-info-next-nonce", current);
-  }
-  if (nativeListProfile) await readNativeList("after-restart", originalRecord);
-  const restarted = await checkpoint("after-restart");
-  joinNativeListCheckpoint(restarted);
-  assert.deepEqual(storedState(restarted), storedState(baseline));
-  assert.deepEqual(
-    restarted.ownerChain.rate,
-    concurrentConfirmationsProfile
-      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 5 }))
-      : safeInfoProfile
-        ? refused.ownerChain.rate.map((entry) => ({
-            ...entry,
-            count: entry.count + (nativeListProfile ? 3 : 2),
-          }))
-        : confirmationHistoryProfile
-          ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
-          : refused.ownerChain.rate,
-  );
-  assert.equal(
-    restarted.signals.started,
-    concurrentConfirmationsProfile
-      ? 5
-      : nativeListProfile
-        ? 3
-        : safeInfoProfile
-          ? 2
-          : confirmationHistoryProfile
-            ? 1
-            : 0,
-  );
-  assert.deepEqual(
-    restarted.http.requests,
-    concurrentConfirmationsProfile
-      ? [
-          confirmationGet,
-          ...Array.from({ length: 2 }, () => ({
-            method: "POST",
-            path: confirmationGet.path,
-            status: 201,
-          })),
-          { method: "POST", path: confirmationGet.path, status: 409 },
-          confirmationGet,
-        ]
-      : safeInfoProfile
-        ? [infoHttp, infoHttp, pendingHttp, ...(nativeListProfile ? [nativeListHttp] : [])]
-        : confirmationHistoryProfile
-          ? [confirmationGet]
-          : [],
-  );
-  assert.equal(rpc.length, maximumWorkerRpc);
-  if (concurrentConfirmationsProfile) {
-    assert.equal(functional.length, 13);
-    assert.equal(concurrentHistoryReads.length, 3);
-    assert.equal(children.length, 3);
-    assert.equal(processes.length, 3);
-    assert.equal(checkpointCalls, 3);
-    assert.equal(checkpoints.length, 3);
-    assert.equal(transactions.length, 4);
-    assert.equal(rpcActive, 0);
-    assert(rpcPeak >= 2 && rpcPeak <= 8);
-    assert.equal(restarted.ownerChain.meta[0].revision, 3);
-    assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[2].value);
-    assert.deepEqual(
-      Object.fromEntries(
-        ["eth_chainId", "eth_blockNumber", "eth_call"].map((method) => [
-          method,
-          rpc.filter((row) => row.method === method).length,
-        ]),
-      ),
-      { eth_chainId: 7, eth_blockNumber: 7, eth_call: 35 },
+    functional.push({
+      method: "POST",
+      path: "SDK confirmTransaction",
+      status: 422,
+      signatureSha256: digest(signature),
+    });
+    assert.equal(rpc.length, concurrentConfirmationsProfile ? 28 : safeInfoProfile ? 31 : 14);
+    inspectWave("removed-owner-refusal", current);
+    const afterRefusal = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
+    assert.equal(
+      afterRefusal.text,
+      concurrentConfirmationsProfile ? physical.record : original.text,
     );
-  }
-  if (safeInfoProfile) {
-    assert.equal(functional.length, nativeListProfile ? 12 : 9);
-    if (nativeListProfile) {
-      assert.equal(nativeListReads.length, 3);
-      assert.equal(children.length, 6);
-      assert.equal(processes.length, 6);
-    }
-    assert.equal(safeInfoReads.length, 3);
-    assert.equal(checkpointCalls, 3);
-    assert.equal(checkpoints.length, 3);
-    assert(rpcPeak <= 4 && rpcActive === 0);
-    assert.deepEqual(
-      Object.fromEntries(
-        [
-          "eth_chainId",
-          "eth_blockNumber",
-          "eth_getBlockByNumber",
-          "eth_call",
-          "eth_getStorageAt",
-          "eth_getCode",
-        ].map((method) => [method, rpc.filter((row) => row.method === method).length]),
-      ),
-      {
-        eth_chainId: 10,
-        eth_blockNumber: 2,
-        eth_getBlockByNumber: 16,
-        eth_call: 34,
-        eth_getStorageAt: 12,
-        eth_getCode: 8,
-      },
+    if (confirmationHistoryProfile)
+      await readConfirmationHistory("after-removal", expectedHistory, 14);
+    if (safeInfoProfile) await readSafeInfo("safe-info-after-removal", current);
+    if (nativeListProfile) await readNativeList("after-removal", originalRecord);
+    const refused = await checkpoint("after-refusal");
+    joinNativeListCheckpoint(refused);
+    assert.equal(
+      refused.signals.started,
+      concurrentConfirmationsProfile
+        ? 8
+        : nativeListProfile
+          ? 8
+          : safeInfoProfile
+            ? 6
+            : confirmationHistoryProfile
+              ? 6
+              : 4,
+    );
+    assert.deepEqual(storedState(refused), storedState(baseline));
+    assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
+    assert.equal(
+      refused.ownerChain.rate[0].count,
+      concurrentConfirmationsProfile
+        ? 8
+        : nativeListProfile
+          ? 8
+          : safeInfoProfile
+            ? 6
+            : confirmationHistoryProfile
+              ? 6
+              : 4,
     );
     assert.equal(
-      transactions.length,
-      4,
-      "Existing deploySafe/deployProxy/setup/removeOwner only; no extra transaction",
+      functional.length,
+      concurrentConfirmationsProfile
+        ? 8
+        : nativeListProfile
+          ? 8
+          : safeInfoProfile
+            ? 6
+            : confirmationHistoryProfile
+              ? 6
+              : 4,
+      "No automatic SDK retries or fallback",
     );
-  }
-  assert(Date.now() < originalRecord.expiresAt);
-  stop.signal.throwIfAborted();
-  report = {
-    passed: true,
-    qualification: concurrentConfirmationsProfile
-      ? "Unmodified APIKit5.0.4 normal Node HTTP to actual Worker/SQLite and official owned SafeL2 1.3.0/Anvil31337. Two overlapping genuine owner admissions, controller busy429, current-owner exact retries/alternative409, real removed-owner422 and historical confirmation persistence across restart. No inner-store-busy, pending/completeness, current quorum/execution authority, billed cost, public-chain/provider or activation claim."
-      : safe130L2InfoProfile
-        ? "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official SafeL2 1.3.0/Anvil31337 current-info profile. Real removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. No Geth/trace-detail, production activation, public-chain/physical-wallet/provider, atomic finality/current-quorum authority or complete STS compatibility claim."
-        : "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
-    ...(confirmationHistoryProfile
-      ? {
-          profile: "retained-confirmation-history",
-          confirmationHistoryReads,
-          historyScope:
-            "Historical admitted signatures; no current-owner, quorum or execution claim from GET.",
-        }
-      : {}),
-    ...(safeInfoProfile
-      ? {
-          profile: nativeListProfile
-            ? "safe-info-safe130l2-native-list"
-            : safe130L2InfoProfile
-              ? "safe-info-safe130l2"
-              : "safe-info",
-          safeInfoReads,
-          safeInfoDecodedBytes,
-          safeInfoScope:
-            "Three observed ordinarySDK DTOs plus getNextNonce info200/pending501 ledger. Current snapshot only; never execution authority. Decoded-object bytes, not a raw SDK HTTP body-byte counter.",
-          safeInfoPendingQueryScope:
-            "HTTP ledger saves method/path/status only; exact SDK dependent query serialization covered separately by injected consumer, not invented here.",
-          responseCounterScope:
-            "responseBytes is existing packet() readiness/checkpoint/native response bodies, not all SDK wire bytes. safeInfoDecodedBytes measures three decoded SDK info objects only; fourth info is internal to failed getNextNonce. Source DTO cap16KiB applies to all four.",
-          rpcPeak,
-          rpcActive,
-          profileLimits: {
-            functionalHttp: nativeListProfile ? 12 : 9,
-            workerRpcCalls: 82,
-            checkpoints: 3,
-            deadlineMs: 120000,
-            requestBody: 8192,
-            requestAggregate: 131072,
-            responseBody: 65536,
-            responseAggregate: 524288,
-            decodedInfoDTO: 16384,
-          },
-        }
-      : {}),
-    ...(nativeListProfile
-      ? {
-          nativeListReads,
-          nativeListOutputBytes,
-          nativeListCliPins: before.filter((input) => input.path.startsWith("apps/cli/")),
-          nativeListScope:
-            "Three actual compiled native-list CLI children each make one authenticated owned-loopback GET against actual Worker/SQLite; no injected SDK transport, RPC, retries or implicit pages. One retained nonce1 record and historical confirmation count remain stable before/after real owner removal and restart; not pending, current-owner, quorum or execution proof.",
-          nativeListLimits: {
-            children: 6,
-            cliInvocations: 3,
-            cliWorkMs: 15000,
-            cliCombinedOutputPerChild: 65536,
-            cliStdoutAggregate: 196608,
-            compiledLeaves: 22,
-            functionalHttp: 12,
-            workerRpc: 82,
-            transactions: 4,
-            checkpoints: 3,
-            deadlineMs: 120000,
-          },
-        }
-      : {}),
-    ...(concurrentConfirmationsProfile
-      ? {
-          profile: "concurrent-confirmations-safe130l2",
-          concurrentEvidence,
-          concurrentHistoryReads,
-          concurrentHistoryBytes,
-          retainedRecord,
-          rpcPeak,
-          rpcActive,
-          responseCounterScope:
-            "responseBytes covers packet() readiness/checkpoint/native bodies only, not all SDK HTTP bytes. Three decoded SDK history objects are separately bounded to4096 each/12288 aggregate; HTTP method/path/status is independently journaled. Every one of49 RPC raw response bodies/bytes/SHA is retained within the bounded512KiB RPC-response envelope and final1MiB report.",
-          profileLimits: {
-            functionalHttp: 13,
-            workerRpcCalls: 49,
-            checkpoints: 3,
-            transactions: 4,
-            children: 3,
-            deadlineMs: 120000,
-            firstChainIdBarrierMs: 1000,
-            barrierArrivals: 2,
-            productActiveRequests: 2,
-            maximumPhysicalRpcHttp: 8,
-            workerHttpJournalPerLifetime: 8,
-            requestBody: 8192,
-            requestAggregate: 131072,
-            responseBody: 65536,
-            responseAggregate: 524288,
-            historyDecodedBody: 4096,
-            historyDecodedAggregate: 12288,
-            finalReportBytes: 1048576,
-          },
-        }
-      : {}),
-    sdkPins,
-    functional,
-    readyCalls,
-    checkpointCalls,
-    rpc,
-    rpcRequestBytes,
-    rpcResponseBytes,
-    responseBytes,
-    initial,
-    current,
-    originalRecord,
-    originalRecordSha256: digest(original.text),
-    governance,
-    removalReceipt: {
-      transactionHash: removalReceipt.transactionHash,
-      blockNumber: removalReceipt.blockNumber.toString(),
-      blockHash: removalReceipt.blockHash,
-    },
-    transactions,
-    checkpoints,
-    assertions: {
-      originalRecordEvidenceExpiryIndexAndAlarmUnchanged: true,
-      currentNonceNotStale: true,
-      remainingQuorumValid: true,
-      noAutomaticRetry: true,
-      workerInspections: concurrentConfirmationsProfile ? 7 : 2,
-      ...(safeInfoProfile
+    assert.deepEqual(refused.http.requests, [
+      ...baseline.http.requests,
+      {
+        method: "POST",
+        path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+        status: 422,
+      },
+      { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+      ...(confirmationHistoryProfile ? [confirmationGet] : []),
+      ...(safeInfoProfile ? [infoHttp] : []),
+      ...(nativeListProfile ? [nativeListHttp] : []),
+    ]);
+    mark("restart-same-sqlite");
+    await terminate(worker);
+    await startWorker();
+    if (concurrentConfirmationsProfile) {
+      mark("concurrent-retries-and-conflict-after-restart");
+      assert(concurrentOwnerSignatures.every((entry) => current.owners.includes(entry.owner)));
+      await readConcurrentHistory("after-removal-and-restart");
+      rpcPhase = "concurrent-exact-retries";
+      const retries = await Promise.allSettled(
+        concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
+      );
+      assert(retries.every((result) => result.status === "fulfilled"));
+      inspectConcurrentWave("concurrent-exact-retries", current);
+      concurrentEvidence.retries = {
+        rpcBefore: 28,
+        rpcAfter: rpc.length,
+        retainedOwnersStillCurrent: true,
+      };
+      const alternativeOwner = owners[1];
+      assert(alternativeOwner && current.owners.includes(alternativeOwner.address));
+      const personal = await alternativeOwner.signMessage({
+        message: { raw: proposal.safeTxHash },
+      });
+      assert(["1b", "1c"].includes(personal.slice(-2)));
+      const alternativeSignature = `${personal.slice(0, -2)}${personal.endsWith("1b") ? "1f" : "20"}`;
+      assert.notEqual(alternativeSignature, concurrentOwnerSignatures[0].signature);
+      await validateAndPackSignatures(
+        proposal,
+        [
+          { owner: alternativeOwner.address, signature: alternativeSignature },
+          concurrentOwnerSignatures[1],
+        ],
+        current.owners,
+        current.threshold,
+      );
+      rpcPhase = "concurrent-alternate-conflict";
+      await concurrentConfirmation(alternativeSignature, 409, "native_confirmation_conflict");
+      inspectWave("concurrent-alternate-conflict", current);
+      concurrentEvidence.conflict = {
+        status: 409,
+        owner: alternativeOwner.address,
+        coreValidatedSameOwnerAlternative: true,
+        signatureSha256: digest(alternativeSignature),
+        rpcBefore: 42,
+        rpcAfter: rpc.length,
+      };
+      await readConcurrentHistory("after-retries-and-conflict");
+    }
+    if (confirmationHistoryProfile)
+      await readConfirmationHistory("after-restart", expectedHistory, 14);
+    if (safeInfoProfile) {
+      await readSafeInfo("safe-info-after-restart", current);
+      rpcPhase = "safe-info-next-nonce";
+      await assert.rejects(
+        () => sdk.getNextNonce(safe),
+        (error) => {
+          assert.equal(error.name, "HttpError");
+          assert.equal(error.statusCode, 501);
+          assert.equal(error.data.code, "native_compat_unsupported");
+          assert.equal(error.message, error.data.detail);
+          return true;
+        },
+      );
+      // Actual separate HTTP ledger below must earn BOTH info200 and pending501.
+      functional.push(infoHttp, pendingHttp);
+      inspectInfoWave("safe-info-next-nonce", current);
+    }
+    if (nativeListProfile) await readNativeList("after-restart", originalRecord);
+    const restarted = await checkpoint("after-restart");
+    joinNativeListCheckpoint(restarted);
+    assert.deepEqual(storedState(restarted), storedState(baseline));
+    assert.deepEqual(
+      restarted.ownerChain.rate,
+      concurrentConfirmationsProfile
+        ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 5 }))
+        : safeInfoProfile
+          ? refused.ownerChain.rate.map((entry) => ({
+              ...entry,
+              count: entry.count + (nativeListProfile ? 3 : 2),
+            }))
+          : confirmationHistoryProfile
+            ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
+            : refused.ownerChain.rate,
+    );
+    assert.equal(
+      restarted.signals.started,
+      concurrentConfirmationsProfile
+        ? 5
+        : nativeListProfile
+          ? 3
+          : safeInfoProfile
+            ? 2
+            : confirmationHistoryProfile
+              ? 1
+              : 0,
+    );
+    assert.deepEqual(
+      restarted.http.requests,
+      concurrentConfirmationsProfile
+        ? [
+            confirmationGet,
+            ...Array.from({ length: 2 }, () => ({
+              method: "POST",
+              path: confirmationGet.path,
+              status: 201,
+            })),
+            { method: "POST", path: confirmationGet.path, status: 409 },
+            confirmationGet,
+          ]
+        : safeInfoProfile
+          ? [infoHttp, infoHttp, pendingHttp, ...(nativeListProfile ? [nativeListHttp] : [])]
+          : confirmationHistoryProfile
+            ? [confirmationGet]
+            : [],
+    );
+    assert.equal(rpc.length, maximumWorkerRpc);
+    if (concurrentConfirmationsProfile) {
+      assert.equal(functional.length, 13);
+      assert.equal(concurrentHistoryReads.length, 3);
+      assert.equal(children.length, 3);
+      assert.equal(processes.length, 3);
+      assert.equal(checkpointCalls, 3);
+      assert.equal(checkpoints.length, 3);
+      assert.equal(transactions.length, 4);
+      assert.equal(rpcActive, 0);
+      assert(rpcPeak >= 2 && rpcPeak <= 8);
+      assert.equal(restarted.ownerChain.meta[0].revision, 3);
+      assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[2].value);
+      assert.deepEqual(
+        Object.fromEntries(
+          ["eth_chainId", "eth_blockNumber", "eth_call"].map((method) => [
+            method,
+            rpc.filter((row) => row.method === method).length,
+          ]),
+        ),
+        { eth_chainId: 7, eth_blockNumber: 7, eth_call: 35 },
+      );
+    }
+    if (safeInfoProfile) {
+      assert.equal(functional.length, nativeListProfile ? 12 : 9);
+      if (nativeListProfile) {
+        assert.equal(nativeListReads.length, 3);
+        assert.equal(children.length, 6);
+        assert.equal(processes.length, 6);
+      }
+      assert.equal(safeInfoReads.length, 3);
+      assert.equal(checkpointCalls, 3);
+      assert.equal(checkpoints.length, 3);
+      assert(rpcPeak <= 4 && rpcActive === 0);
+      assert.deepEqual(
+        Object.fromEntries(
+          [
+            "eth_chainId",
+            "eth_blockNumber",
+            "eth_getBlockByNumber",
+            "eth_call",
+            "eth_getStorageAt",
+            "eth_getCode",
+          ].map((method) => [method, rpc.filter((row) => row.method === method).length]),
+        ),
+        {
+          eth_chainId: 10,
+          eth_blockNumber: 2,
+          eth_getBlockByNumber: 16,
+          eth_call: 34,
+          eth_getStorageAt: 12,
+          eth_getCode: 8,
+        },
+      );
+      assert.equal(
+        transactions.length,
+        4,
+        "Existing deploySafe/deployProxy/setup/removeOwner only; no extra transaction",
+      );
+    }
+    assert(Date.now() < originalRecord.expiresAt);
+    stop.signal.throwIfAborted();
+    report = {
+      passed: true,
+      qualification: concurrentConfirmationsProfile
+        ? "Unmodified APIKit5.0.4 normal Node HTTP to actual Worker/SQLite and official owned SafeL2 1.3.0/Anvil31337. Two overlapping genuine owner admissions, controller busy429, current-owner exact retries/alternative409, real removed-owner422 and historical confirmation persistence across restart. No inner-store-busy, pending/completeness, current quorum/execution authority, billed cost, public-chain/provider or activation claim."
+        : safe130L2InfoProfile
+          ? "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official SafeL2 1.3.0/Anvil31337 current-info profile. Real removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. No Geth/trace-detail, production activation, public-chain/physical-wallet/provider, atomic finality/current-quorum authority or complete STS compatibility claim."
+          : "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
+      ...(confirmationHistoryProfile
         ? {
-            freshSafeInfoSnapshots: 4,
-            noFabricatedPendingNonce: true,
-            unchangedFourContractTransactions: true,
+            profile: "retained-confirmation-history",
+            confirmationHistoryReads,
+            historyScope:
+              "Historical admitted signatures; no current-owner, quorum or execution claim from GET.",
           }
         : {}),
-      workerRpcCalls: maximumWorkerRpc,
-      functionalHttp: maximumFunctional,
-      readOnlyCheckpoints: 3,
-      maximumHealthReads: 20,
-      deadlineMs: 120000,
-    },
-  };
+      ...(safeInfoProfile
+        ? {
+            profile: nativeListProfile
+              ? "safe-info-safe130l2-native-list"
+              : safe130L2InfoProfile
+                ? "safe-info-safe130l2"
+                : "safe-info",
+            safeInfoReads,
+            safeInfoDecodedBytes,
+            safeInfoScope:
+              "Three observed ordinarySDK DTOs plus getNextNonce info200/pending501 ledger. Current snapshot only; never execution authority. Decoded-object bytes, not a raw SDK HTTP body-byte counter.",
+            safeInfoPendingQueryScope:
+              "HTTP ledger saves method/path/status only; exact SDK dependent query serialization covered separately by injected consumer, not invented here.",
+            responseCounterScope:
+              "responseBytes is existing packet() readiness/checkpoint/native response bodies, not all SDK wire bytes. safeInfoDecodedBytes measures three decoded SDK info objects only; fourth info is internal to failed getNextNonce. Source DTO cap16KiB applies to all four.",
+            rpcPeak,
+            rpcActive,
+            profileLimits: {
+              functionalHttp: nativeListProfile ? 12 : 9,
+              workerRpcCalls: 82,
+              checkpoints: 3,
+              deadlineMs: 120000,
+              requestBody: 8192,
+              requestAggregate: 131072,
+              responseBody: 65536,
+              responseAggregate: 524288,
+              decodedInfoDTO: 16384,
+            },
+          }
+        : {}),
+      ...(nativeListProfile
+        ? {
+            nativeListReads,
+            nativeListOutputBytes,
+            nativeListCliPins: before.filter((input) => input.path.startsWith("apps/cli/")),
+            nativeListScope:
+              "Three actual compiled native-list CLI children each make one authenticated owned-loopback GET against actual Worker/SQLite; no injected SDK transport, RPC, retries or implicit pages. One retained nonce1 record and historical confirmation count remain stable before/after real owner removal and restart; not pending, current-owner, quorum or execution proof.",
+            nativeListLimits: {
+              children: 6,
+              cliInvocations: 3,
+              cliWorkMs: 15000,
+              cliCombinedOutputPerChild: 65536,
+              cliStdoutAggregate: 196608,
+              compiledLeaves: 22,
+              functionalHttp: 12,
+              workerRpc: 82,
+              transactions: 4,
+              checkpoints: 3,
+              deadlineMs: 120000,
+            },
+          }
+        : {}),
+      ...(concurrentConfirmationsProfile
+        ? {
+            profile: "concurrent-confirmations-safe130l2",
+            concurrentEvidence,
+            concurrentHistoryReads,
+            concurrentHistoryBytes,
+            retainedRecord,
+            rpcPeak,
+            rpcActive,
+            responseCounterScope:
+              "responseBytes covers packet() readiness/checkpoint/native bodies only, not all SDK HTTP bytes. Three decoded SDK history objects are separately bounded to4096 each/12288 aggregate; HTTP method/path/status is independently journaled. Every one of49 RPC raw response bodies/bytes/SHA is retained within the bounded512KiB RPC-response envelope and final1MiB report.",
+            profileLimits: {
+              functionalHttp: 13,
+              workerRpcCalls: 49,
+              checkpoints: 3,
+              transactions: 4,
+              children: 3,
+              deadlineMs: 120000,
+              firstChainIdBarrierMs: 1000,
+              barrierArrivals: 2,
+              productActiveRequests: 2,
+              maximumPhysicalRpcHttp: 8,
+              workerHttpJournalPerLifetime: 8,
+              requestBody: 8192,
+              requestAggregate: 131072,
+              responseBody: 65536,
+              responseAggregate: 524288,
+              historyDecodedBody: 4096,
+              historyDecodedAggregate: 12288,
+              finalReportBytes: 1048576,
+            },
+          }
+        : {}),
+      sdkPins,
+      functional,
+      readyCalls,
+      checkpointCalls,
+      rpc,
+      rpcRequestBytes,
+      rpcResponseBytes,
+      responseBytes,
+      initial,
+      current,
+      originalRecord,
+      originalRecordSha256: digest(original.text),
+      governance,
+      removalReceipt: {
+        transactionHash: removalReceipt.transactionHash,
+        blockNumber: removalReceipt.blockNumber.toString(),
+        blockHash: removalReceipt.blockHash,
+      },
+      transactions,
+      checkpoints,
+      assertions: {
+        originalRecordEvidenceExpiryIndexAndAlarmUnchanged: true,
+        currentNonceNotStale: true,
+        remainingQuorumValid: true,
+        noAutomaticRetry: true,
+        workerInspections: concurrentConfirmationsProfile ? 7 : 2,
+        ...(safeInfoProfile
+          ? {
+              freshSafeInfoSnapshots: 4,
+              noFabricatedPendingNonce: true,
+              unchangedFourContractTransactions: true,
+            }
+          : {}),
+        workerRpcCalls: maximumWorkerRpc,
+        functionalHttp: maximumFunctional,
+        readOnlyCheckpoints: 3,
+        maximumHealthReads: 20,
+        deadlineMs: 120000,
+      },
+    };
+  }
 } catch (error) {
   failure = error;
   failurePhase = phase;
@@ -1772,6 +2282,11 @@ const reportText =
     null,
     2,
   ) + "\n";
+if (retainedListPaginationProfile)
+  assert(
+    Buffer.byteLength(reportText) <= 1024 * 1024,
+    "Retained pagination profile final report <=1MiB including rawRPC/CLI/SQL",
+  );
 if (concurrentConfirmationsProfile)
   assert(
     Buffer.byteLength(reportText) <= 1024 * 1024,
