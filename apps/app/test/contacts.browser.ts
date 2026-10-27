@@ -1419,12 +1419,15 @@ try {
           let originalCurrentCount = 0;
           await page.locator(".send-form").evaluate((form) => {
             Reflect.set(window, "contactsPickerSubmitCount", 0);
-            const observe = () =>
-              Reflect.set(
-                window,
-                "contactsPickerSubmitCount",
-                Number(Reflect.get(window, "contactsPickerSubmitCount")) + 1,
-              );
+            const observe = {
+              handleEvent() {
+                Reflect.set(
+                  window,
+                  "contactsPickerSubmitCount",
+                  Number(Reflect.get(window, "contactsPickerSubmitCount")) + 1,
+                );
+              },
+            };
             form.addEventListener("submit", observe);
             Reflect.set(window, "disposeContactsPickerSubmit", () =>
               form.removeEventListener("submit", observe),
