@@ -15,6 +15,14 @@ for supported commands.
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
+### Review export layout
+
+The compact Review approvals rail keeps transaction and approval-file exports in
+full-width rows, including on wide displays. Standalone approval collections
+retain their existing responsive layout. Labels, keyboard navigation, downloads,
+validation and authorization are unchanged. Fresh browser and delivery checks
+remain separate from this presentation change.
+
 ### Native retained-record recovery
 
 The experimental CLI `native-get` reads one complete retained record from an
