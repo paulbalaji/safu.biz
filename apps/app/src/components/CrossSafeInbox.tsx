@@ -89,9 +89,9 @@ export function CrossSafeInbox({
     >
       <div className="inbox-heading">
         <div>
-          <p className="eyebrow">IMPORTED ACTIVITY</p>
+          <p className="eyebrow">ACROSS YOUR SAFES</p>
           <h2 id="inbox-heading" ref={heading} tabIndex={-1}>
-            Pending across your Safes
+            Saved transactions
           </h2>
         </div>
         {!unavailable && (
@@ -100,9 +100,6 @@ export function CrossSafeInbox({
           </span>
         )}
       </div>
-      <p className="inbox-note">
-        Pending when imported. Summaries interpret calldata, not execution results.
-      </p>
       {unavailable ? (
         <p role="status" data-testid="inbox-unavailable">
           Saved snapshots unavailable. Resolve the storage notice before using the inbox.
@@ -138,6 +135,13 @@ export function CrossSafeInbox({
                 const result = summaries[index];
                 const summary = result?.kind === "analyzed" ? result.summary : undefined;
                 const chain = chains.find((item) => item.chainId === bookmark.chainId);
+                const displayName = bookmark.name.replace(/\s+/g, " ").trim().toLowerCase();
+                const needsAddress = bookmarks.some(
+                  (other) =>
+                    other.id !== bookmark.id &&
+                    other.chainId === bookmark.chainId &&
+                    other.name.replace(/\s+/g, " ").trim().toLowerCase() === displayName,
+                );
                 return (
                   <a
                     className="inbox-row"
@@ -149,10 +153,11 @@ export function CrossSafeInbox({
                     }}
                     onClick={(event) => open(event, route)}
                   >
-                    <span className="inbox-account">
+                    <span className="inbox-account" title={bookmark.safe}>
                       <strong>{bookmark.name}</strong>
                       <span>{chain?.name ?? `Chain ${bookmark.chainId}`}</span>
-                      <code title={bookmark.safe}>{bookmark.safe}</code>
+                      <span className="sr-only">{bookmark.safe}</span>
+                      {needsAddress && <code aria-hidden="true">{bookmark.safe}</code>}
                     </span>
                     <span className="inbox-meaning">
                       <span className="inbox-title">
@@ -221,7 +226,7 @@ export function CrossSafeInbox({
             <p className="empty-state inbox-empty" data-testid="inbox-empty">
               {query.trim()
                 ? "No saved rows match this search."
-                : "No pending rows in saved snapshots."}
+                : "No transactions in saved queue snapshots."}
             </p>
           )}
           {pages > 1 && (
@@ -271,7 +276,8 @@ export function CrossSafeInbox({
               })}
             </ul>
             <p>
-              Only imported pages are included. Open a Safe’s queue for its import status and
+              Only imported queue pages are included. Queue status may have changed since import;
+              summaries do not confirm execution. Open a Safe’s queue for import status and
               controls.
             </p>
           </details>
