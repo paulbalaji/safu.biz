@@ -55,6 +55,20 @@ function row(markup: string, owner: Address): string {
   if (!match) throw new Error("Missing owner row");
   return match[0];
 }
+// Owner identities add nested native disclosures; locate the named parent's close.
+function detailsEnd(markup: string, testId: string): number {
+  const marker = `data-testid="${testId}"`;
+  const position = markup.indexOf(marker);
+  const start = markup.lastIndexOf("<details", position);
+  if (position < 0 || start < 0 || markup.indexOf(">", start) < position)
+    throw new Error("Missing named disclosure");
+  let depth = 0;
+  for (const tag of markup.slice(start).matchAll(/<\/?details\b[^>]*>/g)) {
+    depth += tag[0].startsWith("</") ? -1 : 1;
+    if (depth === 0) return start + tag.index;
+  }
+  throw new Error("Unclosed named disclosure");
+}
 function render(options: {
   inspection?: ProposalInspectionSnapshot | undefined;
   ownSignature?: OwnerSignature | undefined;
@@ -78,6 +92,40 @@ function render(options: {
 }
 
 describe("current-owner approval checklist", () => {
+  it("keeps compact owner identities native and exact without changing standalone rows", () => {
+    const compact = render({ inspection: snapshot, entries: [peer], compact: true });
+    const compactOwner = row(compact, second.address);
+    expect(compactOwner).toContain(
+      `aria-label="Show full address for approval owner ${second.address}"`,
+    );
+    expect(compactOwner).toContain(
+      `<code>${second.address.slice(0, 6)}…${second.address.slice(-4)}</code>`,
+    );
+    expect(compactOwner).toContain(`<code class="collection-owner-exact">${second.address}</code>`);
+    expect(compactOwner).toContain("Imported approval · Current owner");
+    expect(compactOwner).toContain(`aria-label="Remove imported approval from ${second.address}"`);
+    const standalone = render({ inspection: snapshot, entries: [peer] });
+    expect(row(standalone, second.address)).toContain(`<code>${second.address}</code>`);
+    expect(standalone).not.toContain("collection-owner-address");
+  });
+  it("keeps colliding compact owner aliases visibly distinct", () => {
+    const firstAlias = getAddress(`0x1234${"0".repeat(32)}abcd`);
+    const secondAlias = getAddress(`0x1234${"1".repeat(32)}abcd`);
+    const collision = render({
+      inspection: { ...snapshot, owners: [firstAlias, secondAlias], threshold: 2 },
+      compact: true,
+    });
+    for (const owner of [firstAlias, secondAlias]) {
+      expect(row(collision, owner)).toContain(`<code>${owner}</code>`);
+      expect(row(collision, owner)).toContain(
+        `<code class="collection-owner-exact">${owner}</code>`,
+      );
+      expect(row(collision, owner)).toContain(
+        `aria-label="Show full address for approval owner ${owner}"`,
+      );
+    }
+    expect(collision).not.toContain("0x1234…");
+  });
   it("names the collected/required count separately from unavailable ownership", () => {
     const checked = render({ inspection: snapshot, ownSignature: own });
     expect(checked).toContain(
@@ -299,8 +347,7 @@ describe("compact Review approval tools", () => {
   it("keeps empty file actions mounted inside management without a second quorum summary", () => {
     const markup = render({ inspection: snapshot, compact: true });
     const manage = markup.indexOf('data-testid="collection-manage"');
-    const rosterEnd = markup.indexOf("</details>", markup.indexOf('data-testid="owner-checklist"'));
-    const end = markup.indexOf("</details>", rosterEnd + "</details>".length);
+    const end = detailsEnd(markup, "collection-manage");
 
     expect(markup).toContain('aria-label="Approval files and owners"');
     expect(markup).not.toContain('data-testid="approval-count"');
@@ -323,11 +370,7 @@ describe("compact Review approval tools", () => {
         ownSignature: own,
         entries: reached ? [peer] : [],
       });
-      const rosterEnd = markup.indexOf(
-        "</details>",
-        markup.indexOf('data-testid="owner-checklist"'),
-      );
-      const managementEnd = markup.indexOf("</details>", rosterEnd + "</details>".length);
+      const managementEnd = detailsEnd(markup, "collection-manage");
 
       expect(markup.indexOf('data-testid="export-handoff"')).toBeGreaterThan(managementEnd);
       expect(markup).not.toContain('data-testid="export-handoff" type="button" disabled=""');

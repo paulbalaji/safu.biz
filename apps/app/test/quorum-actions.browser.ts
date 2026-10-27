@@ -1517,6 +1517,33 @@ async function runChecks() {
     );
     assert.equal(await rawCollection.getAttribute("open"), null);
     assert.equal(await page.getByTestId("signature-output").isVisible(), false);
+    const identityIO = { api: ledger.length, wallet: walletCalls.length };
+    async function checkNativeOwnerIdentity(owner: Address) {
+      const ownerRow = page.locator(`.collection-owners > li[data-owner="${owner}"]`);
+      const identity = ownerRow.locator(".collection-owner-address");
+      const summary = identity.locator(":scope > summary");
+      assert.equal(
+        await summary.getAttribute("aria-label"),
+        `Show full address for approval owner ${owner}`,
+      );
+      assert.equal(await identity.getAttribute("open"), null);
+      const target = await summary.boundingBox();
+      assert.ok(target && target.height >= 44);
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      assert.equal(await identity.getAttribute("open"), "");
+      assert.equal(await identity.locator(".collection-owner-exact").isVisible(), true);
+      assert.equal(await identity.locator(".collection-owner-exact").textContent(), owner);
+      await page.keyboard.press("Enter");
+      assert.equal(await identity.getAttribute("open"), null);
+    }
+    await checkNativeOwnerIdentity(alice.address);
+    await checkNativeOwnerIdentity(bob.address);
+    assert.deepEqual(
+      { api: ledger.length, wallet: walletCalls.length },
+      identityIO,
+      "Native owner identity access preserves the exact owner association without API or wallet work",
+    );
     await page.getByTestId("review-data").focus();
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
@@ -1528,8 +1555,10 @@ async function runChecks() {
       "approval-files",
       "Current owners (2)",
       "Current owners and approvals collected here",
-      "remove-approval",
-      "remove-approval",
+      ...[alice.address, bob.address].flatMap((owner) => [
+        `Show full address for approval owner ${owner}`,
+        "remove-approval",
+      ]),
       "export-handoff",
       "export-signature",
       "View collected signature data",

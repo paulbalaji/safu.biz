@@ -15,6 +15,16 @@ for supported commands.
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
+### Compact approval-owner identities
+
+The compact Review owner list leads with a saved contact label when available
+and a shorter address. Native disclosures retain the selectable full address;
+exact identities remain in accessible names and titles. Known collisions between
+shortened current or retained owner addresses keep full visible identities.
+Saved labels remain annotations. Current ownership, approval checks, removal,
+exports and standalone collection presentation retain their behavior. Browser
+qualification and delivery remain separate from this presentation change.
+
 ### Smoke server readiness
 
 App smoke lets the local Worker bind port zero and accepts its actual loopback
