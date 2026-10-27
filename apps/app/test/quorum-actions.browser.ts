@@ -3,7 +3,7 @@ import { revealExactTransactionFields } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,7 +18,9 @@ import {
   validateOwnerSignatures,
   type SafeProposal,
 } from "@safu/core";
-import { numberToHex, toEventSelector, zeroAddress, type Address } from "viem";
+import { getAddress, numberToHex, toEventSelector, zeroAddress, type Address } from "viem";
+import { z } from "zod";
+import { CONTACTS_KEY, validateContacts } from "../src/contacts.js";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   createProposalApprovalHandoff,
@@ -36,6 +38,14 @@ const engine = engineName === "webkit" ? webkit : chromium;
 const measureImports = process.env.SAFU_QUORUM_MEASURE_IMPORT === "1";
 if (process.env.SAFU_QUORUM_MEASURE_IMPORT !== undefined && !measureImports)
   throw new Error("SAFU_QUORUM_MEASURE_IMPORT must be1 when set");
+const ownerIdentities = process.env.SAFU_QUORUM_OWNER_IDENTITIES === "1";
+if (process.env.SAFU_QUORUM_OWNER_IDENTITIES !== undefined && !ownerIdentities)
+  throw new Error("SAFU_QUORUM_OWNER_IDENTITIES must be1 when set");
+assert(
+  !(ownerIdentities && measureImports),
+  "Owner identities and import measurement are separate profiles",
+);
+let identityOwners: Address[] | undefined;
 let measurementOwners: Address[] = [];
 // macOS WebKit uses Option-Tab to visit all clickable controls; plain Tab skips buttons.
 // https://support.apple.com/guide/safari/cpsh003/mac
@@ -127,13 +137,16 @@ const snapshot = (next: SafeProposal) => ({
   version: "1.5.0",
   blockNumber: "123",
   nonce: mode === "future" ? "6" : mode === "stale" || mode === "inconsistent" ? "8" : "7",
-  owners: measureImports
-    ? measurementOwners
-    : mode === "removed"
-      ? [alice.address, payer.address]
-      : mode === "three-owner"
-        ? [alice.address, bob.address, payer.address]
-        : [alice.address, bob.address],
+  owners:
+    ownerIdentities && identityOwners
+      ? identityOwners
+      : measureImports
+        ? measurementOwners
+        : mode === "removed"
+          ? [alice.address, payer.address]
+          : mode === "three-owner"
+            ? [alice.address, bob.address, payer.address]
+            : [alice.address, bob.address],
   threshold: 2,
   contractHash: next.safeTxHash,
   nonceMatches:
@@ -1173,8 +1186,526 @@ async function measureApprovalImports(activeBrowser: Browser) {
   );
 }
 
+async function identityBound<T>(operation: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_done, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} exceeded ${ms}ms`)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Optional actual built-App Review rail; all authority observations below are synthetic. */
+async function runOwnerIdentityChecks(activeBrowser: Browser) {
+  assert(ownerIdentities && !measureImports);
+  assert(output, "Validated owner identity output remains available");
+  const identityOutput = output;
+  const states = ["labels", "collision", "unknown", "excluded"] as const;
+  const widths = [320, 390, 1280] as const;
+  const longName = "Long saved approval signer " + "x".repeat(33);
+  assert.equal(longName.length, 60);
+  const contacts = validateContacts([
+    { chainId: 31337, address: alice.address, name: "Saved signer Alice" },
+    { chainId: 31337, address: bob.address, name: longName },
+    { chainId: 1, address: alice.address, name: "Wrong-chain label must stay absent" },
+  ]);
+  const collisionOwner = getAddress(
+    (
+      bob.address.slice(0, 6) +
+      (bob.address[6] === "0" ? "1" : "0") +
+      bob.address.slice(7)
+    ).toLowerCase(),
+  );
+  const alias = (owner: string) => `${owner.slice(0, 6)}…${owner.slice(-4)}`;
+  assert.notEqual(collisionOwner, bob.address);
+  assert.equal(alias(collisionOwner).toLowerCase(), alias(bob.address).toLowerCase());
+  const copiesSchema = z
+    .array(z.strictObject({ text: z.string().max(42), trusted: z.boolean() }))
+    .max(4);
+  const rows: unknown[] = [];
+  const images: { path: string; bytes: number; sha256: string }[] = [];
+  let imageBytes = 0;
+  let downloads = 0;
+  let downloadBytes = 0;
+  let contexts = 0;
+  let networkOverflow = false;
+  const network: { method: string; path: string; resource: string }[] = [];
+  async function capture(page: Page, name: string) {
+    assert(images.length < 24);
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    assert(height <= 6000, "Finite full-page owner rail pixel height");
+    const bytes = await page.screenshot({ fullPage: true, animations: "disabled", timeout: 5000 });
+    assert(bytes.length <= 2 * 1024 * 1024, "Owner identity PNG <=2MiB");
+    imageBytes += bytes.length;
+    assert(imageBytes <= 16 * 1024 * 1024, "Owner identity PNG aggregate <=16MiB per engine");
+    const path = resolve(identityOutput, `${name}.png`);
+    await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+    images.push({
+      path,
+      bytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    });
+  }
+  async function exported(
+    page: Page,
+    testId: "export-handoff" | "export-signature" | "export-saved-approvals",
+  ) {
+    assert(downloads < 24);
+    const pending = page.waitForEvent("download", { timeout: 5000 });
+    await page.getByTestId(testId).click();
+    const path = await (await pending).path();
+    assert(path);
+    const size = await stat(path);
+    assert(size.isFile() && size.size <= 16 * 1024);
+    const bytes = await readFile(path);
+    assert.equal(bytes.length, size.size);
+    downloads += 1;
+    downloadBytes += bytes.length;
+    assert(downloadBytes <= 256 * 1024, "Owner profile download aggregate <=256KiB");
+    const unknown: unknown = JSON.parse(bytes.toString("utf8"));
+    return {
+      unknown,
+      bytes: bytes.length,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+  }
+  const cases = states.flatMap((state) => widths.map((width) => ({ state, width })));
+  await cases.reduce<Promise<void>>(async (previousCase, { state, width }) => {
+    await previousCase;
+    assert(contexts < 12);
+    contexts += 1;
+    mode = "current";
+    identityOwners = undefined;
+    const setupAPI = ledger.length;
+    const setupWallet = walletCalls.length;
+    const context = await activeBrowser.newContext({
+      viewport: { width, height: 900 },
+      acceptDownloads: true,
+    });
+    try {
+      context.on("request", (request) => {
+        if (network.length >= 384) {
+          networkOverflow = true;
+          return;
+        }
+        const url = new URL(request.url());
+        network.push({
+          method: request.method(),
+          path: url.pathname.slice(0, 256),
+          resource: request.resourceType(),
+        });
+      });
+      await context.routeWebSocket("**/*", (socket) => {
+        if (unexpected.length < 16) unexpected.push(socket.url().slice(0, 256));
+        else networkOverflow = true;
+        socket.close();
+      });
+      await context.addInitScript(
+        ({ key, value }) => localStorage.setItem(key, JSON.stringify(value)),
+        {
+          key: CONTACTS_KEY,
+          value: { schemaVersion: CONTACTS_KEY, contacts },
+        },
+      );
+      await identityBound(
+        (async () => {
+          const page = await start(context);
+          page.setDefaultTimeout(5000);
+          await imports(page, 2);
+          if (state === "collision") {
+            identityOwners = [alice.address, collisionOwner];
+            await refresh(page);
+          } else if (state === "unknown" || state === "excluded") {
+            mode = state === "unknown" ? "unknown" : "removed";
+            await refresh(page);
+          }
+          await page
+            .getByTestId("approval-count")
+            .filter({
+              hasText: state === "unknown" ? "Unknown" : state === "labels" ? "2 / 2" : "1 / 2",
+            })
+            .waitFor();
+          await openApprovalCollection(page);
+          const roster = page.getByTestId("owner-checklist");
+          if (state !== "unknown" && (await roster.getAttribute("open")) === null)
+            await roster.locator(":scope > summary").click();
+          assert.equal(await roster.count(), state === "unknown" ? 0 : 1);
+          await details(page, false);
+          await geometry(page, state === "labels");
+          await page.evaluate(async () => {
+            await document.fonts.ready;
+          });
+          await frames(page);
+          const collection = page.locator(".approval-collection");
+          const currentOwners =
+            state === "unknown"
+              ? []
+              : state === "collision"
+                ? [alice.address, collisionOwner]
+                : state === "excluded"
+                  ? [alice.address, payer.address]
+                  : [alice.address, bob.address];
+          const retainedOwners =
+            state === "unknown"
+              ? canonicalSignatures.map((entry) => entry.owner)
+              : state === "labels"
+                ? []
+                : [bob.address];
+          const owners = [...retainedOwners, ...currentOwners];
+          assert.equal(await collection.locator(".collection-owners > li").count(), owners.length);
+          const originalRaw = await page.getByTestId("signature-output").inputValue();
+          assert.deepEqual(JSON.parse(originalRaw), canonicalSignatures);
+          assert.equal(
+            (await page.locator("body").innerText()).includes("Wrong-chain label must stay absent"),
+            false,
+          );
+          await page.evaluate(() => {
+            const copies: { text: string; trusted: boolean }[] = [];
+            Reflect.set(window, "safuOwnerIdentityCopies", copies);
+            document.addEventListener("copy", (event) => {
+              if (copies.length >= 4) throw new Error("Owner copy-event budget exceeded");
+              copies.push({
+                text: window.getSelection()?.toString() ?? "",
+                trusted: event.isTrusted,
+              });
+            });
+          });
+          const beforeIdentity = { api: ledger.length, wallet: walletCalls.length };
+          const rowFacts: unknown[] = [];
+          await owners.reduce<Promise<void>>(async (previousOwner, owner) => {
+            await previousOwner;
+            const row = collection.locator(`.collection-owners > li[data-owner="${owner}"]`);
+            assert.equal(await row.count(), 1);
+            const identity = row.locator(".collection-owner-address");
+            const summary = identity.locator(":scope > summary");
+            assert.equal(await identity.getAttribute("title"), owner);
+            assert.equal(
+              await summary.getAttribute("aria-label"),
+              `Show full address for approval owner ${owner}`,
+            );
+            assert.equal(await identity.getAttribute("open"), null);
+            const full =
+              state === "collision" && (owner === bob.address || owner === collisionOwner);
+            assert.equal(
+              await summary.locator(".address-identity > code").textContent(),
+              full ? owner : alias(owner),
+            );
+            const name =
+              owner === alice.address
+                ? "Saved signer Alice"
+                : owner === bob.address
+                  ? longName
+                  : undefined;
+            assert.equal(await summary.locator("strong").count(), name ? 1 : 0);
+            if (name) {
+              assert.equal(await summary.locator("strong").textContent(), name);
+              assert.equal(await summary.getByLabel("Saved contact", { exact: true }).count(), 1);
+            }
+            const isCollected = signatures.some((entry) => entry.owner === owner);
+            assert.equal(await row.getByTestId("remove-approval").count(), isCollected ? 1 : 0);
+            if (isCollected)
+              assert.equal(
+                await row.getByTestId("remove-approval").getAttribute("aria-label"),
+                `Remove imported approval from ${owner}`,
+              );
+            assert.equal(
+              await row.getAttribute("data-current-owner"),
+              state === "unknown" ? null : String(currentOwners.includes(owner)),
+            );
+            if (isCollected)
+              assert(
+                (await row.innerText()).includes(
+                  state === "unknown"
+                    ? "Ownership unknown"
+                    : currentOwners.includes(owner)
+                      ? "Current owner"
+                      : "Not a current owner; excluded",
+                ),
+              );
+            const bounds = await summary.boundingBox();
+            assert(bounds && bounds.height >= 44);
+            rowFacts.push({
+              owner,
+              full,
+              name: name ?? null,
+              current: state === "unknown" ? null : currentOwners.includes(owner),
+              collected: isCollected,
+            });
+          }, Promise.resolve());
+          await capture(page, `${state}-${width}-closed`);
+          await owners.reduce<Promise<void>>(async (previousOwner, owner) => {
+            await previousOwner;
+            const identity = collection.locator(
+              `.collection-owners > li[data-owner="${owner}"] .collection-owner-address`,
+            );
+            const summary = identity.locator(":scope > summary");
+            await summary.focus();
+            await page.keyboard.press("Enter");
+            assert.equal(await identity.getAttribute("open"), "");
+            const code = identity.locator(".collection-owner-exact");
+            assert.equal(await code.textContent(), owner);
+            assert.equal(await code.isVisible(), true);
+            await code.evaluate((element) => {
+              if (getComputedStyle(element).userSelect === "none")
+                throw new Error("Exact owner text cannot be selected");
+              const range = document.createRange();
+              range.selectNodeContents(element);
+              const selection = window.getSelection();
+              if (!selection) throw new Error("Selection unavailable");
+              selection.removeAllRanges();
+              selection.addRange(range);
+            });
+            assert.equal(await page.evaluate(() => window.getSelection()?.toString()), owner);
+            await page.keyboard.press(process.platform === "darwin" ? "Meta+C" : "Control+C");
+            const observed: unknown = await page.evaluate(() =>
+              Reflect.get(window, "safuOwnerIdentityCopies"),
+            );
+            const copies = copiesSchema.parse(observed);
+            assert.deepEqual(copies.at(-1), { text: owner, trusted: true });
+            await page.evaluate(() => window.getSelection()?.removeAllRanges());
+          }, Promise.resolve());
+          assert.deepEqual(
+            copiesSchema.parse(
+              await page.evaluate(() => Reflect.get(window, "safuOwnerIdentityCopies")),
+            ),
+            owners.map((owner) => ({ text: owner, trusted: true })),
+          );
+          await geometry(page, state === "labels");
+          const overflow = await page.evaluate(() => ({
+            width: innerWidth,
+            document: document.documentElement.scrollWidth,
+            body: document.body.scrollWidth,
+          }));
+          assert(overflow.document <= width && overflow.body <= width);
+          await capture(page, `${state}-${width}-open`);
+          await owners.reduce<Promise<void>>(async (previousOwner, owner) => {
+            await previousOwner;
+            const identity = collection.locator(
+              `.collection-owners > li[data-owner="${owner}"] .collection-owner-address`,
+            );
+            await identity.locator(":scope > summary").focus();
+            await page.keyboard.press("Enter");
+            assert.equal(await identity.getAttribute("open"), null);
+          }, Promise.resolve());
+          const nativeFocus = (owner: string) => `Show full address for approval owner ${owner}`;
+          const retainedFocus = retainedOwners.flatMap((owner) => [
+            nativeFocus(owner),
+            `remove:${owner}`,
+          ]);
+          const rosterFocus = currentOwners.flatMap((owner) => [
+            nativeFocus(owner),
+            ...(signatures.some((entry) => entry.owner === owner) ? [`remove:${owner}`] : []),
+          ]);
+          const expectedFocus = [
+            ...retainedFocus,
+            ...(retainedOwners.length ? ["export-saved-approvals"] : []),
+            "Add approval files or view owners",
+            ...(state === "unknown"
+              ? []
+              : [
+                  "approval-files",
+                  "Current owners (2)",
+                  "Current owners and approvals collected here",
+                  ...rosterFocus,
+                  "export-handoff",
+                  "export-signature",
+                ]),
+            "View collected signature data",
+          ];
+          const first = retainedOwners.length
+            ? collection.locator(
+                `li[data-owner="${retainedOwners[0]}"] .collection-owner-address > summary`,
+              )
+            : page.getByTestId("collection-manage").locator(":scope > summary");
+          await first.focus();
+          const actualFocus: (string | null)[] = [];
+          await expectedFocus.reduce<Promise<void>>(async (previousFocus, _target, index) => {
+            await previousFocus;
+            if (index > 0) await page.keyboard.press(forwardTab);
+            actualFocus.push(
+              await page.evaluate(() => {
+                const element = document.activeElement;
+                if (element?.getAttribute("data-testid") === "remove-approval")
+                  return `remove:${element.closest("li")?.getAttribute("data-owner")}`;
+                return (
+                  element?.getAttribute("data-testid") ??
+                  element?.getAttribute("aria-label") ??
+                  element?.textContent?.trim() ??
+                  null
+                );
+              }),
+            );
+          }, Promise.resolve());
+          assert.deepEqual(actualFocus, expectedFocus);
+          assert.equal(await page.getByTestId("export-handoff").isDisabled(), state === "unknown");
+          assert.equal(
+            await page.getByTestId("export-signature").isDisabled(),
+            state === "unknown",
+          );
+          assert.equal(await page.getByTestId("signature-output").inputValue(), originalRaw);
+          assert.deepEqual(
+            { api: ledger.length, wallet: walletCalls.length },
+            beforeIdentity,
+            "Owner native identity, selection/copy and focus work starts no API or wallet requests",
+          );
+          const downloadsHere: unknown[] = [];
+          if (state === "unknown") {
+            const backup = await exported(page, "export-saved-approvals");
+            const handoff = parseProposalApprovalHandoff(backup.unknown);
+            assert.deepEqual(handoff.proposal, proposal);
+            assert.deepEqual(handoff.approvals, canonicalSignatures);
+            downloadsHere.push({
+              kind: "saved-backup",
+              bytes: backup.bytes,
+              sha256: backup.sha256,
+            });
+          } else {
+            const expected = canonicalSignatures.filter((entry) =>
+              currentOwners.includes(entry.owner),
+            );
+            const bundle = await exported(page, "export-handoff");
+            const handoff = parseProposalApprovalHandoff(bundle.unknown);
+            assert.deepEqual(handoff.proposal, proposal);
+            assert.deepEqual(handoff.approvals, expected);
+            const approvalFile = await exported(page, "export-signature");
+            assert.deepEqual(approvalFile.unknown, expected);
+            downloadsHere.push(
+              { kind: "handoff", bytes: bundle.bytes, sha256: bundle.sha256 },
+              { kind: "approvals", bytes: approvalFile.bytes, sha256: approvalFile.sha256 },
+            );
+          }
+          await collection
+            .getByRole("button", {
+              name: `Remove imported approval from ${bob.address}`,
+              exact: true,
+            })
+            .click();
+          assert.equal(
+            await collection
+              .getByRole("button", {
+                name: `Remove imported approval from ${bob.address}`,
+                exact: true,
+              })
+              .count(),
+            0,
+          );
+          assert.deepEqual(
+            JSON.parse(await page.getByTestId("signature-output").inputValue()),
+            canonicalSignatures.filter((entry) => entry.owner !== bob.address),
+          );
+          assert.deepEqual(
+            { api: ledger.length, wallet: walletCalls.length },
+            beforeIdentity,
+            "Exports and exact-owner Remove also preserve zero external work",
+          );
+          assert(
+            ledger.length - setupAPI <= 8 && walletCalls.length === setupWallet && !networkOverflow,
+          );
+          const record = {
+            state,
+            width,
+            expectedSyntheticCurrentOwners: currentOwners,
+            rowFacts,
+            overflow,
+            expectedFocus,
+            actualFocus,
+            copies: copiesSchema.parse(
+              await page.evaluate(() => Reflect.get(window, "safuOwnerIdentityCopies")),
+            ),
+            downloads: downloadsHere,
+            apiSetup: ledger.length - setupAPI,
+            identityAPIDelta: 0,
+            identityWalletDelta: 0,
+            removedOwner: bob.address,
+          };
+          assert(Buffer.byteLength(JSON.stringify(record)) <= 16 * 1024);
+          rows.push(record);
+          assert(rows.length <= 12);
+          await page.close();
+        })(),
+        20_000,
+        `Owner identity ${state}/${width}`,
+      );
+    } finally {
+      try {
+        await identityBound(context.close(), 5000, "Owner identity context close");
+      } finally {
+        mode = "current";
+        identityOwners = undefined;
+      }
+    }
+  }, Promise.resolve());
+  assert.equal(contexts, 12);
+  assert.equal(rows.length, 12);
+  assert.equal(images.length, 24);
+  assert.deepEqual(walletCalls, []);
+  assert.deepEqual(errors, []);
+  assert.deepEqual(unexpected, []);
+  assert.equal(networkOverflow, false);
+  const report = {
+    engine: engineName,
+    profile: "owner-identities",
+    scope:
+      "Actual built-App compact Review geometry with synthetic current-owner/unknown/excluded snapshots and genuine admitted local EOA signatures; no chain/current-authority proof. Native trusted copy-event selection is recorded, not OS clipboard readback or physical-device proof.",
+    contexts,
+    rows,
+    images,
+    imageBytes,
+    downloads,
+    downloadBytes,
+    network,
+    ledger,
+    walletCalls,
+    errors,
+    unexpected,
+    bounds: {
+      contexts: 12,
+      PNGs: 24,
+      PNGBytes: 2097152,
+      PNGAggregateBytes: 16777216,
+      reportBytes: 524288,
+      profileMs: 180000,
+      contextMs: 20000,
+      downloadCount: 24,
+      downloadBytes: 262144,
+      requestsRecorded: 384,
+    },
+  };
+  const bytes = Buffer.from(JSON.stringify(report, null, 2) + "\n");
+  assert(bytes.length <= 512 * 1024);
+  await writeFile(resolve(identityOutput, "owner-identities-results.json"), bytes, {
+    flag: "wx",
+    mode: 0o600,
+  });
+  console.log(
+    JSON.stringify({
+      passed: true,
+      profile: "owner-identities",
+      engine: engineName,
+      contexts,
+      PNGs: images.length,
+      imageBytes,
+      reportBytes: bytes.length,
+    }),
+  );
+}
+
 async function runChecks() {
   assert(output, "Validated output directory remains available");
+  if (ownerIdentities) {
+    browser = await engine.launch();
+    await identityBound(
+      runOwnerIdentityChecks(browser),
+      180_000,
+      "Owner identity profile (Root owns physical termination)",
+    );
+    return;
+  }
   const missingStatic = await fetch(`${origin}/__safu_missing_static_asset__.js`, {
     redirect: "error",
     signal: AbortSignal.timeout(5_000),
@@ -2436,6 +2967,26 @@ try {
       server.close((error) => (error ? fail(error) : done())),
     );
   }
+  if (ownerIdentities)
+    assert(
+      Buffer.byteLength(
+        JSON.stringify(
+          {
+            engine: engineName,
+            measurements,
+            accountCheckPresentation,
+            ledger,
+            walletCalls,
+            errors,
+            unexpected,
+          },
+          null,
+          2,
+        ) + "\n",
+      ) <=
+        1024 * 1024,
+      "Inherited optional profile report <=1MiB",
+    );
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify(

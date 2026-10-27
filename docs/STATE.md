@@ -10,7 +10,7 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #276](https://github.com/paulbalaji/safu.biz/pull/276), source `786836592857ca7676a0963d690aa90cf692e932`, main `737bb2d87bc407506f7ed227568a1ff007ff8ae2`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #277](https://github.com/paulbalaji/safu.biz/pull/277), source `d2ce57fbdb8fa133fe3a63d3768cb532f23c61bc`, main `a398b383aaa61060b564f9e6f6ff08ac559f16ff`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #276](https://github.com/paulbalaji/safu.biz/pull/276), main `737bb2d87bc407506f7ed227568a1ff007ff8ae2`, tree `e1f5f66ecde77733d4028965ddc26a6739c66588`, Worker `f3aa800f-77c4-429b-8e81-001aea6c73d9` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
@@ -25,7 +25,7 @@ Saved labels remain annotations. Current ownership, approval checks, removal,
 exports and standalone collection presentation retain their behavior. Browser
 qualification and delivery remain separate from this presentation change.
 
-### Smoke server readiness
+### Closed release #277: smoke server readiness
 
 App smoke lets the local Worker bind port zero and accepts its actual loopback
 origin through the existing strict IPC protocol. One thirty-second deadline
@@ -37,8 +37,11 @@ The thirteen readiness cases, original full app smoke and original native-batch
 consumer passed locally. Required checks and a forced build passed. This changes
 test startup and cleanup; production behavior is unchanged. The earlier CI bind
 collision's owner remains unknown, and a successful retry did not diagnose it.
-Independent actual review, final source CI and merged-main CI remain separate
-gates for this follow-up.
+Independent source and actual reviews passed. All sixteen source and sixteen
+distinct main checks passed. The forced merged build matched all 731 source and
+302 runtime entries; all runtime outputs matched deployed #276. No App or
+Marketing deployment, fresh provider readback or production activation was
+performed.
 
 ### Closed release #276: full-width Review exports
 
