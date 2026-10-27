@@ -730,6 +730,26 @@ summary {
   line-height: var(--leading-tight);
   overflow-wrap: anywhere;
 }
+.new-transaction-dialog .dialog-body {
+  gap: var(--space-5);
+}
+.transaction-choices h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+}
+.transaction-choices-open .option-row {
+  border-color: transparent;
+}
+.transaction-choices-open .option-icon {
+  background: transparent;
+  color: var(--muted);
+}
+.new-transaction-dialog .option-row:hover {
+  border-color: var(--dialog-hover-border);
+  background: transparent;
+}
 /* Transaction list rows share columns: nonce, meaning, amount, trailing time/action. */
 .tx-row {
   display: grid;
