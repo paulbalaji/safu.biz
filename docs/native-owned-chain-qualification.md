@@ -390,9 +390,10 @@ and publishers remain disabled.
 The optional `--concurrent-confirmations-safe130l2` mode passed on 27 October
 2026 using owned Anvil chain 31337, official SafeL2 1.3.0 artifacts, real Worker
 HTTP/SQLite and unmodified API Kit 5.0.4. Two owner confirmations overlapped. A
-barrier held exactly their first two real chain-ID responses for at most one
-second; a third valid request returned exact `native_busy` 429 with no additional
-RPC. This qualifies the controller active-request boundary, separately from the
+barrier paused exactly their first two chain-ID requests before forwarding them
+to Anvil, for at most one second; a third valid request returned exact
+`native_busy` 429 with no additional RPC. This qualifies the controller
+active-request boundary, separately from the
 store's admission-busy guard. Chain observations and owner state were not injected.
 
 All three existing SQLite checkpoints retained three owner signatures, revision
@@ -414,8 +415,8 @@ attempts, three SQL checkpoints, four original contract transactions and three
 direct children, which closed. Request and response RPC bodies totalled 10,298
 and 6,598 bytes. Physical RPC HTTP peaked at five within the new profile's bound
 of eight for two existing product inspection slots; no product slot or forwarding
-queue was added. Its report retained all 49 raw RPC bodies and occupied 114,259
-bytes within the declared 1 MiB cap. The separate original SafeL2 1.3 info profile
+queue was added. Its report retained all 49 raw RPC response bodies and occupied
+114,259 bytes within the declared 1 MiB cap. The separate original SafeL2 1.3 info profile
 also passed: nine functional HTTP requests, 82 Worker RPCs, three checkpoints and
 four transactions, with its original limits and shape. Its report occupied
 317,167 bytes. The selected Root reader separately enforces a 1 MiB report bound.
