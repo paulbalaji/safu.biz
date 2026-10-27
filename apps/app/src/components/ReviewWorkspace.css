@@ -324,6 +324,14 @@
   border: 0;
   background: transparent;
 }
+.review-page .review-approvals > .review-file-actions {
+  margin-top: var(--space-2);
+  padding: 0;
+  border: 0;
+}
+.review-page .review-approvals > .review-file-actions > .text-button {
+  min-height: var(--target);
+}
 .review-approvals-heading {
   display: flex;
   flex-wrap: wrap;

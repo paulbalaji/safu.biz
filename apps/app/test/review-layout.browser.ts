@@ -548,6 +548,23 @@ async function inspect(
         }
         const data = page.getByTestId("transaction-data-disclosure");
         assert.equal(await data.getAttribute("open"), null, "Transaction data starts collapsed");
+        const proposalExport = page.getByTestId("export-proposal");
+        assert.equal(await proposalExport.count(), 1, "Exactly one bare proposal download exists");
+        assert.equal(
+          await proposalExport.isVisible(),
+          true,
+          "Closed signed fields do not hide proposal handoff",
+        );
+        assert.equal(await data.getByTestId("export-proposal").count(), 0);
+        assert.equal(
+          await page.locator(".review-approvals").getByTestId("export-proposal").count(),
+          1,
+        );
+        assert.ok(
+          await proposalExport.evaluate((node) => node.getBoundingClientRect().height >= 44),
+          "Quiet proposal handoff retains a 44px target",
+        );
+
         assert.equal(await page.getByTestId("review-data").isVisible(), false);
         assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
         assert.equal(
@@ -692,12 +709,12 @@ async function inspect(
           page,
           [
             {
-              label: "proposal export after signed fields",
-              locator: page.getByTestId("export-proposal"),
-            },
-            {
               label: "account check after transaction data",
               locator: page.getByRole("button", { name: "Refresh account check", exact: true }),
+            },
+            {
+              label: "proposal export in Approvals",
+              locator: page.getByTestId("export-proposal"),
             },
           ],
           16,
@@ -874,12 +891,12 @@ async function inspect(
           keyboard = await assertOrderedKeyboardReachability(
             page,
             [
-              { label: "proposal export", locator: page.getByTestId("export-proposal") },
               {
                 label: "account check",
                 locator: page.getByRole("button", { name: "Refresh account check", exact: true }),
               },
               { label: "owner signing", locator: page.getByTestId("sign-proposal") },
+              { label: "proposal export", locator: page.getByTestId("export-proposal") },
               {
                 label: "approval management disclosure",
                 locator: collectionManage.locator(":scope > summary"),

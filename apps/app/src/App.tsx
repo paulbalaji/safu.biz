@@ -7224,8 +7224,7 @@ export function App() {
                     data-testid="transaction-data-disclosure"
                   >
                     <summary>
-                      Transaction data{" "}
-                      <span className="disclosure-meta">All signed fields and proposal file</span>
+                      Transaction data <span className="disclosure-meta">All signed fields</span>
                     </summary>
                     {activityReview?.hash === proposal.safeTxHash && (
                       <p className="message" data-testid="imported-activity-review">
@@ -7256,21 +7255,6 @@ export function App() {
                       </details>
                     )}
                     <TransactionFields proposal={proposal} showDelegateWarning={false} />
-                    <div className="review-file-actions">
-                      <button
-                        className="text-button"
-                        data-testid="export-proposal"
-                        type="button"
-                        onClick={() =>
-                          downloadJson(
-                            `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
-                            proposal,
-                          )
-                        }
-                      >
-                        Download proposal <Icon name="arrowDown" />
-                      </button>
-                    </div>
                     <p className="field-note">
                       Send the proposal file to another owner; they can open it in Safu and return
                       an approval file. Download collected approvals before leaving this review;
@@ -7354,6 +7338,21 @@ export function App() {
                         {quorumCollected ? executionPanel : ownerPanel}
                       </>
                     )}
+                    <div className="review-file-actions">
+                      <button
+                        className="text-button"
+                        data-testid="export-proposal"
+                        type="button"
+                        onClick={() =>
+                          downloadJson(
+                            `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
+                            proposal,
+                          )
+                        }
+                      >
+                        Download proposal <Icon name="arrowDown" />
+                      </button>
+                    </div>
                     {collectionPanel}
                   </section>
                   <TransactionTimeline
