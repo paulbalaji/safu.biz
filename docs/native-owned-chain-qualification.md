@@ -430,3 +430,62 @@ not count every SDK raw response byte. Original signing, authority, quotas,
 deadlines and cleanup remain unchanged. A named CI step now runs this local
 consumer. Independent saved-result review and final CI remain separate delivery
 gates; production Native/API routes and publishers remain disabled.
+
+### Owned consumed-nonce refusal gate
+
+The optional `--execution-detail-safe130l2-consumed-nonce` mode passed an owned
+run on 27 October 2026. It reuses the official SafeL2 1.3.0 owned-Geth execution profile, including
+the real nonce-zero failing Safe self-call, explicit gas, canonical inner-failure
+event, consumed nonce one and unchanged threshold. The original signer remains
+a current owner; retained signatures do not become fresh admission authority.
+
+Two ordinary unmodified API Kit 5.0.4 POSTs returned exact 422
+`native_confirmation_invalid`: an exact-signature confirmation after the mined
+failure and an exact proposal retry after the existing normal SQLite restart.
+Each fresh seven-RPC wave records the canonical proposal hash,
+supported version, threshold two, all current owners including the signer, and
+a nonce greater than proposal nonce zero (one first, two after restart). Raw
+request bodies, fixed error responses and all fourteen RPC response texts, hashes
+and byte counts are retained within explicit new-mode diagnostic bounds. No
+inspection or SDK transport is injected; no hidden retry/fallback is allowed.
+
+The original SQL checkpoints show only the two already expected execution
+reference mutations, preserving proposal/confirmation bytes, timestamps, fixed
+seven-day expiry, scope/byte accounting and the first checkpoint's alarm. The
+post-restart checkpoint remains exactly the attached state after the second
+refusal. Attempt/rate counters may advance. Existing verified historical detail
+continues to mean executedtrue/successfalse; pending501, fake-runtime refusal, CAS,
+expiry, CLI success-only assertion and all runtime/context fences remain. This
+gate tests write freshness; it does not repair or qualify App polling, complete
+pending/history discovery, next nonce, atomicity, finality or production activation.
+
+The optional mode alone permits20 functional HTTP calls and114 Worker RPCs;
+76 setup RPCs leave a190 total ceiling. It keeps9 traces,21 existing contract
+transactions,6 direct children, the4-checkpoint ceiling(existing actual3),
+120-second actor/156-second total/170-second Root allocation,256KiB report and
+150MiB disk ceilings, physical2 RPC slots plus2 waiters, and every existing
+per-proof/context/gas/payload/byte limit. The fourteen response-row diagnostics
+are additionally capped at32KiB encoded rows; each of two captured SDK request
+bodies is capped at4KiB and each fixed response at1KiB, counted inside existing
+HTTP/report/disk budgets. There is no sidecar, report-cap increase, new transaction
+or child. All original modes and their 174/176/193 ceilings are unchanged.
+
+The new run used twenty HTTP requests, 114 Worker and 62 setup RPC attempts
+(176 total), nine traces, 29 receipt calls, three SQL checkpoints, 21 local
+transactions and six direct children. Physical RPC peak was two, queued peak was
+two and no queued work remained. The saved report is 223,243 bytes, including
+8,010 bytes of the fourteen response-row diagnostics, within the original 256 KiB
+ceiling. A separate original SafeL2 1.3 profile passed with eighteen HTTP requests,
+100 Worker and 62 setup RPC attempts (162 total), the same trace/receipt/checkpoint/
+transaction/child counts and a 209,031-byte report. The first SQL-observed alarm
+and fixed expiry remained unchanged; rate attempts are deliberately separate.
+Independent saved-result review passed, including the fourteen raw ABI responses,
+both SDK request/error bodies, SQL accounting, saved traces and signed-transaction
+field joins. It does not independently replay cryptography or prove finality.
+The new run also exercised the existing receipt-indexing handler once: an exact
+141-byte `-32000` response, “transaction indexing is in progress”, was followed by
+a successful receipt poll for the same transaction hash without resubmission.
+The original run had no such marker. Both runs include four setup connection
+attempts without a response; all 114 new-profile Worker RPCs returned HTTP 200.
+Final source/CI gates remain pending. This Mac arm64 Geth qualification is separate
+from the Linux CI consumers; no unsupported cross-platform CI command was added.

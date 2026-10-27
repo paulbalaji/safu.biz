@@ -10,18 +10,53 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #264](https://github.com/paulbalaji/safu.biz/pull/264), source `832d7eda5b7d42072e9f79aabb6bb485010beba3`, main `9eaf82c514698d0264b6752164aa83a6f4f37bce`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #263](https://github.com/paulbalaji/safu.biz/pull/263), main `6c819eb1642036714c2ce224652d036c560c3b2f`, tree `0b678305299bf4c2738a2ac18390169fe152bab1`, Worker `718375eb-23ef-4d8e-8011-b817908a5ced` at 100% traffic. |
+| CI baseline | [PR #265](https://github.com/paulbalaji/safu.biz/pull/265), source `ae5a2b22f1ed72ee46a7000e4be5bd1f9b815d70`, main `84dbda611b4335355345964bc9a3a2aac4921e4b`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #265](https://github.com/paulbalaji/safu.biz/pull/265), main `84dbda611b4335355345964bc9a3a2aac4921e4b`, tree `2ddbb5960d64b4670ec8b95e0b80bed18949772b`, Worker `870b630c-5544-480c-90b6-4f439c428b9d` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Send recipient contact action under qualification
+### Consumed-nonce write refusal under qualification
 
-The Send form places its existing contact action beside the recipient label on
-mobile, retaining a 44-pixel target, keyboard focus, the full-width address input
-and the shared picker behavior. Desktop keeps the action beside the input.
-Independent source review passed; current-build desktop/mobile screenshots,
-focus and picker checks, required checks and release gates remain pending.
+An optional owned Geth/SafeL2 1.3 profile checks ordinary SDK confirmation and
+proposal writes after actual nonce consumption, including after restart. The
+original signer remains a current owner so that nonce freshness is isolated from
+owner removal. Independent source review, local checks and all 5,187 unit tests
+passed. The new owned run passed twenty HTTP requests, 114 Worker and 62 setup
+RPC attempts (176 total); the original profile separately passed eighteen HTTP,
+100 Worker and 62 setup RPC attempts (162 total). Both retained nine traces,
+29 receipt calls, three SQL checkpoints, 21 local transactions and six children.
+Their 223,243-byte and 209,031-byte reports fit the unchanged 256 KiB ceiling.
+Independent saved-result review passed. One exact receipt-indexing response
+exercised the existing bounded setup handler and was followed by a successful
+same-hash receipt poll without resubmission; the original run had no marker.
+All fourteen recorded process identities and same-numbered groups closed.
+Final source/CI gates remain pending. This does not change App polling or enable
+pending/history compatibility routes.
+
+### Closed release #265: quieter Send recipient contact action
+
+Send places its existing contact action beside the recipient label on mobile,
+retaining a 44-pixel target, full-width input, keyboard focus and shared picker
+behavior. Desktop keeps the action beside the input. Independent source and
+selected visual review passed. The matched Send campaign passed twenty captures
+in six Chromium/WebKit contexts, preserving all original checks and 102 reads;
+the existing token campaign passed thirteen captures and 24 reads. A saved token
+frame difference was independently narrowed to inherited hover paint and
+full-page fixed-nav placement: both detail labels were present, without proof of
+lost keyboard focus or a causal Send regression. Earlier review wording was
+corrected in a separate immutable clarification; the original evidence remains.
+
+Required checks, all 5,187 unit tests, forced builds and all sixteen source plus
+sixteen distinct main checks passed. The merged build matched all 727 source
+files and 300 runtime output roles. App Worker
+`870b630c-5544-480c-90b6-4f439c428b9d` serves the release at 100% traffic.
+Independent operational review passed: 158 GETs, one App deployment, no Marketing
+deployment and 140 exact asset responses across four origins (3,418,618 bytes).
+Protected settings stayed unchanged; both expired retained pairs remained
+404/no-store without renewal or physical-deletion claims. All nineteen recorded
+process identities and same-numbered groups closed, and used copies are disabled.
+Production Native/API routes and publishers remain off. Physical-device and
+complete Safe parity remain separate gates.
 
 ### Closed release #264: concurrent confirmation admission
 

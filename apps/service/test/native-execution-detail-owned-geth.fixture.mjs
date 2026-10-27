@@ -35,6 +35,7 @@ import {
   assertSafeExecutionReceipt,
   readSafeExecutionOutcome,
   nativeExecutedTransactionDetailSchema,
+  safeAbi,
 } from "@safu/core";
 import {
   nativeCoordinationWriteSchema,
@@ -49,11 +50,16 @@ assert(
     "--execution-detail-inner-failure",
     "--execution-detail-safe130l2",
     "--execution-detail-safe130l2-current-info",
+    "--execution-detail-safe130l2-consumed-nonce",
   ].includes(process.argv[2]),
   "Explicit owned profile required before any launch",
 );
 const currentInfoProfile = process.argv[2] === "--execution-detail-safe130l2-current-info";
-const safe130L2Profile = currentInfoProfile || process.argv[2] === "--execution-detail-safe130l2";
+const consumedNonceProfile = process.argv[2] === "--execution-detail-safe130l2-consumed-nonce";
+const safe130L2Profile =
+  consumedNonceProfile || currentInfoProfile || process.argv[2] === "--execution-detail-safe130l2";
+const CONSUMED_CONFIRM_PHASE = "consumed-confirm-after-mined-inner-failure";
+const CONSUMED_PROPOSE_PHASE = "consumed-propose-after-sqlite-restart";
 const CURRENT_INFO_PHASE = "owned-safe130l2-current-info";
 const innerFailureProfile =
   safe130L2Profile || process.argv[2] === "--execution-detail-inner-failure";
@@ -166,6 +172,16 @@ const inputs = [
   sdkEntry,
   join(root, "packages/core/dist/index.js"),
   join(root, "packages/core/dist/execution-entry.js"),
+  ...(consumedNonceProfile
+    ? [
+        "apps/service/src/native-coordination-store.ts",
+        "apps/service/src/native-coordination-http.ts",
+        "apps/service/src/native-coordination-inspection.ts",
+        "packages/core/dist/native-coordination.js",
+        "packages/core/dist/rpc.js",
+        "packages/core/dist/ecdsa.js",
+      ].map((path) => join(root, path))
+    : []),
   ...(currentInfoProfile
     ? [
         "apps/service/src/native-safe-info.ts",
@@ -191,12 +207,12 @@ const limits = {
   cleanupPerGroupMs: 6000,
   maximumChildren: 6,
   totalMs: 156000,
-  functionalHTTP: currentInfoProfile ? 19 : 18,
+  functionalHTTP: consumedNonceProfile ? 20 : currentInfoProfile ? 19 : 18,
   healthHTTP: 30,
   checkpoints: 4,
   setupRPC: innerFailureProfile ? 76 : 74,
-  workerRPC: currentInfoProfile ? 117 : 100,
-  totalRPC: currentInfoProfile ? 193 : innerFailureProfile ? 176 : 174,
+  workerRPC: consumedNonceProfile ? 114 : currentInfoProfile ? 117 : 100,
+  totalRPC: consumedNonceProfile ? 190 : currentInfoProfile ? 193 : innerFailureProfile ? 176 : 174,
   traceRPC: 9,
   receiptRPC: 40,
   setupTransactions: 21,
@@ -213,6 +229,7 @@ const limits = {
   blockTransactions: 5,
   reportBytes: 262144,
   ...(currentInfoProfile ? { currentInfoWaveBytes: 128 * 1024 } : {}),
+  ...(consumedNonceProfile ? { consumedNonceWaveBytes: 32 * 1024 } : {}),
   diskBytes: 150 * 1024 * 1024,
 };
 const started = Date.now(),
@@ -262,7 +279,10 @@ let worker,
   currentInfoScope = null,
   currentInfoObservation = null,
   currentInfoHttp = null,
-  currentInfoRowBytes = 0;
+  currentInfoRowBytes = 0,
+  consumedNonceScope = null,
+  consumedNonceRowBytes = 0;
+const consumedNonceAttempts = [];
 const interrupt = () => stop.abort(new Error("owned-detail-stop"));
 const timer = setTimeout(interrupt, limits.workMs);
 process.once("SIGTERM", interrupt);
@@ -546,6 +566,17 @@ async function rpcCall(method, params = [], kind = "setup", disconnected) {
       const encodedBytes = Buffer.byteLength(JSON.stringify({ ...row, rawResponse })) + 1;
       assert(currentInfoRowBytes + encodedBytes <= limits.currentInfoWaveBytes - 48 * 1024);
       currentInfoRowBytes += encodedBytes;
+      row.rawResponse = rawResponse;
+    }
+    if (
+      consumedNonceProfile &&
+      row.kind === "worker" &&
+      [CONSUMED_CONFIRM_PHASE, CONSUMED_PROPOSE_PHASE].includes(row.phase)
+    ) {
+      const rawResponse = bytes.toString();
+      const encodedBytes = Buffer.byteLength(JSON.stringify({ ...row, rawResponse })) + 1;
+      assert(consumedNonceRowBytes + encodedBytes <= limits.consumedNonceWaveBytes);
+      consumedNonceRowBytes += encodedBytes;
       row.rawResponse = rawResponse;
     }
     if (method === "debug_traceTransaction") {
@@ -975,6 +1006,180 @@ async function sdkRefusal(p, method = "getTransaction") {
     },
   );
 }
+function assertConsumedNonceRequest(method, params, scope) {
+  assert(consumedNonceProfile && scope && phase === scope.phase);
+  if (method === "eth_chainId" || method === "eth_blockNumber") {
+    assert.deepEqual(params, []);
+    return;
+  }
+  assert.equal(method, "eth_call");
+  assert.equal(params.length, 2);
+  assert.equal(BigInt(params[1]), scope.blockNumber);
+  const transaction = params[0];
+  assert.deepEqual(Object.keys(transaction).sort(), ["data", "to"]);
+  assert.equal(getAddress(transaction.to), scope.proposal.safe);
+  const call = decodeFunctionData({ abi: safeAbi, data: transaction.data });
+  assert(
+    ["VERSION", "nonce", "getOwners", "getThreshold", "getTransactionHash"].includes(
+      call.functionName,
+    ),
+  );
+  const t = scope.proposal.transaction;
+  assert.deepEqual(
+    call.args ?? [],
+    call.functionName === "getTransactionHash"
+      ? [
+          t.to,
+          BigInt(t.value),
+          t.data,
+          t.operation,
+          BigInt(t.safeTxGas),
+          BigInt(t.baseGas),
+          BigInt(t.gasPrice),
+          t.gasToken,
+          t.refundReceiver,
+          BigInt(t.nonce),
+        ]
+      : [],
+  );
+}
+async function refuseConsumedNonce(p, signatures, method, expectedNonce, blockNumber) {
+  assert(consumedNonceProfile && !consumedNonceScope && consumedNonceAttempts.length < 2);
+  assert.equal(p.transaction.nonce, "0");
+  assert(expectedNonce > BigInt(p.transaction.nonce));
+  const signer = signatures.sigs[0];
+  assert(signer && owners.some((owner) => owner.address === signer.owner));
+  phase = method === "confirmTransaction" ? CONSUMED_CONFIRM_PHASE : CONSUMED_PROPOSE_PHASE;
+  assert(["confirmTransaction", "proposeTransaction"].includes(method));
+  const expectedPath =
+    method === "confirmTransaction"
+      ? `/api/native/compat/v1/chains/1337/safes/${p.safe}/api/v1/multisig-transactions/${p.safeTxHash}/confirmations/`
+      : `/api/native/compat/v1/chains/1337/safes/${p.safe}/api/v2/safes/${p.safe}/multisig-transactions/`;
+  const expectedBody =
+    method === "confirmTransaction"
+      ? { signature: signer.signature }
+      : {
+          ...p.transaction,
+          nonce: 0,
+          contractTransactionHash: p.safeTxHash,
+          sender: signer.owner,
+          signature: signer.signature,
+        };
+  const attempt = {
+    phase,
+    method,
+    safeTxHash: p.safeTxHash,
+    signer: signer.owner,
+    signatureSha256: sha(Buffer.from(signer.signature)),
+    proposalNonce: p.transaction.nonce,
+    expectedNonce: expectedNonce.toString(),
+    blockNumber: blockNumber.toString(),
+    request: null,
+    http: null,
+    verified: false,
+  };
+  consumedNonceAttempts.push(attempt);
+  const workerStart = workerCalls,
+    httpStart = httpLedger.length,
+    rpcStart = rpcLedger.length;
+  consumedNonceScope = { phase, proposal: p, blockNumber, expectedPath, expectedBody, attempt };
+  try {
+    await assert.rejects(
+      () =>
+        method === "confirmTransaction"
+          ? sdk(p.safe).confirmTransaction(p.safeTxHash, signer.signature)
+          : sdk(p.safe).proposeTransaction({
+              safeAddress: p.safe,
+              safeTransactionData: { ...p.transaction, nonce: 0 },
+              safeTxHash: p.safeTxHash,
+              senderAddress: signer.owner,
+              senderSignature: signer.signature,
+            }),
+      (error) => {
+        assert.equal(error.name, "HttpError");
+        assert.equal(error.statusCode, 422);
+        assert.deepEqual(error.data, {
+          code: "native_confirmation_invalid",
+          detail: "Native owner API request failed.",
+        });
+        assert.equal(error.message, error.data.detail);
+        return true;
+      },
+    );
+    assert.equal(workerCalls - workerStart, 7);
+    assert.equal(httpLedger.length - httpStart, 1, "No automatic SDK retry/fallback");
+    assert(attempt.request && attempt.http);
+    assert.deepEqual(JSON.parse(attempt.request.rawBody), expectedBody);
+    assert.deepEqual(JSON.parse(attempt.http.rawResponse), {
+      code: "native_confirmation_invalid",
+      detail: "Native owner API request failed.",
+    });
+    assert.deepEqual(httpLedger[httpStart], {
+      method: "POST",
+      path: expectedPath,
+      status: 422,
+      bytes: attempt.http.bytes,
+      sha256: attempt.http.sha256,
+    });
+    const rows = rpcLedger.slice(rpcStart);
+    assert.equal(rows.length, 7);
+    assert(rows.every((row) => row.kind === "worker" && row.phase === phase));
+    assert.deepEqual(
+      Object.fromEntries(
+        ["eth_chainId", "eth_blockNumber", "eth_call"].map((name) => [
+          name,
+          rows.filter((row) => row.method === name).length,
+        ]),
+      ),
+      { eth_chainId: 1, eth_blockNumber: 1, eth_call: 5 },
+    );
+    const functions = [];
+    for (const row of rows) {
+      assertConsumedNonceRequest(row.method, row.params, consumedNonceScope);
+      assert.equal(row.responseStatus, 200);
+      assert.equal(row.rpcErrorCode, null);
+      assert.equal(typeof row.rawResponse, "string");
+      const raw = Buffer.from(row.rawResponse);
+      assert.equal(raw.length, row.bytes);
+      assert.equal(sha(raw), row.sha256);
+      const response = JSON.parse(row.rawResponse);
+      assert.equal(response.jsonrpc, "2.0");
+      assert(!response.error && Object.hasOwn(response, "result"));
+      if (row.method === "eth_chainId") assert.equal(BigInt(response.result), 1337n);
+      else if (row.method === "eth_blockNumber") assert.equal(BigInt(response.result), blockNumber);
+      else {
+        const call = decodeFunctionData({ abi: safeAbi, data: row.params[0].data });
+        const result = decodeFunctionResult({
+          abi: safeAbi,
+          functionName: call.functionName,
+          data: response.result,
+        });
+        functions.push(call.functionName);
+        if (call.functionName === "VERSION") assert.equal(result, "1.3.0");
+        else if (call.functionName === "nonce") assert.equal(result, expectedNonce);
+        else if (call.functionName === "getOwners") {
+          assert.deepEqual(
+            result,
+            owners.map((owner) => owner.address),
+          );
+          assert(result.includes(signer.owner), "Rejected signer remains a current owner");
+        } else if (call.functionName === "getThreshold") assert.equal(result, 2n);
+        else assert.equal(result.toLowerCase(), p.safeTxHash);
+      }
+    }
+    assert.deepEqual(
+      functions.sort(),
+      ["VERSION", "nonce", "getOwners", "getThreshold", "getTransactionHash"].sort(),
+    );
+    attempt.rpcIndexes = rows.map((row) => rpcLedger.indexOf(row));
+    attempt.workerBefore = workerStart;
+    attempt.workerAfter = workerCalls;
+    attempt.retainedOwnerCurrent = true;
+    attempt.verified = true;
+  } finally {
+    consumedNonceScope = null;
+  }
+}
 async function detail(p, r, threshold, isSuccessful = true) {
   const value = nativeExecutedTransactionDetailSchema.parse(
     await sdk(p.safe).getTransaction(p.safeTxHash),
@@ -1184,7 +1389,9 @@ try {
       const bytes = await body(req, 4096),
         q = JSON.parse(bytes.toString());
       assert(!Array.isArray(q) && q.jsonrpc === "2.0");
-      if (currentInfoProfile && phase === CURRENT_INFO_PHASE)
+      if (consumedNonceProfile && consumedNonceScope)
+        assertConsumedNonceRequest(q.method, q.params ?? [], consumedNonceScope);
+      else if (currentInfoProfile && phase === CURRENT_INFO_PHASE)
         assertCurrentInfoRequest(q.method, q.params ?? []);
       else {
         assert(
@@ -1239,6 +1446,17 @@ try {
       for (const [k, v] of Object.entries(req.headers))
         if (typeof v === "string" && !["host", "connection", "content-length"].includes(k))
           headers.set(k, v);
+      if (consumedNonceProfile && consumedNonceScope) {
+        assert.equal(req.method, "POST");
+        assert.equal(req.url, consumedNonceScope.expectedPath);
+        assert(!consumedNonceScope.attempt.request && bytes.length <= 4096);
+        assert.deepEqual(JSON.parse(bytes.toString()), consumedNonceScope.expectedBody);
+        consumedNonceScope.attempt.request = {
+          bytes: bytes.length,
+          sha256: sha(bytes),
+          rawBody: bytes.toString(),
+        };
+      }
       const upstream = await fetch(workerOrigin + req.url, {
         method: req.method,
         headers,
@@ -1248,6 +1466,18 @@ try {
       });
       const output = await webBody(upstream, limits.httpResponse);
       chargeHTTP(output.length);
+      if (consumedNonceProfile && consumedNonceScope) {
+        assert(!consumedNonceScope.attempt.http && output.length <= 1024);
+        assert.equal(upstream.status, 422);
+        assert.equal(upstream.headers.get("cache-control"), "no-store");
+        consumedNonceScope.attempt.http = {
+          bytes: output.length,
+          sha256: sha(output),
+          rawResponse: output.toString(),
+          status: upstream.status,
+          cacheControl: "no-store",
+        };
+      }
       if (currentInfoProfile && phase === CURRENT_INFO_PHASE) {
         assert(currentInfoScope && !currentInfoHttp);
         assert.equal(req.method, "GET");
@@ -1366,6 +1596,16 @@ try {
       safeTxGas: basic.transaction.safeTxGas,
     };
   } else assertSafeExecutionReceipt(basic, runtimeVersion, basicReceipt);
+  if (consumedNonceProfile) {
+    assert(basicFailureState && basicFailureState.nonceAfter === "1");
+    await refuseConsumedNonce(
+      basic,
+      basicSignature,
+      "confirmTransaction",
+      1n,
+      basicReceipt.blockNumber,
+    );
+  }
   phase = "real-same-block-threshold";
   const lower = proposal(
       safeB,
@@ -1572,11 +1812,63 @@ try {
     assert.deepEqual(current.confirmations, old.confirmations);
     assert.equal(Boolean(current.executionReference), old !== fakeRecord);
   }
+  if (consumedNonceProfile) {
+    assert.equal(attached.alarm, baseline.alarm);
+    assert.deepEqual(
+      attached.proposals.map((row) => row.id),
+      baseline.proposals.map((row) => row.id),
+    );
+    for (const row of attached.proposals) {
+      const prior = baseline.proposals.find((entry) => entry.id === row.id);
+      assert(prior);
+      for (const field of [
+        "scope",
+        "hash",
+        "nonce_key",
+        "created_at",
+        "expires_at",
+        "confirmations",
+      ])
+        assert.equal(row[field], prior[field]);
+      const { executionReference: _reference, ...retainedEvidence } = JSON.parse(row.record);
+      assert.deepEqual(
+        retainedEvidence,
+        JSON.parse(prior.record),
+        "Only the already expected execution references may change",
+      );
+    }
+    for (const checkpoint of [baseline, attached]) {
+      assert.equal(checkpoint.meta[0].records, 3);
+      assert.equal(checkpoint.meta[0].scopes, 2);
+      assert.equal(
+        checkpoint.meta[0].bytes,
+        checkpoint.proposals.reduce((sum, row) => sum + row.bytes, 0),
+      );
+      for (const row of checkpoint.proposals)
+        assert.equal(row.bytes, Buffer.byteLength(row.record));
+      for (const scope of checkpoint.scopes) {
+        const rows = checkpoint.proposals.filter((row) => row.scope === scope.scope);
+        assert.equal(scope.records, rows.length);
+        assert.equal(
+          scope.bytes,
+          rows.reduce((sum, row) => sum + row.bytes, 0),
+        );
+      }
+    }
+  }
   phase = "same-sqlite-restart-and-fresh-sdk";
   await closeChild(worker);
   await startWorker();
   await detail(basic, basicReceipt, 2, !innerFailureProfile);
   await detail(retained, retainedReceipt, 1);
+  if (consumedNonceProfile)
+    await refuseConsumedNonce(
+      basic,
+      basicSignature,
+      "proposeTransaction",
+      2n,
+      fakeReceipt.blockNumber,
+    );
   const restarted = await stats("restart-read-only");
   assert.deepEqual(durable(restarted), durable(attached));
   phase = "expired-record-no-stale-true";
@@ -1591,6 +1883,18 @@ try {
   assert.equal(workerCalls, beforeExpiryRPC, "expired detail must not dispatch trace");
   assert.equal(httpLedger.length, limits.functionalHTTP);
   assert.equal(workerCalls, limits.workerRPC);
+  if (consumedNonceProfile) {
+    assert.equal(consumedNonceAttempts.length, 2);
+    assert(consumedNonceAttempts.every((attempt) => attempt.verified));
+    assert.equal(
+      rpcLedger.filter(
+        (row) =>
+          row.kind === "worker" &&
+          [CONSUMED_CONFIRM_PHASE, CONSUMED_PROPOSE_PHASE].includes(row.phase),
+      ).length,
+      14,
+    );
+  }
   assert.equal(traceCalls, 9);
   assert.equal(activeRPC, 0);
   assert.equal(rpcQueue.length, 0);
@@ -1613,6 +1917,14 @@ try {
     basicDetail,
     retainedDetail,
     ...(innerFailureProfile ? { basicInnerFailure: basicFailureState } : {}),
+    ...(consumedNonceProfile
+      ? {
+          consumedNonceConfirm422AfterMinedFailure: true,
+          consumedNoncePropose422AfterRestart: true,
+          rejectedSignerStillCurrent: true,
+          retainedEvidenceNotPendingOrExecutionAuthority: true,
+        }
+      : {}),
     baselineCheckpoint: "admitted-before-execution",
     attachedCheckpoint: "attached-and-read",
     restartedCheckpoint: "restart-read-only",
@@ -1739,13 +2051,15 @@ assert(
 const report = normalize({
   passed: !failure,
   failure,
-  profile: currentInfoProfile
-    ? "owned-geth-native-safe130l2-current-info-historical-detail.v1"
-    : safe130L2Profile
-      ? "owned-geth-native-safe130l2-inner-failure-cli-apikit.v1"
-      : innerFailureProfile
-        ? "owned-geth-native-inner-failure-cli-apikit.v1"
-        : "owned-geth-native-detail-cli-apikit.v1",
+  profile: consumedNonceProfile
+    ? "owned-geth-native-safe130l2-consumed-nonce-refusal.v1"
+    : currentInfoProfile
+      ? "owned-geth-native-safe130l2-current-info-historical-detail.v1"
+      : safe130L2Profile
+        ? "owned-geth-native-safe130l2-inner-failure-cli-apikit.v1"
+        : innerFailureProfile
+          ? "owned-geth-native-inner-failure-cli-apikit.v1"
+          : "owned-geth-native-detail-cli-apikit.v1",
   ...(safe130L2Profile
     ? {
         runtimeQualification: {
@@ -1755,6 +2069,14 @@ const report = normalize({
           transactionInputEvidence:
             "Full signed transaction bytes remain in rpcLedger eth_sendRawTransaction params; transaction summaries retain input byte length and keccak256.",
         },
+      }
+    : {}),
+  ...(consumedNonceProfile
+    ? {
+        consumedNonceAttempts,
+        consumedNonceRowBytes,
+        consumedNonceScope:
+          "Two actual APIKit writes after ordered real chain transitions; current owners/hash/version are freshly decoded. Retained history is evidence only. No atomic/finality/forever-consumption, App polling, complete pending/history or activation claim.",
       }
     : {}),
   durationMs: Date.now() - started,
