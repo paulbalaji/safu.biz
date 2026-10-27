@@ -7362,8 +7362,8 @@ export function App() {
                         {quorumCollected ? executionPanel : ownerPanel}
                       </>
                     )}
+                    {collectionPanel}
                   </section>
-                  {collectionPanel}
                   <TransactionTimeline
                     compact
                     input={{
