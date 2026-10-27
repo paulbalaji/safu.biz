@@ -404,6 +404,14 @@ function CallDetails({
     first.signature === "transfer(address,uint256)" &&
     call.operation === 0;
   const knownTransfer = !activity && recognizedRootTransfer(call);
+  const targetLabel =
+    !activity &&
+    call.path.length === 0 &&
+    call.operation === 0 &&
+    call.data === "0x" &&
+    call.value !== "0"
+      ? "Recipient"
+      : "Target";
   const groupedBatch =
     !activity &&
     compact &&
@@ -493,10 +501,10 @@ function CallDetails({
         {(transferLead || knownTransfer) && argumentsBlock}
         <dl className="facts explanation-call-fields">
           <div>
-            <dt>Target</dt>
+            <dt>{targetLabel}</dt>
             <dd>
               <AddressValue
-                label="Target"
+                label={targetLabel}
                 chainId={explanation.chainId}
                 address={call.to}
                 disclose={activity || knownTransfer}

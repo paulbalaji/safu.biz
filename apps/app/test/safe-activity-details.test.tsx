@@ -125,6 +125,9 @@ describe("exact native Review amount presentation", () => {
       expect(markup).toContain(`aria-labelledby="${headingId} ${amountId}"`);
       expect(markup).toContain(`aria-describedby="${amountId}"`);
       expect(markup).toContain("<span>Send</span>");
+      expect(markup).toContain("<dt>Recipient</dt>");
+      expect(markup).not.toContain("<dt>Target</dt>");
+      expect(markup).toContain(`<code>${target}</code>`);
       expect(markup).not.toContain("<details");
       expect(JSON.stringify(proposal)).toBe(before);
     },
