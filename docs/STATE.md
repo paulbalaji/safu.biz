@@ -10,20 +10,35 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #277](https://github.com/paulbalaji/safu.biz/pull/277), source `d2ce57fbdb8fa133fe3a63d3768cb532f23c61bc`, main `a398b383aaa61060b564f9e6f6ff08ac559f16ff`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #276](https://github.com/paulbalaji/safu.biz/pull/276), main `737bb2d87bc407506f7ed227568a1ff007ff8ae2`, tree `e1f5f66ecde77733d4028965ddc26a6739c66588`, Worker `f3aa800f-77c4-429b-8e81-001aea6c73d9` at 100% traffic. |
+| CI baseline | [PR #278](https://github.com/paulbalaji/safu.biz/pull/278), source `3ceba61323844808adaa584625e6b20892150a26`, main `d02d120422523dd4fe726f75043ef24cb0cfdf88`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #278](https://github.com/paulbalaji/safu.biz/pull/278), main `d02d120422523dd4fe726f75043ef24cb0cfdf88`, tree `265389a0a2006989a26e0b0116fe1aedb56764b8`, Worker `4dfd43eb-fa4e-4f1e-bf79-ce6679e1f03a` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Compact approval-owner identities
+### Closed release #278: compact approval-owner identities
 
 The compact Review owner list leads with a saved contact label when available
 and a shorter address. Native disclosures retain the selectable full address;
 exact identities remain in accessible names and titles. Known collisions between
 shortened current or retained owner addresses keep full visible identities.
 Saved labels remain annotations. Current ownership, approval checks, removal,
-exports and standalone collection presentation retain their behavior. Browser
-qualification and delivery remain separate from this presentation change.
+exports and standalone collection presentation retain their behavior.
+
+Required local checks, 5,227 Vitest tests, thirteen Node checks and forced builds
+passed. Both original quorum campaigns retained nine standalone lifecycle cases
+per engine. Additional identity profiles passed four states at three widths in
+both engines, with 24 contexts and 48 captures; identity interactions added zero
+API or wallet calls. Independent review verified all 82 image pins and personally
+viewed eighteen frames. Browser copy events are distinct from physical-device
+clipboard proof.
+
+All sixteen source and sixteen distinct main checks passed. The forced merged
+build matched all 731 source and 302 runtime entries. One App deployment and no
+Marketing deployment followed. All 158 recorded GETs passed, including 140 exact
+assets across four origins. Protected settings, original fixed-expiry behavior
+and disabled Native/API/publisher routes were preserved. Independent operational
+review passed; eighteen saved process identities and same-number groups were
+freshly absent. Full Safe parity and current onchain authority remain separate.
 
 ### Closed release #277: smoke server readiness
 

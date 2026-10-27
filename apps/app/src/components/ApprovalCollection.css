@@ -199,6 +199,10 @@
   font-size: var(--text-xs);
 }
 @media (min-width: 1050px) {
+  /* Keep the optional exact value readable inside the narrow desktop Review rail. */
+  .approval-collection-compact .collection-owner-exact {
+    max-width: 22ch;
+  }
   .collection-actions {
     grid-template-columns: minmax(0, 1fr) auto;
   }
