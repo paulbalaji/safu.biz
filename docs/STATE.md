@@ -10,12 +10,21 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #258](https://github.com/paulbalaji/safu.biz/pull/258), source `80f48cec3a971312c77ac6ebbc8dddac1e1ea5dd`, main `ff43d6db81b58133451c1a2d6d173ed6641861da`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #259](https://github.com/paulbalaji/safu.biz/pull/259), source `1853a4faa6b5863c53bb69c925d4ba314385d22d`, main `b3bfed8a9a6a79185d9091c84f2b318d523c1c00`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #258](https://github.com/paulbalaji/safu.biz/pull/258), main `ff43d6db81b58133451c1a2d6d173ed6641861da`, tree `3896e67cbfa5a17f615100202983e15777ad7511`, Worker `777fa90f-0093-4716-9000-2b9f56b372e9` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Native retained-list CLI under qualification
+### Send-form reminder declutter under qualification
+
+The shared native/token Send form removes the static reminder that review comes
+before wallet approval. The steps and Review transaction button already show
+that order. Only the reminder and its unused styling are removed; balance/block
+evidence, exact token identity, calldata warnings, errors and all controls remain.
+Source review passed. Existing matched Send and token campaigns, required checks
+and release verification remain separate gates.
+
+### Closed release #259: native retained-list CLI
 
 The explicit owned-loopback `native-list` command reads one bounded page from the
 existing retained-proposal endpoint. It reports retained coverage and an explicit
@@ -29,8 +38,13 @@ removal and after restart: twelve functional HTTP requests, unchanged 82 Worker
 RPC calls, three checkpoints and four local transactions. Retained metadata
 stayed unchanged; the CLI made no RPC or signing calls. The final formatted
 profile and original SafeL2 1.3 profile both passed, and required checks passed
-again. Release CI remains a separate gate. Production routes and publishers
-remain disabled.
+again. All sixteen source and sixteen distinct main checks passed. The merged
+build matched all 727 source files and 300 output roles; only the CLI changed
+(22 compiled leaves). App, backend, Core and Marketing remain byte-identical to
+#258, so no App or Marketing deployment or production readback was performed.
+The prior retained-data proof remains dated #258; its original expiry is now
+historical, with no fresh preservation or renewal claim. Production routes and
+publishers remain disabled.
 
 ### Closed release #258: transaction chooser hierarchy
 
