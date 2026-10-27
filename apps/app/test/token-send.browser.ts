@@ -270,6 +270,18 @@ try {
   assert.equal(await page.getByTestId("token-review-units").isVisible(), false);
   assert.equal(await page.getByTestId("token-review-contract").isVisible(), true);
   assert.equal(await page.getByTestId("token-review-recipient").isVisible(), true);
+  assert.deepEqual(
+    await page.getByTestId("token-transfer-review").evaluate((section) =>
+      Array.from(section.querySelectorAll(":scope > dl > div > dd")).map((field) => ({
+        id: field.getAttribute("data-testid"),
+        value: field.textContent,
+      })),
+    ),
+    [
+      { id: "token-review-recipient", value: recipient },
+      { id: "token-review-contract", value: token },
+    ],
+  );
   assert.equal(
     (await page.locator("#token-transfer-heading").innerText()).replace(/\s+/g, " ").trim(),
     "Transfer 1.234567 TEST",

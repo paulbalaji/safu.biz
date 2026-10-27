@@ -10,19 +10,40 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #266](https://github.com/paulbalaji/safu.biz/pull/266), source `519d6fcd8f03e7b9767da1f8efb5362ecdb37fb3`, main `ce3b2866967221ffbfb8399210ed3b49d2d9474e`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #265](https://github.com/paulbalaji/safu.biz/pull/265), main `84dbda611b4335355345964bc9a3a2aac4921e4b`, tree `2ddbb5960d64b4670ec8b95e0b80bed18949772b`, Worker `870b630c-5544-480c-90b6-4f439c428b9d` at 100% traffic. |
+| CI baseline | [PR #267](https://github.com/paulbalaji/safu.biz/pull/267), source `5395e02551199fcb84e9f3d0041e873310b1056c`, main `1145d4ea480bb998ef78fa851b83841ef0ee0df6`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #267](https://github.com/paulbalaji/safu.biz/pull/267), main `1145d4ea480bb998ef78fa851b83841ef0ee0df6`, tree `b9510c2e709fbf24aa3d65ae74f7cb8ba57bd097`, Worker `89531819-7ae4-40d4-8539-915705675d8a` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Review proposal handoff under qualification
+### Recipient-first transfer review under qualification
+
+Native Send reviews identify their destination as Recipient; composed token
+transfer reviews place the full recipient before the token contract. Contract
+calls, delegatecalls, zero-value calls, nested calls and Activity retain Target. Address values, contact labels, transaction fields
+and advisory warnings remain unchanged. Source, browser and release gates remain
+pending.
+
+### Closed release #267: visible proposal handoff
 
 Review exposes the existing bare proposal download in Approvals while keeping
 signed fields collapsed. The same canonical payload, filename, action ID and
 handler are retained; collected approval exports remain distinct. The action is
-quiet and retains a 44-pixel target. Independent source review passed; current
-Review/Quorum/token browser checks, actual file download, selected visual review
-and final release gates remain pending.
+quiet and retains a 44-pixel target. Independent source and selected visual review,
+required checks, all 5,187 unit tests and forced builds passed. Review and Quorum
+passed in Chromium and WebKit; token and implementation-ABI consumers passed,
+producing 145 captures in total. The downloaded original JSON matched the proposal
+exactly; controlled wallet and refusal checks remained intact. All sixteen source
+and sixteen distinct merged-main checks passed. The merged build matched all 727
+source files and 300 runtime output roles.
+
+App Worker `89531819-7ae4-40d4-8539-915705675d8a` serves the release at 100%.
+Independent operational review passed: 158 operator GETs, one App deployment,
+no Marketing deployment and 140 exact asset responses across four origins
+(3,418,950 bytes). Protected settings stayed unchanged. Both retained public pairs
+were already expired and remained 404/no-store without renewal or physical-deletion
+claims. All nineteen saved process identities and same-numbered groups closed;
+used copies are disabled. Native/API routes and publishers remain off. Complete
+Safe parity, physical-device and current authorization proofs remain separate.
 
 ### Closed release #266: consumed-nonce write refusal
 
