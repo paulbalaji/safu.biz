@@ -22,10 +22,99 @@ export async function activityHeader(row: Locator) {
         }
         const rect = node.getBoundingClientRect(),
           style = getComputedStyle(node);
+        const glyphsHiddenByClipping =
+          rect.width <= 1 && rect.height <= 1 && style.clipPath !== "none";
         if (index >= 4 && (!node.getClientRects().length || style.visibility === "hidden"))
           return null;
+        // Descriptive DOM text ranges: clipping context is retained, not treated
+        // as a pixel-perfect account of ellipses or clipped glyph painting.
+        const glyphs: {
+          text: string;
+          utf16Length: number;
+          textClipped: boolean;
+          ranges: { top: number; left: number; width: number; height: number }[];
+          rangeCount: number;
+          font: {
+            family: string;
+            size: string;
+            weight: string;
+            lineHeight: string;
+            letterSpacing: string;
+            numerals: string;
+          };
+          clipping: {
+            overflowX: string;
+            overflowY: string;
+            textOverflow: string;
+            clipPath: string;
+            whiteSpace: string;
+          };
+        }[] = [];
+        let textNodesVisited = 0,
+          glyphCaptureTruncated = false;
+        if ((index === 2 || index >= 4) && !glyphsHiddenByClipping) {
+          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+          let text = walker.nextNode();
+          while (text && textNodesVisited < 32) {
+            textNodesVisited += 1;
+            const parent = text.parentElement;
+            if (
+              parent instanceof HTMLElement &&
+              (text.textContent ?? "").trim() &&
+              !parent.closest(".sr-only")
+            ) {
+              const paint = getComputedStyle(parent),
+                parentBox = parent.getBoundingClientRect();
+              if (
+                paint.display !== "none" &&
+                !["hidden", "collapse"].includes(paint.visibility) &&
+                Number(paint.opacity) > 0 &&
+                !(parentBox.width <= 1 && parentBox.height <= 1 && paint.clipPath !== "none")
+              ) {
+                const range = document.createRange();
+                range.selectNodeContents(text);
+                const ranges = [...range.getClientRects()].filter(
+                  (part) => part.width > 0 && part.height > 0,
+                );
+                if (ranges.length)
+                  glyphs.push({
+                    text: (text.textContent ?? "").slice(0, 256),
+                    utf16Length: (text.textContent ?? "").length,
+                    textClipped: (text.textContent ?? "").length > 256,
+                    ranges: ranges.slice(0, 8).map((part) => ({
+                      top: part.top - origin.top,
+                      left: part.left - origin.left,
+                      width: part.width,
+                      height: part.height,
+                    })),
+                    rangeCount: ranges.length,
+                    font: {
+                      family: paint.fontFamily,
+                      size: paint.fontSize,
+                      weight: paint.fontWeight,
+                      lineHeight: paint.lineHeight,
+                      letterSpacing: paint.letterSpacing,
+                      numerals: paint.fontVariantNumeric,
+                    },
+                    clipping: {
+                      overflowX: paint.overflowX,
+                      overflowY: paint.overflowY,
+                      textOverflow: paint.textOverflow,
+                      clipPath: paint.clipPath,
+                      whiteSpace: paint.whiteSpace,
+                    },
+                  });
+              }
+            }
+            text = walker.nextNode();
+          }
+          glyphCaptureTruncated = text !== null;
+        }
         return {
           selector,
+          glyphs,
+          glyphCaptureTruncated,
+          glyphsHiddenByClipping,
           top: rect.top - origin.top,
           left: rect.left - origin.left,
           width: rect.width,
@@ -42,6 +131,22 @@ export async function activityHeader(row: Locator) {
 }
 type Header = Awaited<ReturnType<typeof activityHeader>>;
 export function stableActivityHeader(before: Header, after: Header) {
+  assert.ok(
+    before
+      .find((part) => part.selector === ".safe-activity-nonce")
+      ?.glyphs.some((glyph) => glyph.ranges.length),
+    "The visible nonce text is measured",
+  );
+  assert.ok(
+    before.some(
+      (part) =>
+        [".safe-activity-kind", ".safe-activity-value"].includes(part.selector) &&
+        part.width > 1 &&
+        part.height > 1 &&
+        part.glyphs.some((glyph) => glyph.ranges.length),
+    ),
+    "The visible transaction label or leading amount is measured",
+  );
   assert.deepEqual(
     after.map((item) => item.selector),
     before.map((item) => item.selector),
@@ -64,6 +169,23 @@ export function stableActivityHeader(before: Header, after: Header) {
         "Disclosure title is not a link underline",
       );
     if (item.selector.endsWith("toggle")) assert.ok(item.width >= 44 && item.height >= 44);
+    assert.equal(original.glyphCaptureTruncated, false, "Closed glyph capture is complete");
+    assert.equal(item.glyphCaptureTruncated, false, "Transition glyph capture is complete");
+    assert.equal(
+      item.glyphsHiddenByClipping,
+      original.glyphsHiddenByClipping,
+      "Disclosure preserves the visible and accessibility-only header parts",
+    );
+    for (const glyph of [...original.glyphs, ...item.glyphs]) {
+      assert.equal(glyph.textClipped, false, "Measured fixture text is complete");
+      assert.ok(glyph.ranges.length > 0, "Measured text has a visible range");
+      assert.equal(glyph.rangeCount, glyph.ranges.length, "Measured ranges are complete");
+    }
+    assert.deepEqual(
+      item.glyphs,
+      original.glyphs,
+      `Header text ranges and typography stay fixed through disclosure: ${item.selector}`,
+    );
   }
 }
 async function activityNativeAmountTypography(row: Locator) {

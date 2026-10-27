@@ -8,19 +8,38 @@ for supported commands.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #254](https://github.com/paulbalaji/safu.biz/pull/254), source `ec546966974dd3d400255c45a55fb0af4237ceb6`, main `c4bf3c34c0b77e5ab1df04ce47cb29dbf083c656`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #254](https://github.com/paulbalaji/safu.biz/pull/254), main `c4bf3c34c0b77e5ab1df04ce47cb29dbf083c656`, tree `ff29325e6f914562a0def9d243b9ae8d39fbbb9b`, Worker `d47fede3-27bc-48f7-880e-0da66d568706` at 100% traffic. |
-| Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+| Surface     | Current verified state                                                                                                                                                                                                            |
+| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #255](https://github.com/paulbalaji/safu.biz/pull/255), source `93cc3c5d0fa2580db7753a090a7dd5988570b01e`, main `cad470bda85f9246f389b1057bc932829dee0dde`; all sixteen corrected PR and sixteen distinct main checks passed. |
+| App         | [PR #255](https://github.com/paulbalaji/safu.biz/pull/255), main `cad470bda85f9246f389b1057bc932829dee0dde`, tree `650cf450de0dd571263a1a928deeebd7d96fb348`, Worker `14f5c8ec-c83e-4485-b1bd-ae657da9c595` at 100% traffic.      |
+| Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic.      |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                |
 
-### Review approval grouping under qualification
+### Header text regression checks under qualification
+
+Row-header checks now require nonempty visible semantic text, complete text
+ranges and stable typography through mouse and keyboard disclosure transitions.
+Compact Queue may lead with the amount while its type label is accessibility-only;
+the first broader test caught and corrected an assumption that the type label
+was always visible. Incoming checks include the first closed-to-open transition
+and ten existing later states, preserving mounted fields, focus and request work.
+
+Chromium's full Activity campaign, both engines' dark/light mixed History cases
+at four widths, and both engines' incoming cases at 390/1280 passed. Independent
+source and saved-result review passed. The full WebKit Activity campaign remains
+a CI gate. The full test task passed: 5,148 Vitest cases, with ten of sixteen
+tasks cached. The forced build's 296 output roles match the closed #255 release
+exactly, so these test and documentation changes need no deployment. Final source
+and main CI remain separate gates.
+
+Observed link hover underlines and logical DOM ranges do not establish a CSS
+defect or pixel-perfect physical-device fit. Product styling remains unchanged.
+
+### Closed release #255: Review approval declutter
 
 Review groups approval files and owners inside the Approvals card, removing a
 second decorative outline. The existing disclosure, handlers, warnings and
-approval/execution conditions remain in place. Candidate screenshots and keyboard
-interaction checks are separate gates.
+approval/execution conditions remain in place.
 The sole synthetic Proposal opened marker also omits empty time and creation
 placeholders in compact Review. Imported provenance, missing times on real events,
 multi-event warnings and the noncompact activity log remain explicit.
@@ -29,7 +48,7 @@ Required checks, the full test task and the forced build passed. Combined
 Chromium/WebKit Review captures contain 84 measurements and 90 PNGs, with keyboard
 and action-order checks passing. The pre-existing fixed-navigation full-page
 stitch overlap remains a capture limitation; these are not physical-device tests.
-CI, merge, deployment and live readbacks remain separate gates.
+Selected candidate and baseline images passed independent visual review.
 The first PR CI run failed both Activity browser shards because their broad
 owner-approval selector also counted owner rows newly nested in the card. The
 consumer now selects the decision section explicitly, retaining the assertion
@@ -37,6 +56,15 @@ that exactly one decision control exists. The failed run remains separate from
 qualification of the corrected consumer. Its full Activity campaigns passed in
 both engines after correction, with 51 scenario measurements per engine and no
 captured external requests, wallet calls or browser errors.
+
+All sixteen corrected source and sixteen distinct main checks passed. A fresh
+merged build matched all 724 source files and 296 output roles. Normal prebuilt
+App delivery passed 158 operator GETs: nine before, nine after and 140 exact
+asset responses totaling 3,416,554 bytes across four origins, with one App CLI and
+zero Marketing CLI. Independent operational review passed; twelve recorded
+process groups closed. Original retained data, proposal, expiry and protected
+settings stayed unchanged. Marketing content was checked; its version metadata
+remains dated #253. Production Native/API routes and publishers remain disabled.
 
 ### Closed release #254: owned SafeL2 1.3 qualification
 

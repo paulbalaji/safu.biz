@@ -401,6 +401,182 @@ async function waitIncomingCaptureSettlement(page: Page, row: Locator, open: boo
   );
 }
 
+async function measureIncomingHeader(row: Locator) {
+  return row.evaluate((item) => {
+    const card = item.getBoundingClientRect();
+    return [
+      ".incoming-transfer-summary",
+      ".incoming-transfer-from",
+      ".incoming-transfer-amount",
+      ".incoming-transfer-summary > time",
+      ".incoming-transfer-chevron",
+    ].map((selector, index) => {
+      const node = item.querySelector(selector);
+      if (!(node instanceof HTMLElement))
+        throw new Error(`Missing incoming header part: ${selector}`);
+      const rect = node.getBoundingClientRect();
+      const glyphs: {
+        text: string;
+        utf16Length: number;
+        textClipped: boolean;
+        ranges: { top: number; left: number; width: number; height: number }[];
+        rangeCount: number;
+        font: {
+          family: string;
+          size: string;
+          weight: string;
+          lineHeight: string;
+          letterSpacing: string;
+          numerals: string;
+        };
+        clipping: {
+          overflowX: string;
+          overflowY: string;
+          textOverflow: string;
+          clipPath: string;
+          whiteSpace: string;
+        };
+      }[] = [];
+      let textNodesVisited = 0,
+        glyphCaptureTruncated = false;
+      // Summary/chevron retain their original boxes. Text is collected once
+      // from sender, amount and time, not duplicated from the entire summary.
+      if (index >= 1 && index <= 3) {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+        let text = walker.nextNode();
+        while (text && textNodesVisited < 32) {
+          textNodesVisited += 1;
+          const parent = text.parentElement;
+          if (
+            parent instanceof HTMLElement &&
+            (text.textContent ?? "").trim() &&
+            !parent.closest(".sr-only")
+          ) {
+            const paint = getComputedStyle(parent),
+              parentBox = parent.getBoundingClientRect();
+            if (
+              paint.display !== "none" &&
+              !["hidden", "collapse"].includes(paint.visibility) &&
+              Number(paint.opacity) > 0 &&
+              !(parentBox.width <= 1 && parentBox.height <= 1 && paint.clipPath !== "none")
+            ) {
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              const ranges = [...range.getClientRects()].filter(
+                (part) => part.width > 0 && part.height > 0,
+              );
+              if (ranges.length)
+                glyphs.push({
+                  text: (text.textContent ?? "").slice(0, 256),
+                  utf16Length: (text.textContent ?? "").length,
+                  textClipped: (text.textContent ?? "").length > 256,
+                  ranges: ranges.slice(0, 8).map((part) => ({
+                    top: part.top - card.top,
+                    left: part.left - card.left,
+                    width: part.width,
+                    height: part.height,
+                  })),
+                  rangeCount: ranges.length,
+                  font: {
+                    family: paint.fontFamily,
+                    size: paint.fontSize,
+                    weight: paint.fontWeight,
+                    lineHeight: paint.lineHeight,
+                    letterSpacing: paint.letterSpacing,
+                    numerals: paint.fontVariantNumeric,
+                  },
+                  clipping: {
+                    overflowX: paint.overflowX,
+                    overflowY: paint.overflowY,
+                    textOverflow: paint.textOverflow,
+                    clipPath: paint.clipPath,
+                    whiteSpace: paint.whiteSpace,
+                  },
+                });
+            }
+          }
+          text = walker.nextNode();
+        }
+        glyphCaptureTruncated = text !== null;
+      }
+      return {
+        selector,
+        top: rect.top - card.top,
+        left: rect.left - card.left,
+        width: rect.width,
+        height: rect.height,
+        glyphs,
+        glyphCaptureTruncated,
+      };
+    });
+  });
+}
+type IncomingHeader = Awaited<ReturnType<typeof measureIncomingHeader>>;
+type IncomingHeaderObservation = { phase: string; outerOpen: boolean; header: IncomingHeader };
+async function observeIncomingHeader(
+  row: Locator,
+  phase: string,
+): Promise<IncomingHeaderObservation> {
+  const header = await measureIncomingHeader(row);
+  const outerOpen =
+    (await row.locator(":scope > .incoming-transfer-details").getAttribute("open")) !== null;
+  return { phase, outerOpen, header };
+}
+function assertStableIncomingHeader(before: IncomingHeader, after: IncomingHeader) {
+  assert.deepEqual(
+    after.map((part) => part.selector),
+    before.map((part) => part.selector),
+  );
+  for (const selector of [".incoming-transfer-from", ".incoming-transfer-amount"]) {
+    const part = before.find((candidate) => candidate.selector === selector);
+    assert.ok(
+      part && part.width > 1 && part.height > 1 && part.glyphs.some((glyph) => glyph.ranges.length),
+      `Visible incoming text is measured for ${selector}`,
+    );
+  }
+  for (const [index, part] of after.entries()) {
+    const original = before[index];
+    assert.ok(original);
+    for (const dimension of ["top", "left", "width", "height"] as const)
+      assert.ok(
+        Math.abs(part[dimension] - original[dimension]) <= 0.5,
+        `Incoming disclosure preserves header ${dimension}: ${part.selector}`,
+      );
+    assert.equal(original.glyphCaptureTruncated, false);
+    assert.equal(part.glyphCaptureTruncated, false);
+    assert.equal(part.glyphs.length, original.glyphs.length, "Incoming text nodes stay mounted");
+    for (const [glyphIndex, glyph] of part.glyphs.entries()) {
+      const previous: IncomingHeader[number]["glyphs"][number] | undefined =
+        original.glyphs[glyphIndex];
+      assert.ok(previous);
+      for (const captured of [previous, glyph]) {
+        assert.equal(captured.textClipped, false);
+        assert.ok(captured.ranges.length > 0, "Incoming text has a visible range");
+        assert.equal(captured.rangeCount, captured.ranges.length);
+        for (const range of captured.ranges) {
+          assert.ok(
+            Object.values(range).every(Number.isFinite),
+            "Incoming text coordinates are finite",
+          );
+          assert.ok(range.width > 0 && range.height > 0);
+        }
+      }
+      const { ranges: previousRanges, ...previousText } = previous;
+      const { ranges, ...text } = glyph;
+      assert.deepEqual(text, previousText, "Incoming text, font and clipping stay fixed");
+      for (const [rangeIndex, range] of ranges.entries()) {
+        const previousRange = previousRanges[rangeIndex];
+        assert.ok(previousRange);
+        for (const dimension of ["top", "left", "width", "height"] as const)
+          assert.ok(
+            Math.abs(range[dimension] - previousRange[dimension]) <= 0.5,
+            `Incoming disclosure preserves glyph ${dimension}: ${part.selector}`,
+          );
+      }
+    }
+  }
+}
+
 async function checkIncomingData(
   page: Page,
   row: Locator,
@@ -408,6 +584,7 @@ async function checkIncomingData(
   ledger: readonly unknown[],
   evidence: readonly unknown[],
   wallet: readonly unknown[],
+  headerEvidence: IncomingHeaderObservation[],
 ) {
   const outer = row.locator(":scope > .incoming-transfer-details");
   const outerSummary = outer.locator(":scope > summary");
@@ -430,29 +607,13 @@ async function checkIncomingData(
   const retainedSummary = await summary.elementHandle();
   assert.ok(retainedHash && retainedSummary);
   const exactHash = await hash.inputValue();
-  const measure = () =>
-    row.evaluate((item) => {
-      const card = item.getBoundingClientRect();
-      return [
-        ".incoming-transfer-summary",
-        ".incoming-transfer-from",
-        ".incoming-transfer-amount",
-        ".incoming-transfer-summary > time",
-        ".incoming-transfer-chevron",
-      ].map((selector) => {
-        const rect = item.querySelector(selector)?.getBoundingClientRect();
-        if (!rect) throw new Error(`Missing incoming header part: ${selector}`);
-        return {
-          top: rect.top - card.top,
-          left: rect.left - card.left,
-          width: rect.width,
-          height: rect.height,
-        };
-      });
-    });
-  const beforeHeader = await measure();
-  const stableHeader = async () => {
-    const after = await measure();
+  const beforeObservation = await observeIncomingHeader(row, "outer-open-data-closed");
+  headerEvidence.push(beforeObservation);
+  const beforeHeader = beforeObservation.header;
+  const stableHeader = async (phase: string) => {
+    const observation = await observeIncomingHeader(row, phase);
+    headerEvidence.push(observation);
+    const after = observation.header;
     after.forEach((part, index) => {
       const previous = beforeHeader[index];
       assert.ok(previous);
@@ -467,7 +628,7 @@ async function checkIncomingData(
   });
   await revealIncomingData(page, row);
   assert.equal(await hash.inputValue(), exactHash);
-  await stableHeader();
+  await stableHeader("data-open");
   await waitIncomingCaptureSettlement(page, row, true);
   await page.screenshot({
     path: resolve(screenshotDirectory, `${label}-data.png`),
@@ -476,6 +637,7 @@ async function checkIncomingData(
   await outerSummary.focus();
   await page.keyboard.press("Enter");
   assert.equal(await outer.getAttribute("open"), null);
+  headerEvidence.push(await observeIncomingHeader(row, "outer-closed-preserving-data"));
   assert.notEqual(
     await data.getAttribute("open"),
     null,
@@ -484,7 +646,7 @@ async function checkIncomingData(
   await outerSummary.focus();
   await page.keyboard.press("Enter");
   assert.notEqual(await data.getAttribute("open"), null);
-  await stableHeader();
+  await stableHeader("outer-reopened-preserving-data");
   await summary.focus();
   await page.keyboard.press("Enter");
   assert.equal(await data.getAttribute("open"), null);
@@ -499,10 +661,11 @@ async function checkIncomingData(
   );
   assert.equal(await retainedHash.evaluate((node) => node.isConnected), true);
   assert.equal(await retainedSummary.evaluate((node) => node === document.activeElement), true);
-  await stableHeader();
+  await stableHeader("data-reclosed");
   assert.equal(await page.evaluate(() => localStorage.getItem("safu.safe-activity.v1")), storage);
   assert.deepEqual({ ledger: [...ledger], evidence: [...evidence], wallet: [...wallet] }, before);
   await revealIncomingData(page, row);
+  headerEvidence.push(await observeIncomingHeader(row, "data-restored-open"));
 }
 
 async function assertNoHorizontalOverflow(page: Page, label: string) {
@@ -608,6 +771,7 @@ try {
             : {},
         );
         const ledger: { method: string; path: string }[] = [];
+        const incomingHeaderEvidence: IncomingHeaderObservation[] = [];
         const evidenceLedger: { method: string; path: string }[] = [];
         const completeEvidence: Array<() => void> = [];
         const evidenceComplete = [0, 1].map(
@@ -1143,11 +1307,18 @@ try {
             .first()
             .locator(":scope > .incoming-transfer-details");
           const firstSummary = firstDetails.locator(":scope > summary");
+          const firstIncomingRow = page.getByTestId("incoming-transfer-row").first();
+          incomingHeaderEvidence.push(
+            await observeIncomingHeader(firstIncomingRow, "outer-closed-before-first-open"),
+          );
           await firstSummary.focus();
           await page.keyboard.press("Enter");
           assert.equal(
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
             true,
+          );
+          incomingHeaderEvidence.push(
+            await observeIncomingHeader(firstIncomingRow, "outer-first-open"),
           );
           await checkIncomingData(
             page,
@@ -1156,6 +1327,7 @@ try {
             ledger,
             evidenceLedger,
             wallet,
+            incomingHeaderEvidence,
           );
           assert.match(await firstDetails.innerText(), /Exact raw value/);
           await firstSummary.focus();
@@ -1164,16 +1336,25 @@ try {
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
             false,
           );
+          incomingHeaderEvidence.push(
+            await observeIncomingHeader(firstIncomingRow, "outer-reclosed-after-helper"),
+          );
           await firstSummary.locator(".incoming-transfer-chevron").click();
           assert.equal(
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
             true,
+          );
+          incomingHeaderEvidence.push(
+            await observeIncomingHeader(firstIncomingRow, "outer-chevron-open"),
           );
           await firstSummary.focus();
           await page.keyboard.press("Enter");
           assert.equal(
             await firstDetails.evaluate((item) => (item as HTMLDetailsElement).open),
             false,
+          );
+          incomingHeaderEvidence.push(
+            await observeIncomingHeader(firstIncomingRow, "outer-final-closed"),
           );
           assert.equal(new URL(page.url()).pathname, `${base}/transactions/history`);
           assert.equal(ledger.length, before, "native row disclosure makes no request");
@@ -1666,6 +1847,17 @@ try {
             geometry.summary && geometry.summary.height >= 44,
             "native summary target height",
           );
+        const initialIncomingHeader = incomingHeaderEvidence[0];
+        if (initialIncomingHeader) {
+          assert.equal(initialIncomingHeader.outerOpen, false, "Measure before the first opening");
+          assert.equal(
+            incomingHeaderEvidence[1]?.outerOpen,
+            true,
+            "Measure the actual first opening",
+          );
+          for (const observation of incomingHeaderEvidence)
+            assertStableIncomingHeader(initialIncomingHeader.header, observation.header);
+        }
         reports.push({
           engine,
           mode,
@@ -1675,6 +1867,18 @@ try {
           wallet,
           ...(geometry ? { geometry } : {}),
           ...(sourceSummary ? { sourceSummary } : {}),
+          ...(initialIncomingHeader
+            ? {
+                incomingHeaderEvidence: {
+                  baselinePhase: initialIncomingHeader.phase,
+                  initialClosedToOpenedObserved:
+                    initialIncomingHeader.outerOpen === false &&
+                    incomingHeaderEvidence[1]?.outerOpen === true,
+                  glyphStabilityChecked: true,
+                  states: incomingHeaderEvidence,
+                },
+              }
+            : {}),
         });
         await context.close();
       }, Promise.resolve());
