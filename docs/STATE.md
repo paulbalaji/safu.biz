@@ -10,20 +10,44 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #274](https://github.com/paulbalaji/safu.biz/pull/274), source `ae9add7500443d14b97583908d3b8b961801621f`, main `095f5a9823fb83a99b0a878835bb22e81139114d`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #274](https://github.com/paulbalaji/safu.biz/pull/274), main `095f5a9823fb83a99b0a878835bb22e81139114d`, tree `882c2c961ccc500f0f88efc89d766afa615c9fd8`, Worker `fbf6394f-c211-4771-90ac-0aef0a824343` at 100% traffic. |
+| CI baseline | [PR #276](https://github.com/paulbalaji/safu.biz/pull/276), source `786836592857ca7676a0963d690aa90cf692e932`, main `737bb2d87bc407506f7ed227568a1ff007ff8ae2`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #276](https://github.com/paulbalaji/safu.biz/pull/276), main `737bb2d87bc407506f7ed227568a1ff007ff8ae2`, tree `e1f5f66ecde77733d4028965ddc26a6739c66588`, Worker `f3aa800f-77c4-429b-8e81-001aea6c73d9` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Review export layout
+### Smoke server readiness
+
+App smoke lets the local Worker bind port zero and accepts its actual loopback
+origin through the existing strict IPC protocol. One thirty-second deadline
+covers readiness and the original health check. It reuses the bounded process
+cleanup helper and attempts browser, Worker, Anvil and temporary-directory
+cleanup even if an earlier cleanup step rejects.
+
+The thirteen readiness cases, original full app smoke and original native-batch
+consumer passed locally. Required checks and a forced build passed. This changes
+test startup and cleanup; production behavior is unchanged. The earlier CI bind
+collision's owner remains unknown, and a successful retry did not diagnose it.
+Independent actual review, final source CI and merged-main CI remain separate
+gates for this follow-up.
+
+### Closed release #276: full-width Review exports
 
 The compact Review approvals rail keeps transaction and approval-file exports in
 full-width rows, including on wide displays. Standalone approval collections
 retain their existing responsive layout. Labels, keyboard navigation, downloads,
-validation and authorization are unchanged. Fresh browser and delivery checks
-remain separate from this presentation change.
+validation and authorization are unchanged. Both original full quorum campaigns
+passed, including nine standalone lifecycle cases per engine. Independent review
+verified all 34 image pins and personally viewed eight current frames.
 
-### Native retained-record recovery
+All sixteen source and sixteen distinct main checks passed; the forced merged
+build matched all 731 source and 302 runtime entries. One App deployment and no
+Marketing deployment followed. All 158 live GETs passed, including 140 exact
+assets across four origins. Protected settings, fixed-expiry behavior and disabled
+Native/API/publisher routes were preserved. Independent operational review passed,
+with eighteen saved process identities/groups freshly absent. Physical devices
+and complete Safe workflow parity remain separate gates.
+
+### Closed release #275: Native retained-record recovery
 
 The experimental CLI `native-get` reads one complete retained record from an
 explicit owned loopback service. Shared Core validates its canonical identity,
@@ -35,9 +59,13 @@ Three CLI reads emitted 2,898 bytes total, matched the exact SQL records and add
 zero RPCs. The original list and pagination profiles separately passed. Required
 checks, 5,225 Vitest tests, thirteen Node checks and a forced build passed. All
 24 CLI output files were verified, including eighteen unchanged existing files;
-App and Marketing outputs remain byte-identical to #274. Independent actual
-review, CI and release delivery remain separate gates. Production Native/API
-routes and publishers stay off.
+App and Marketing outputs were byte-identical to #274 at that release.
+Independent source and actual reviews passed. All sixteen source and sixteen
+distinct main checks passed; the forced merged build matched all 731 source and
+302 runtime entries. No App or Marketing deployment or fresh provider readback
+was performed for #275. The initial smoke-server bind failure and successful
+single-job retry remain distinct evidence; the collision owner is unknown.
+Production Native/API routes and publishers stay off.
 
 ### Closed release #274: saved transactions inbox
 
