@@ -1818,10 +1818,29 @@ async function hoverPaint(row: Locator, selector: string) {
   return row.evaluate((element, controlSelector) => {
     const control = element.querySelector(controlSelector);
     if (!control) throw new Error("Missing History hover control");
+    const style = getComputedStyle(control),
+      bounds = control.getBoundingClientRect(),
+      rowBounds = element.getBoundingClientRect();
     return {
       rowFill: getComputedStyle(element).backgroundColor,
-      controlFill: getComputedStyle(control).backgroundColor,
+      controlFill: style.backgroundColor,
       border: getComputedStyle(element).borderTopColor,
+      textDecoration: style.textDecorationLine,
+      controlText: (control.textContent ?? "").trim().slice(0, 256),
+      controlTextUTF16Length: (control.textContent ?? "").trim().length,
+      href: control.getAttribute("href"),
+      bounds: {
+        top: bounds.top - rowBounds.top,
+        left: bounds.left - rowBounds.left,
+        width: bounds.width,
+        height: bounds.height,
+      },
+      font: {
+        family: style.fontFamily,
+        size: style.fontSize,
+        weight: style.fontWeight,
+        lineHeight: style.lineHeight,
+      },
     };
   }, selector);
 }
@@ -2053,6 +2072,7 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
                   kind === "incoming"
                     ? ".incoming-transfer-chevron"
                     : ".safe-activity-details-toggle",
+                  kind === "incoming" ? ".incoming-transfer-amount > a" : ".safe-activity-nonce",
                 ],
                 async (control) => {
                   await page.mouse.move(0, 0);
@@ -2064,7 +2084,15 @@ async function runMixedHistoryCampaign(activeBrowser: Browser) {
                   measurements.push({
                     scenario: scenario.name,
                     theme,
-                    hover: { kind, control, before, after },
+                    hover: {
+                      kind,
+                      control,
+                      before,
+                      after,
+                      textDecorationChanged: before.textDecoration !== after.textDecoration,
+                      underlineObservedAfter: after.textDecoration.includes("underline"),
+                      decorationEvidenceOnly: true,
+                    },
                   });
                   assert.equal(after.rowFill, before.rowFill, "Hover preserves the row fill");
                   assert.equal(
