@@ -1520,10 +1520,10 @@ async function runChecks() {
     await page.getByTestId("review-data").focus();
     const keyboard: (string | null)[] = [];
     const expectedKeyboard = [
-      "export-proposal",
       "review-account-refresh",
       "execution-connect-wallet",
       "execution-details-summary",
+      "export-proposal",
       "Add approval files or view owners",
       "approval-files",
       "Current owners (2)",
@@ -1568,15 +1568,6 @@ async function runChecks() {
     async function focusRefreshFromFields() {
       await page.getByTestId("review-data").focus();
       await page.keyboard.press(forwardTab);
-      if (await page.getByTestId("export-proposal").isEnabled()) {
-        assert.equal(
-          await page
-            .getByTestId("export-proposal")
-            .evaluate((node) => node === document.activeElement),
-          true,
-        );
-        await page.keyboard.press(forwardTab);
-      }
       assert.equal(
         await refreshControl.evaluate(
           (node) => node === document.activeElement && node.matches(":focus-visible"),

@@ -10,12 +10,21 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #265](https://github.com/paulbalaji/safu.biz/pull/265), source `ae5a2b22f1ed72ee46a7000e4be5bd1f9b815d70`, main `84dbda611b4335355345964bc9a3a2aac4921e4b`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #266](https://github.com/paulbalaji/safu.biz/pull/266), source `519d6fcd8f03e7b9767da1f8efb5362ecdb37fb3`, main `ce3b2866967221ffbfb8399210ed3b49d2d9474e`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #265](https://github.com/paulbalaji/safu.biz/pull/265), main `84dbda611b4335355345964bc9a3a2aac4921e4b`, tree `2ddbb5960d64b4670ec8b95e0b80bed18949772b`, Worker `870b630c-5544-480c-90b6-4f439c428b9d` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Consumed-nonce write refusal under qualification
+### Review proposal handoff under qualification
+
+Review exposes the existing bare proposal download in Approvals while keeping
+signed fields collapsed. The same canonical payload, filename, action ID and
+handler are retained; collected approval exports remain distinct. The action is
+quiet and retains a 44-pixel target. Independent source review passed; current
+Review/Quorum/token browser checks, actual file download, selected visual review
+and final release gates remain pending.
+
+### Closed release #266: consumed-nonce write refusal
 
 An optional owned Geth/SafeL2 1.3 profile checks ordinary SDK confirmation and
 proposal writes after actual nonce consumption, including after restart. The
@@ -30,8 +39,12 @@ Independent saved-result review passed. One exact receipt-indexing response
 exercised the existing bounded setup handler and was followed by a successful
 same-hash receipt poll without resubmission; the original run had no marker.
 All fourteen recorded process identities and same-numbered groups closed.
-Final source/CI gates remain pending. This does not change App polling or enable
-pending/history compatibility routes.
+Final checks, all sixteen source and sixteen distinct main checks and forced
+builds passed. The merged build matched all 727 source files and 300 runtime
+output roles, and every runtime output matched delivered #265. No App or
+Marketing deployment or production readback was performed; live evidence remains
+dated #265. This does not change App polling or enable pending/history
+compatibility routes. Production Native/API routes and publishers remain off.
 
 ### Closed release #265: quieter Send recipient contact action
 
