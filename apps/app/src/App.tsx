@@ -200,6 +200,7 @@ import { SafePicker } from "./components/SafePicker.js";
 import { Contacts, type ContactsSession } from "./components/Contacts.js";
 import { contactSchema, loadContacts, type Contact } from "./contacts.js";
 import { ContactPickerButton } from "./components/ContactPicker.js";
+import { SendAssetPicker } from "./components/SendAssetPicker.js";
 import { ReviewExitDialog } from "./components/ReviewExitDialog.js";
 import { NativeBatchReview, NativeBatchProof } from "./components/NativeBatch.js";
 import { SafeGovernance, SafeGovernanceReview } from "./components/SafeGovernance.js";
@@ -6672,44 +6673,29 @@ export function App() {
               </p>
               <form className="flow-surface send-form" onSubmit={compose}>
                 {sendAssets.length > 0 && (
-                  <>
-                    <label htmlFor="send-asset">Asset</label>
-                    <select
-                      id="send-asset"
-                      data-testid="send-asset"
-                      value={sendToken?.token ?? "native"}
-                      disabled={busy || walletBusy}
-                      onChange={(event) => {
-                        const selected =
-                          event.target.value === "native"
-                            ? undefined
-                            : sendAssets.find((token) => token.token === event.target.value);
-                        if (event.target.value !== "native" && !selected) return;
-                        invalidate(true);
-                        clearProposal();
-                        setInspection(undefined);
-                        setSendAgainPrefill(undefined);
-                        setSendToken(selected);
-                        setDraft((previous) => ({ to: previous.to, amount: "", data: "0x" }));
-                      }}
-                    >
-                      <option value="native">
-                        {selectedChain?.nativeCurrencySymbol ?? "Native currency"}
-                      </option>
-                      {sendAssets.map((token) => (
-                        <option value={token.token} key={token.token}>
-                          {token.symbol ?? "Token"} · {short(token.token)}
-                        </option>
-                      ))}
-                    </select>
-                  </>
-                )}
-                {sendToken && (
-                  <div className="token-send-asset" data-testid="send-token-context">
-                    <span className="eyebrow">TOKEN</span>
-                    <strong>{sendToken.symbol ?? "Token transfer"}</strong>
-                    <code>{sendToken.token}</code>
-                  </div>
+                  <SendAssetPicker
+                    key={`${safe?.chainId}:${safe?.safe}`}
+                    chainId={safe?.chainId ?? Number(chainId)}
+                    safe={safe?.safe ?? address}
+                    assets={sendAssets}
+                    value={sendToken?.token ?? "native"}
+                    nativeCurrency={selectedChain}
+                    nativeBalance={balanceState === "ready" ? balance : undefined}
+                    disabled={busy || walletBusy}
+                    onSelect={(value) => {
+                      const selected =
+                        value === "native"
+                          ? undefined
+                          : sendAssets.find((token) => token.token === value);
+                      if (value !== "native" && !selected) return;
+                      invalidate(true);
+                      clearProposal();
+                      setInspection(undefined);
+                      setSendAgainPrefill(undefined);
+                      setSendToken(selected);
+                      setDraft((previous) => ({ to: previous.to, amount: "", data: "0x" }));
+                    }}
+                  />
                 )}
                 {sendAgainPrefill && (
                   <>

@@ -263,21 +263,6 @@
 .track-token-form .field-note {
   margin-bottom: 0;
 }
-.token-send-asset {
-  margin-bottom: var(--space-6);
-  padding-bottom: var(--space-5);
-  border-bottom: 1px solid var(--border-subtle);
-}
-.token-send-asset strong {
-  display: block;
-  margin-block: var(--space-2);
-  font-size: var(--text-lg);
-  overflow-wrap: anywhere;
-}
-.token-send-asset code {
-  font: var(--text-xs) / var(--leading-normal) var(--mono);
-  overflow-wrap: anywhere;
-}
 .token-amount-input > span {
   min-width: 0;
   max-width: 40%;
