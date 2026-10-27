@@ -489,3 +489,70 @@ The original run had no such marker. Both runs include four setup connection
 attempts without a response; all 114 new-profile Worker RPCs returned HTTP 200.
 Final source/CI gates remain pending. This Mac arm64 Geth qualification is separate
 from the Linux CI consumers; no unsupported cross-platform CI command was added.
+
+### Owned retained-list continuation and stale-cursor qualification
+
+The optional `--retained-list-pagination-safe130l2` profile passed an owned run
+on 27 October 2026, separately from the original native-list regression. It uses
+the existing Anvil chain 31337, pinned official SafeL2 1.3 artifacts, ordinary
+API Kit 5.0.4 owner admissions and actual compiled `safu native-list` processes
+against the real local Worker and SQLite. No production endpoint changed.
+
+Three retained identities include two different hashes at nonce two and the
+original nonce-one record. Two explicit CLI pages establish descending nonce and
+ascending hash tie order. A genuine current-owner confirmation merge advances
+revision three to four; the old continuation returns HTTP 409 without RPC or
+retry. After the Worker restarts against the same SQLite state, three explicitly
+requested fresh pages exhaust those identities, while the old cursor still
+refuses. Three SQL checkpoints export all three full records under a test-only
+mode flag; other modes retain their existing two-row export. Canonical fields,
+original confirmations, record bytes, fixed seven-day expiry, indexes and the
+first observed post-merge alarm survive reads, refusals and restart.
+
+The SDK pending call supplies an explicit nonce-one filter and returns 501
+without an info read or chain RPC. Coverage remains `retained-native-records`.
+This does not establish pending/executed classification, complete Safe or imported
+history, next-nonce suggestions, App polling, current-quorum authority, public
+provider behavior or production readiness. The profile performs only the three
+existing singleton/proxy/setup transactions and four seven-RPC admission waves;
+it does not repeat owner removal or consumed-nonce execution qualification.
+
+The new run passed thirteen functional HTTP calls, 28 Worker RPCs, three SQL
+checkpoints, three setup transactions and ten direct children: Anvil, two Worker
+starts and seven compiled CLI invocations (five successful pages and two expected
+409 refusals). The unchanged eight-row HTTP journal splits 8+5 across Worker
+lifetimes. SQL rate charges are 8/11/12; the gateway 501 adds no charge. Physical
+RPC concurrency peaked at four and ended at zero. Aggregate RPC request and
+response bodies were 5,886 and 3,918 bytes. CLI stdout totalled 3,421 bytes;
+the complete report was 130,291 bytes. The original profile separately passed
+twelve HTTP calls, 82 Worker RPCs, three SQL checkpoints, four setup/owner-removal
+transactions, six children and three CLI invocations; its report was 335,387
+bytes. Both completed with unchanged source inputs and no reported cleanup errors.
+Independent saved-result review passed, including all 28 raw RPC responses,
+three complete SQL records, CLI page/refusal outputs and eighteen recorded process
+identities. Raw query/header/error-body and cryptographic replay limits remain
+explicit.
+
+Each CLI invocation makes one GET with the existing ten-second HTTP, 64 KiB
+transport and fifteen-second child bounds. New-mode stdout is additionally capped
+at 4 KiB per child and 32 KiB aggregate, stderr at 1 KiB and cursor files at 2 KiB.
+Existing RPC envelopes remain 64 KiB aggregate request, 64 KiB aggregate response
+and 16 KiB per response, with at most four simultaneous RPC requests. The
+120-second actor, 170-second Root supervisor, packet and cleanup limits remain.
+A new-mode-only 1 MiB report guard includes all 28 raw RPC response bodies,
+bounded CLI outputs and SQL records. Method/path/status journal evidence and
+CLI stderr establish the refusals; they do not independently capture raw query
+strings, headers or the 409 response body. Health/setup traffic remains separate.
+All other modes retain their limits and behavior.
+
+Run through the existing supervisor with a fresh report path:
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --retained-list-pagination-safe130l2
+```
+
+Separately run the original `--safe-info-safe130l2-native-list` regression.
+A named CI consumer now includes the new profile. Source and merged-main checks,
+owned evidence, deployment and production activation remain distinct gates.
+Native coordination and owner API remain disabled in production.

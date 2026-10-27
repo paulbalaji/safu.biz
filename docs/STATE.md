@@ -10,18 +10,51 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #267](https://github.com/paulbalaji/safu.biz/pull/267), source `5395e02551199fcb84e9f3d0041e873310b1056c`, main `1145d4ea480bb998ef78fa851b83841ef0ee0df6`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #267](https://github.com/paulbalaji/safu.biz/pull/267), main `1145d4ea480bb998ef78fa851b83841ef0ee0df6`, tree `b9510c2e709fbf24aa3d65ae74f7cb8ba57bd097`, Worker `89531819-7ae4-40d4-8539-915705675d8a` at 100% traffic. |
+| CI baseline | [PR #268](https://github.com/paulbalaji/safu.biz/pull/268), source `d3642a40e9f75927e4231d6131e9a8898ff73db8`, main `7d627b4f8705ff56820c544d4b691ed394625a7f`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #268](https://github.com/paulbalaji/safu.biz/pull/268), main `7d627b4f8705ff56820c544d4b691ed394625a7f`, tree `1312073f37f2a37aab69dcaa47be5762ab5e3d92`, Worker `58916b36-3d64-4d22-afd8-5e5b9f09d04f` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Recipient-first transfer review under qualification
+### Retained-list pagination under qualification
+
+A new optional owned SafeL2 1.3 profile checks the normal compiled CLI and Worker
+through three retained identities, explicit continuation pages, a real confirmation
+merge, stale-cursor refusal and restart. A test-only SQL export flag includes all
+three records; existing profiles retain their two-row export bound. The new owned run passed thirteen HTTP calls, 28 Worker RPCs, three SQL
+checkpoints, three setup transactions and ten direct children, including seven
+normal compiled CLI invocations. Its report was 130,291 bytes. The original
+profile separately passed twelve HTTP calls, 82 RPCs, three SQL checkpoints,
+four transactions and six children; its report was 335,387 bytes. Both preserved
+their source inputs and reported no cleanup failures. Local checks, all 5,187 unit
+tests and a forced build passed after two new loop diagnostics were corrected
+without changing the quality baseline. Independent actual review passed, including
+all 28 raw RPC responses, the full SQL records and eighteen saved process
+identities/groups. A named CI consumer is added; final checks and release gates
+remain pending.
+Production Native/API routes remain off. Retained listing is distinct from a
+complete Safe pending or execution index.
+
+### Closed release #268: recipient-first transfer review
 
 Native Send reviews identify their destination as Recipient; composed token
 transfer reviews place the full recipient before the token contract. Contract
-calls, delegatecalls, zero-value calls, nested calls and Activity retain Target. Address values, contact labels, transaction fields
-and advisory warnings remain unchanged. Source, browser and release gates remain
-pending.
+calls, delegatecalls, zero-value calls, nested calls and Activity retain Target.
+Full addresses, saved contact labels, advisory warnings and signed fields remain
+unchanged. Independent source review, required checks, all 5,187 unit tests and
+forced builds passed. The original Review campaigns passed in Chromium and WebKit,
+and token Send passed: 103 captures with independent review of eight current
+frames. Token reads remained 24 with peak concurrency two and the exact prior
+request multiset. All sixteen source and sixteen distinct merged-main checks
+passed; all 727 source files and 300 runtime output roles matched the merged build.
+
+App Worker `58916b36-3d64-4d22-afd8-5e5b9f09d04f` serves the release at 100%.
+Independent operational review passed: 158 operator GETs, one App deployment,
+no Marketing deployment and 140 exact static responses across four origins
+(3,419,106 bytes). Protected settings stayed unchanged. Both expired retained
+public pairs remained 404/no-store without renewal or physical-deletion claims.
+All eighteen saved process identities and same-numbered groups closed. Native/API
+routes and publishers remain off. Complete Safe parity, physical-device and
+current authorization proofs remain separate.
 
 ### Closed release #267: visible proposal handoff
 
