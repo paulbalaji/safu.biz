@@ -19,11 +19,6 @@
 .inbox-total {
   flex-shrink: 0;
 }
-.inbox-note {
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: var(--leading-normal);
-}
 .inbox-search {
   display: flex;
   align-items: center;
@@ -92,9 +87,8 @@
 .inbox-account code {
   display: block;
   width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .inbox-meaning small {
   max-width: 100%;
@@ -143,7 +137,6 @@
 }
 .inbox-coverage {
   padding-top: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
   color: var(--muted);
   font-size: var(--text-xs);
 }

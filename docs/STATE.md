@@ -10,18 +10,42 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #272](https://github.com/paulbalaji/safu.biz/pull/272), source `d2ad0e466ee0f802be316e5dcd407c861453ab3a`, main `d6d8e9ffde8088f2c9ff92d2ab200df8ff5aecfe`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #271](https://github.com/paulbalaji/safu.biz/pull/271), main `e83cab75fc1a044f20c7efff2b288ff184f5bb08`, tree `566ba10bbbbcfac974df356588e3d375c4a3405c`, Worker `e4a8badf-1f76-4c01-9c9b-abe6d07706b2` at 100% traffic. |
+| CI baseline | [PR #273](https://github.com/paulbalaji/safu.biz/pull/273), source `1fd95ca06d1b76b7d0ab11d3fc0102db8dea47ec`, main `8d1a36cf18ccdda8e2005107fd45e7849df23c01`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #273](https://github.com/paulbalaji/safu.biz/pull/273), main `8d1a36cf18ccdda8e2005107fd45e7849df23c01`, tree `87f7929bb927809dbc17e651a4f66fc2dada9c6c`, Worker `ca138176-87dc-4781-bc0d-89bfbe3b310e` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Quieter Home inbox and account selection
+### Saved transactions inbox
+
+The Home inbox describes saved transactions without claiming current pending
+status. Historical coverage and execution qualifications remain in its existing
+coverage disclosure. Rows lead with the Safe name and network; full source
+addresses remain accessible and in titles. Safes with the same display name on
+the same chain show full, wrapping addresses to distinguish them. Names are
+compared after whitespace and case normalization. Conflict and source warnings,
+search, links and import dates retain their behavior.
+
+### Closed release #273: quieter inbox and account selection
 
 Home inbox rows use a border-only hover and keyboard focus treatment without
 horizontal separators or a background fill. The Safe picker preserves the selected
 account's background while other accounts use a border-only hover. Contract
 interaction keeps its privacy and behavior guidance; input limits appear through
 validation when relevant. The existing limits and refusal behavior are unchanged.
+
+Six existing browser campaigns passed with 92 PNGs; independent review verified
+all image pins and personally inspected ten frames across engines, themes and
+widths. Required checks, 5,187 Vitest tests, thirteen Node checks and forced builds
+passed. All sixteen source and sixteen distinct main CI checks passed. Separate
+snapshots before and after the browser runs, and the merged build, matched all
+729 source and 300 runtime entries. One App deployment and no Marketing deployment
+followed. All 158 live GETs passed, including 140 exact asset responses across four
+origins. Independent source and operational reviews passed, with eighteen saved
+process identities freshly absent. Storage, secret presence, CPU and disabled
+Native/API/publisher routes remain preserved. Effective observability stays off;
+configured invocation logging is distinct. Fixed-expiry unavailability is not
+renewed retention or physical deletion. Full Safe parity and public execution
+remain separate gates.
 
 ### Early HTTP header-refusal qualification
 

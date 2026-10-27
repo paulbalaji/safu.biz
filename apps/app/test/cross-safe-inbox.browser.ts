@@ -298,7 +298,11 @@ try {
                 `/safes/1/${fixture.first.safe}/transactions/`,
               ),
             );
-            assert.ok((await firstRow.innerText()).includes(fixture.first.safe));
+            assert.equal(
+              await firstRow.locator(".inbox-account").getAttribute("title"),
+              fixture.first.safe,
+            );
+            assert.ok((await firstRow.ariaSnapshot()).includes(fixture.first.safe));
             const adminPath = buildRoute(
               safeRoute(fixture.first, "transactions", "pending", adminRow.proposal.safeTxHash),
             );

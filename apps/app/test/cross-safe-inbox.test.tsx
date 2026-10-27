@@ -327,7 +327,7 @@ describe("local cross-Safe observations", () => {
         expect(html).toContain(
           `<small class="inbox-secondary" title="${secondary}">${secondary}</small>`,
         );
-        expect(html).toContain("Pending when imported");
+        expect(html).toContain("Queue status may have changed since import");
         expect(JSON.stringify(store)).toBe(before);
         expect(onOpen).not.toHaveBeenCalled();
         expect(fetcher).not.toHaveBeenCalled();
@@ -354,6 +354,59 @@ describe("local cross-Safe observations", () => {
     expect(html).toContain("Incomplete or malformed calldata");
     expect(html).not.toContain("decoded calls");
   });
+  it.each([
+    { label: "distinct names", names: ["Treasury Main", "Operations"], showAddress: false },
+    { label: "whitespace aliases", names: ["Treasury Main", "Treasury  Main"], showAddress: true },
+    { label: "same address fragments", names: ["Treasury", "treasury"], showAddress: true },
+  ] as const)("keeps exact source identity for $label", ({ names, showAddress }) => {
+    const safes = [
+      "0x1111000000000000000000000000000000001111",
+      "0x1111000000000000000000000000000000011111",
+    ] as const;
+    const bookmarks = safes.map((safe, index) => {
+      const name = names[index];
+      if (name === undefined) throw new Error("Missing test Safe label");
+      return { ...inboxBookmark(index), id: `1:${safe}`, safe, name };
+    });
+    const { store } = inboxStore(
+      bookmarks.map((bookmark) => inboxPage(bookmark, [inboxRow(bookmark)])),
+    );
+    const before = JSON.stringify(store);
+    const onOpen = vi.fn();
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    try {
+      const html = renderToStaticMarkup(
+        <CrossSafeInbox
+          bookmarks={bookmarks}
+          accounts={store.accounts}
+          chains={chains}
+          unavailable={false}
+          onOpen={onOpen}
+        />,
+      );
+      const accounts = html
+        .split('<span class="inbox-account"')
+        .slice(1)
+        .map((block) => block.split('<span class="inbox-meaning">')[0] ?? "");
+      expect(accounts).toHaveLength(2);
+      for (const [index, account] of accounts.entries()) {
+        const safe = safes[index];
+        expect(account).toContain(`title="${safe}"`);
+        expect(account).toContain(`<span class="sr-only">${safe}</span>`);
+        const visible = [...account.matchAll(/<code aria-hidden="true">([^<]+)<\/code>/g)].map(
+          (match) => match[1],
+        );
+        expect(visible).toEqual(showAddress ? [safe] : []);
+        expect(html).toContain(`/safes/1/${safe}/transactions/`);
+      }
+      expect(JSON.stringify(store)).toBe(before);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it("shows source-qualified links and hides stale arrays when storage is unavailable", () => {
     const fixture = inboxFixture();
     const props = {
@@ -365,7 +418,7 @@ describe("local cross-Safe observations", () => {
     };
     const html = renderToStaticMarkup(<CrossSafeInbox {...props} />);
     expect(html.match(/data-testid="inbox-row"/g)).toHaveLength(12);
-    expect(html).toContain("Pending when imported");
+    expect(html).toContain("Queue status may have changed since import");
     expect(html).toContain("2 proposals at this nonce");
     expect(html).toContain("No snapshot");
     expect(html).toContain("Partial snapshot");
@@ -374,7 +427,7 @@ describe("local cross-Safe observations", () => {
     const unavailable = renderToStaticMarkup(<CrossSafeInbox {...props} unavailable />);
     expect(unavailable).toContain("Saved snapshots unavailable");
     expect(unavailable).not.toContain('data-testid="inbox-row"');
-    expect(unavailable).not.toContain("No pending rows");
+    expect(unavailable).not.toContain("No transactions in saved queue snapshots");
     expect(props.onOpen).not.toHaveBeenCalled();
   });
 });
