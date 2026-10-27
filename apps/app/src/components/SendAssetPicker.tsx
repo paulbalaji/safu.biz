@@ -167,6 +167,12 @@ function AssetDialog({
     close();
   }
   function navigate(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
     if (event.target === search.current && event.key === "Enter") {
       event.preventDefault();
       list.current?.querySelector<HTMLButtonElement>("button")?.focus();
