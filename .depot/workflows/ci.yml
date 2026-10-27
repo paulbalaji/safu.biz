@@ -109,6 +109,9 @@ jobs:
       - name: Qualify API Kit fresh Safe info across owner removal and restart
         timeout-minutes: 3
         run: SAFU_NATIVE_OWNED_CHAIN_REPORT="$RUNNER_TEMP/safu-native-safe-info.json" node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info
+      - name: Qualify API Kit SafeL2 1.3 info across owner removal and restart
+        timeout-minutes: 3
+        run: SAFU_NATIVE_OWNED_CHAIN_REPORT="$RUNNER_TEMP/safu-native-safe-info-safe130l2.json" node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info-safe130l2
       - name: Qualify external upload deadlines through the explicit local Wrangler profile
         timeout-minutes: 3
         run: pnpm exec tsx apps/service/test/native-coordination.worker-smoke.ts --external-body-qualification

@@ -50,7 +50,19 @@ import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
-const safeInfoProfile = process.argv[2] === "--safe-info";
+const safe130L2InfoProfile = process.argv[2] === "--safe-info-safe130l2";
+const safeInfoProfile = process.argv[2] === "--safe-info" || safe130L2InfoProfile;
+const expectedSafeVersion = safe130L2InfoProfile ? "1.3.0" : "1.5.0";
+const safe130L2Artifacts = {
+  Safe: {
+    path: "contracts/artifacts/safe-1.3.0/GnosisSafeL2.json",
+    sha256: "1e0b8f7e373a4e0568375a4038edd48dbc1611a2f8d8ddb556c7c3032a6fdeea",
+  },
+  SafeProxy: {
+    path: "contracts/artifacts/safe-1.3.0/GnosisSafeProxy.json",
+    sha256: "c471f8d4ab81d290c7872cae0c8d1ac55fb5e47476f6e01225b8bcfa07421ddf",
+  },
+};
 assert.equal(process.argv.length, safeInfoProfile || confirmationHistoryProfile ? 3 : 2);
 const maximumFunctional = safeInfoProfile ? 9 : confirmationHistoryProfile ? 7 : 4;
 const maximumWorkerRpc = safeInfoProfile ? 82 : 14;
@@ -83,8 +95,12 @@ const wranglerEntry = join(wranglerRoot, "wrangler-dist/cli.js");
 const inputFiles = [
   "apps/service/test/native-coordination.worker.ts",
   "apps/service/test/native-coordination-owned-chain.fixture.mjs",
-  "contracts/artifacts/safe-1.5.0/Safe.json",
-  "contracts/artifacts/safe-1.5.0/SafeProxy.json",
+  ...(safe130L2InfoProfile
+    ? Object.values(safe130L2Artifacts).map((artifact) => artifact.path)
+    : [
+        "contracts/artifacts/safe-1.5.0/Safe.json",
+        "contracts/artifacts/safe-1.5.0/SafeProxy.json",
+      ]),
   "pnpm-lock.yaml",
 ];
 async function snapshot() {
@@ -343,9 +359,13 @@ try {
     return receipt;
   }
   async function deploy(file, args = []) {
-    const artifact = artifactSchema.parse(
-      JSON.parse(await readFile(join(root, `contracts/artifacts/safe-1.5.0/${file}.json`), "utf8")),
+    const selected = safe130L2InfoProfile ? safe130L2Artifacts[file] : undefined;
+    if (safe130L2InfoProfile) assert(selected, "Only the two fixed official SafeL2 artifacts");
+    const bytes = await readFile(
+      join(root, selected?.path ?? `contracts/artifacts/safe-1.5.0/${file}.json`),
     );
+    if (selected) assert.equal(digest(bytes), selected.sha256);
+    const artifact = artifactSchema.parse(JSON.parse(bytes.toString("utf8")));
     const receipt = await mined(
       await wallet.deployContract({
         abi: args.length ? parseAbi(["constructor(address singleton)"]) : [],
@@ -578,7 +598,7 @@ try {
         }),
       );
     }
-    assert.equal(values.get("VERSION"), "1.5.0");
+    assert.equal(values.get("VERSION"), expectedSafeVersion);
     assert.equal(values.get("nonce").toString(), expectedState.nonce);
     assert.deepEqual(values.get("getOwners"), expectedState.owners);
     assert.equal(values.get("getThreshold"), 2n);
@@ -669,7 +689,7 @@ try {
         functionName: call.functionName,
         data: row.result,
       });
-      if (call.functionName === "VERSION") assert.equal(value, "1.5.0");
+      if (call.functionName === "VERSION") assert.equal(value, expectedSafeVersion);
       else if (call.functionName === "nonce") assert.equal(value.toString(), state.nonce);
       else if (call.functionName === "getOwners") assert.deepEqual(value, state.owners);
       else if (call.functionName === "getThreshold") assert.equal(value, BigInt(state.threshold));
@@ -720,7 +740,7 @@ try {
       modules: [],
       fallbackHandler: zeroAddress,
       guard: zeroAddress,
-      version: "1.5.0",
+      version: expectedSafeVersion,
     });
     functional.push(infoHttp);
     safeInfoReads.push({ label, value, decodedObjectBytes: bytes });
@@ -827,7 +847,7 @@ try {
     }),
     "removeOwner nonce0",
   );
-  assertSafeExecutionReceipt(governance, "1.5.0", removalReceipt);
+  assertSafeExecutionReceipt(governance, expectedSafeVersion, removalReceipt);
   const current = serializeSafeState(await readSafeState({ chainId: 31337, safe }, client));
   assert.equal(current.nonce, "1");
   assert.equal(current.threshold, 2);
@@ -971,8 +991,9 @@ try {
   stop.signal.throwIfAborted();
   report = {
     passed: true,
-    qualification:
-      "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
+    qualification: safe130L2InfoProfile
+      ? "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official SafeL2 1.3.0/Anvil31337 current-info profile. Real removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. No Geth/trace-detail, production activation, public-chain/physical-wallet/provider, atomic finality/current-quorum authority or complete STS compatibility claim."
+      : "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
     ...(confirmationHistoryProfile
       ? {
           profile: "retained-confirmation-history",
@@ -983,7 +1004,7 @@ try {
       : {}),
     ...(safeInfoProfile
       ? {
-          profile: "safe-info",
+          profile: safe130L2InfoProfile ? "safe-info-safe130l2" : "safe-info",
           safeInfoReads,
           safeInfoDecodedBytes,
           safeInfoScope:
