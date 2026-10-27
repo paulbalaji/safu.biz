@@ -11,6 +11,7 @@ import { NATIVE_COORDINATION_NAME } from "../src/native-coordination-http.js";
 interface FixtureBindings extends NativeWorkerBindings {
   FIXTURE_OFFSET: string;
   FIXTURE_BODY_DIAGNOSTIC?: string;
+  FIXTURE_EARLY_REFUSAL_QUALIFICATION?: string;
   FIXTURE_INGRESS_DIAGNOSTIC?: string;
   FIXTURE_INTERNAL_BODY_QUALIFICATION?: string;
   FIXTURE_MAX_ADMISSION?: string;
@@ -62,9 +63,10 @@ class BodyTrace {
   }
 }
 const workerTrace = new BodyTrace();
-function uploadLabel(request: Request): Upload | undefined {
+function uploadLabel(request: Request, earlyRefusal = false): Upload | undefined {
   if (request.method !== "POST") return;
   const contentType = request.headers.get("content-type");
+  if (earlyRefusal && contentType === "text/plain; fixture=B") return "B";
   return contentType === "application/json; fixture=A"
     ? "A"
     : contentType === "application/json; fixture=B"
@@ -119,12 +121,14 @@ export class NativeCoordinationLocal extends NativeCoordination {
   private readonly bodyTrace = new BodyTrace();
   private readonly bodyDiagnostic: boolean;
   private readonly maximumAdmission: boolean;
+  private readonly earlyRefusalQualification: boolean;
   private readonly ownerChainQualification: boolean;
   private readonly ownerChainPaginationQualification: boolean;
   constructor(ctx: DurableObjectState, env: FixtureBindings) {
     super(ctx, env, { now: () => Date.now() + Number(env.FIXTURE_OFFSET) });
     this.bodyDiagnostic = env.FIXTURE_BODY_DIAGNOSTIC === "1";
     this.maximumAdmission = env.FIXTURE_MAX_ADMISSION === "1";
+    this.earlyRefusalQualification = env.FIXTURE_EARLY_REFUSAL_QUALIFICATION === "1";
     this.ownerChainQualification = env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1";
     this.ownerChainPaginationQualification =
       this.ownerChainQualification && env.FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION === "1";
@@ -154,6 +158,34 @@ export class NativeCoordinationLocal extends NativeCoordination {
           : [],
         timingSafeEqual: typeof crypto.subtle.timingSafeEqual === "function",
         signals: this.signals,
+        ...(this.earlyRefusalQualification
+          ? {
+              earlyRefusal: {
+                meta: tables.length
+                  ? this.ctx.storage.sql
+                      .exec(
+                        "SELECT revision,records,bytes,scopes FROM native_coordination_meta WHERE id=1",
+                      )
+                      .toArray()
+                  : [],
+                proposals: tables.length
+                  ? this.ctx.storage.sql
+                      .exec("SELECT COUNT(*) AS count FROM native_coordination_proposals")
+                      .toArray()
+                  : [],
+                scopes: tables.length
+                  ? this.ctx.storage.sql
+                      .exec("SELECT COUNT(*) AS count FROM native_coordination_scopes")
+                      .toArray()
+                  : [],
+                rate: tables.length
+                  ? this.ctx.storage.sql
+                      .exec("SELECT start,count FROM native_http_rate WHERE id=1")
+                      .toArray()
+                  : [],
+              },
+            }
+          : {}),
         ...(this.maximumAdmission
           ? {
               physicalDatabaseBytes: this.ctx.storage.sql.databaseSize,
@@ -200,7 +232,9 @@ export class NativeCoordinationLocal extends NativeCoordination {
           : {}),
       });
     }
-    const upload = this.bodyDiagnostic ? uploadLabel(request) : undefined;
+    const upload = this.bodyDiagnostic
+      ? uploadLabel(request, this.earlyRefusalQualification)
+      : undefined;
     if (upload) {
       this.bodyTrace.add(upload, "do-entry");
       observeBody(request, upload, this.bodyTrace);
@@ -322,7 +356,10 @@ export default {
       return observed;
     }
     if (!path.startsWith("/api/native/")) return gateway.fetch(request, env);
-    const upload = env.FIXTURE_BODY_DIAGNOSTIC === "1" ? uploadLabel(request) : undefined;
+    const upload =
+      env.FIXTURE_BODY_DIAGNOSTIC === "1"
+        ? uploadLabel(request, env.FIXTURE_EARLY_REFUSAL_QUALIFICATION === "1")
+        : undefined;
     if (upload) workerTrace.add(upload, "worker-entry");
     workerSignals.started++;
     const aborted = () => {
@@ -341,7 +378,10 @@ export default {
                   const target = namespace.getByName(name);
                   return {
                     async fetch(forwarded: Request) {
-                      const forwardedUpload = uploadLabel(forwarded);
+                      const forwardedUpload = uploadLabel(
+                        forwarded,
+                        env.FIXTURE_EARLY_REFUSAL_QUALIFICATION === "1",
+                      );
                       if (forwardedUpload) workerTrace.add(forwardedUpload, "stub-start");
                       try {
                         const response = await target.fetch(forwarded);

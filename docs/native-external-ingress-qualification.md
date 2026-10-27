@@ -392,3 +392,42 @@ the result. This qualifies the configured local request-signal/reset path, not
 public ingress/proxies, arbitrary providers or production activation. Native
 coordination and compatibility remain disabled; maximum-workload and billed
 resource/cost, security/configuration and activation review remain separate.
+
+## Proposed early header-refusal external qualification
+
+The optional `--early-refusal-body-cleanup` selector is source preparation only;
+its real runtime outcome and independent actual review remain pending. It uses
+the ordinary programmatic Miniflare entry, gateway and SQLite object, with no
+production change or outbound RPC. Existing selectors remain unchanged.
+
+Three sequential unfinished uploads each call the client write method with one
+byte; queued/write-accepted bytes are not proof of server consumption. Missing authentication
+must return exact401/native_unauthorized, text/plain exact415/content_type, and
+Content-Length1048577 with one actual byte exact413/body_too_large. Each complete
+fixed JSON/no-store response must finish within one second without request.end.
+A separate passive two-second transport-close window cannot grant raw
+Request.body settlement. The client then destroys and joins its own socket;
+that cleanup command never supplies server-cleanup credit. Close initiator and
+raw body settlement stay explicitly unqualified; a passing response/state report
+does not claim the larger early-refusal body-cleanup gate has passed.
+
+The mode makes exactly13inbound requests: one health and three times baseline
+stats/upload/after stats/metadata recovery. It requires zero outbound work, no
+canonical rows/revision/bytes/scopes/alarm change and successful metadata recovery.
+For authorized B/C, exact Worker/stub/DO entry-return traces and an installed
+observer on the original DO Request.body are prerequisites to the no-pipe-start
+assertion. B text/plain labeling is enabled only by the new fixture flag; default
+mode labeling is unchanged. The wrapper keeps the original pipeTo arguments,
+returned promise and body identity; it does not read, tee or cancel the body.
+Missing auth instead requires Worker entry-return with no stub/DO events; no body
+observer or raw settlement is claimed for it. Missing auth must not initialize store tables or
+charge the object ledger; each authorized header refusal consumes exactly one
+existing rate attempt. Read-only fixture stats expose those counters only under
+the new test binding. They never seed or repair SQL, read a body or invoke RPC.
+
+The existing45second/32request/4KiBresponse/64KiBaggregate/128KiBreport and owned
+Miniflare disposal/source-snapshot limits remain. No extra wrapper, provider,
+contract, signing operation, clock override, retry or fallback is introduced.
+This mode qualifies only earned local observations, not public ingress, arbitrary
+provider cancellation, whole-Safe pending/history, billing, execution authority
+or production activation. Native coordination and compatibility remain disabled.

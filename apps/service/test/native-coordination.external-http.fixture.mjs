@@ -21,13 +21,14 @@ const completedProfiles = [
   "--completed-body-entry-reset",
 ];
 const completedBody = completedProfiles.includes(requestedProfile);
+const earlyRefusal = requestedProfile === "--early-refusal-body-cleanup";
 const resetSocket =
   requestedProfile === "--completed-body-direct-reset" ||
   requestedProfile === "--completed-body-entry-reset";
 const directSocket =
   requestedProfile === "--completed-body-direct-socket" ||
   requestedProfile === "--completed-body-direct-reset";
-assert.deepEqual(process.argv.slice(2), completedBody ? [requestedProfile] : []);
+assert.deepEqual(process.argv.slice(2), completedBody || earlyRefusal ? [requestedProfile] : []);
 const service = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const localRequire = createRequire(import.meta.url);
 const wranglerRequire = createRequire(localRequire.resolve("wrangler/package.json"));
@@ -230,6 +231,307 @@ async function emptyMetadata() {
     { count: 0, revision: 0, results: [], next: null },
   );
 }
+
+// Optional ordinary native header refusals. No body reader/cancel/EOF is injected.
+async function earlyStats() {
+  const response = await get("/fixture/stats");
+  assert.equal(response.status, 200);
+  const natural = z.number().int().nonnegative();
+  const tracedEvent = eventSchema.extend({ status: z.number().int().min(100).max(599).optional() });
+  const value = z
+    .object({
+      tables: z.array(z.object({ name: z.string() })).max(4),
+      alarm: z.null(),
+      records: z.array(z.object({ records: z.literal(0) })).max(1),
+      timingSafeEqual: z.literal(true),
+      signals: z.object({ started: natural, aborted: natural }),
+      bodyTrace: z.array(tracedEvent).max(32),
+      traceOverflow: z.literal(false),
+      earlyRefusal: z.object({
+        meta: z
+          .array(z.object({ revision: natural, records: natural, bytes: natural, scopes: natural }))
+          .max(1),
+        proposals: z.array(z.object({ count: natural })).max(1),
+        scopes: z.array(z.object({ count: natural })).max(1),
+        rate: z.array(z.object({ start: natural, count: natural })).max(1),
+      }),
+    })
+    .parse(response.value);
+  const names = value.tables.map((x) => x.name);
+  assert.deepEqual(
+    names,
+    names.length
+      ? [
+          "native_coordination_meta",
+          "native_coordination_proposals",
+          "native_coordination_scopes",
+          "native_http_rate",
+        ]
+      : [],
+  );
+  const expected = names.length ? [{ revision: 0, records: 0, bytes: 0, scopes: 0 }] : [];
+  assert.deepEqual(value.earlyRefusal.meta, expected);
+  assert.deepEqual(value.records, names.length ? [{ records: 0 }] : []);
+  for (const key of ["proposals", "scopes"])
+    assert.deepEqual(value.earlyRefusal[key], names.length ? [{ count: 0 }] : []);
+  assert.equal(value.earlyRefusal.rate.length, names.length ? 1 : 0);
+  const workerTrace = z
+    .object({ rows: z.array(tracedEvent).max(32), overflow: z.literal(false) })
+    .parse(response.workerTrace);
+  return { ...value, workerTrace };
+}
+async function earlyUpload(spec, baseline) {
+  const ledgerRow = admit("POST", nativePath);
+  const zero = performance.now();
+  const row = {
+    case: spec.name,
+    clientWriteBytes: 0,
+    clientWriteAccepted: null,
+    serverConsumedBytesQualified: false,
+    expectedStatus: spec.status,
+    expectedCode: spec.code,
+    rawRequestBodySettlementQualified: false,
+  };
+  controls.earlyRefusals.push({ baseline, upload: row }); // Preserve this attempt even when later assertions fail.
+  const attempt = controls.earlyRefusals[controls.earlyRefusals.length - 1];
+  const agent = new Agent({ keepAlive: true, maxSockets: 1, maxFreeSockets: 1 });
+  agents.add(agent);
+  const headers = {
+    "Content-Type": spec.type,
+    ...(spec.authorized ? { Authorization: `Bearer ${syntheticKey}` } : {}),
+    ...(spec.length
+      ? { "Content-Length": String(spec.length) }
+      : { "Transfer-Encoding": "chunked" }),
+  };
+  const request = openRequest(origin + nativePath, { method: "POST", agent, headers });
+  live.add(request);
+  let settleResponse, settleSocket;
+  const responseDone = new Promise((resolveResult) => {
+    settleResponse = resolveResult;
+  });
+  const socketClosed = new Promise((resolveResult) => {
+    settleSocket = resolveResult;
+  });
+  let responseTimer, closeTimer;
+  const fail = (code) => {
+    row.error ??= code;
+    settleResponse();
+  };
+  request.once("socket", (socket) => {
+    socket.once("close", () => {
+      row.socketClosedMs = performance.now() - zero;
+      settleSocket();
+    });
+  });
+  request.once("close", () => {
+    live.delete(request);
+    row.requestClosedMs = performance.now() - zero;
+  });
+  request.once("finish", () => {
+    row.uploadFinishedMs = performance.now() - zero;
+  });
+  request.once("error", () => {
+    if (row.clientDestroyMs === undefined && row.responseCompletedMs === undefined)
+      fail("request_error");
+    else row.requestErrorObserved = true;
+  });
+  request.once("response", (response) => {
+    row.responseHeadersMs = performance.now() - zero;
+    const chunks = [];
+    let bytes = 0;
+    response.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 4096) {
+        fail("response_bound");
+        row.clientDestroyMs ??= performance.now() - zero;
+        request.destroy();
+      } else chunks.push(chunk);
+    });
+    response.once("error", () => fail("response_error"));
+    response.once("aborted", () => fail("response_aborted"));
+    response.once("end", () => {
+      try {
+        const body = Buffer.concat(chunks);
+        account(ledgerRow, response, body);
+        row.responseCompletedMs = performance.now() - zero;
+        row.uploadWritableEndedAtCompletion = request.writableEnded;
+        row.status = response.statusCode;
+        row.value = JSON.parse(body.toString("utf8"));
+        row.cacheControl = response.headers["cache-control"];
+      } catch {
+        row.error ??= "response_invalid";
+      }
+      settleResponse();
+    });
+  });
+  responseTimer = setTimeout(
+    () => {
+      fail("full_response_deadline");
+      row.clientDestroyMs ??= performance.now() - zero;
+      request.destroy();
+    },
+    Math.min(1000, Math.max(1, deadline - Date.now())),
+  );
+  try {
+    request.flushHeaders();
+    row.clientWriteAccepted = request.write("{");
+    row.clientWriteBytes = 1;
+    await responseDone;
+    clearTimeout(responseTimer);
+    assert.equal(row.error, undefined);
+    assert.equal(row.status, spec.status);
+    assert.deepEqual(row.value, {
+      error: { code: spec.code, message: "Native coordination request failed." },
+    });
+    assert.equal(row.cacheControl, "no-store");
+    assert(row.responseCompletedMs <= 1000 && row.uploadWritableEndedAtCompletion === false);
+    assert.equal(row.uploadFinishedMs, undefined);
+    // A finite passive window, not an HTTP poll and never a client end command.
+    const until = Math.min(deadline - Date.now(), Math.max(0, 2000 - (performance.now() - zero)));
+    await new Promise((resolveWindow) => {
+      closeTimer = setTimeout(resolveWindow, Math.max(0, until));
+      socketClosed.then(resolveWindow);
+    });
+    clearTimeout(closeTimer);
+    row.transportClosedBeforeClientSafetyCommand =
+      row.socketClosedMs !== undefined && row.clientDestroyMs === undefined;
+    row.closeInitiatorQualified = false;
+    row.rawRequestBodySettlement = "unobserved_no_raw_reader_or_cancel_instrumentation";
+    row.fullResponseWhileUploadUnfinishedQualified = true;
+    return attempt;
+  } finally {
+    clearTimeout(responseTimer);
+    clearTimeout(closeTimer);
+    row.clientDestroyMs ??= performance.now() - zero;
+    request.destroy();
+    agent.destroy();
+    agents.delete(agent);
+    // Only the caller's own raw socket close is joined; raw Request.body remains unqualified.
+    let joined = false;
+    await new Promise((resolveClose) => {
+      const socketJoinTimer = setTimeout(
+        resolveClose,
+        Math.min(1000, Math.max(1, deadline - Date.now())),
+      );
+      socketClosed.then(() => {
+        joined = true;
+        clearTimeout(socketJoinTimer);
+        resolveClose();
+      });
+    });
+    row.clientCleanupSocketClosed = joined;
+    if (!joined) row.error ??= "client_socket_cleanup_unsettled";
+  }
+}
+async function earlyRefusalQualification() {
+  controls.earlyRefusals = [];
+  const cases = [
+    {
+      name: "missing-auth",
+      upload: "A",
+      authorized: false,
+      type: "application/json; fixture=A",
+      status: 401,
+      code: "native_unauthorized",
+    },
+    {
+      name: "wrong-content-type",
+      upload: "B",
+      authorized: true,
+      type: "text/plain; fixture=B",
+      status: 415,
+      code: "content_type",
+    },
+    {
+      name: "oversized-declared-length",
+      upload: "C",
+      authorized: true,
+      type: "application/json; fixture=C",
+      length: 1048577,
+      status: 413,
+      code: "body_too_large",
+    },
+  ];
+  await cases.reduce(async (previous, spec) => {
+    await previous;
+    const baseline = await earlyStats();
+    const attempt = await earlyUpload(spec, baseline);
+    const after = await earlyStats();
+    attempt.after = after;
+    const workerEvents = after.workerTrace.rows.slice(baseline.workerTrace.rows.length);
+    const objectEvents = after.bodyTrace.slice(baseline.bodyTrace.length);
+    assert(workerEvents.every((x) => x.upload === spec.upload));
+    assert(objectEvents.every((x) => x.upload === spec.upload));
+    assert.deepEqual(
+      workerEvents.map((x) => x.event),
+      spec.authorized
+        ? ["worker-entry", "stub-start", "stub-return", "worker-return"]
+        : ["worker-entry", "worker-return"],
+    );
+    assert.equal(workerEvents[workerEvents.length - 1].status, spec.status);
+    if (spec.authorized) {
+      // A missing observer cannot make the absence-of-pipe test pass.
+      assert.deepEqual(
+        objectEvents.map((x) => x.event),
+        ["do-entry", "observer-installed", "do-return"],
+      );
+      assert.equal(objectEvents[2].status, spec.status);
+      assert.equal(workerEvents[2].status, spec.status);
+      assert(!objectEvents.some((x) => x.event.startsWith("pipe-")));
+      attempt.headerRefusalPipeObservation = {
+        observerInstalled: true,
+        noPipeStarted: true,
+        scope: "Actual DO Request.body.pipeTo observer only; raw stream settlement not qualified",
+      };
+    } else {
+      assert.deepEqual(objectEvents, []);
+      attempt.headerRefusalPipeObservation = {
+        objectNotEntered: true,
+        bodyPipeObservationQualified: false,
+        scope: "Worker auth refusal completed before stub/DO; no body-pipe observer claimed",
+      };
+    }
+    attempt.refusalTrace = { workerEvents, objectEvents };
+    assert.equal(attempt.upload.error, undefined);
+    assert.equal(attempt.upload.clientCleanupSocketClosed, true);
+    assert.equal(outboundCalls, 0);
+    assert.deepEqual(after.tables, baseline.tables);
+    assert.deepEqual(after.records, baseline.records);
+    assert.deepEqual(after.earlyRefusal.meta, baseline.earlyRefusal.meta);
+    assert.deepEqual(after.earlyRefusal.proposals, baseline.earlyRefusal.proposals);
+    assert.deepEqual(after.earlyRefusal.scopes, baseline.earlyRefusal.scopes);
+    assert.equal(after.alarm, baseline.alarm);
+    assert.equal(after.signals.started, baseline.signals.started + (spec.authorized ? 1 : 0));
+    if (spec.authorized) {
+      assert.equal(after.earlyRefusal.rate[0].start, baseline.earlyRefusal.rate[0].start);
+      assert.equal(after.earlyRefusal.rate[0].count, baseline.earlyRefusal.rate[0].count + 1);
+    } else {
+      assert.deepEqual(baseline.tables, []);
+      assert.deepEqual(after.earlyRefusal.rate, []);
+    }
+    await emptyMetadata();
+    attempt.recoveryMetadata200 = true;
+  }, Promise.resolve());
+  assert.equal(calls, 13);
+  assert.equal(outboundCalls, 0);
+  assert.equal(
+    controls.earlyRefusals.reduce((n, x) => n + x.upload.clientWriteBytes, 0),
+    3,
+  );
+  controls.earlyRefusalQualification = {
+    fullResponseAndCanonicalStateQualified: true,
+    clientWrittenBodyBytes: 3,
+    serverConsumedBytesQualified: false,
+    transportClosedBeforeClientSafetyCommand: controls.earlyRefusals.every(
+      (x) => x.upload.transportClosedBeforeClientSafetyCommand,
+    ),
+    rawRequestBodySettlementQualified: false,
+    earlyRefusalBodyCleanupQualified: false,
+    scope:
+      "Exact local native header refusals after one client byte write each (server consumption unqualified) and recovery; raw Request.body settlement and close initiator remain unqualified. Client destroy is cleanup only, never server-settlement credit.",
+  };
+}
+
 function beginUpload(path) {
   const ledgerRow = admit("POST", path);
   const zero = performance.now();
@@ -736,6 +1038,9 @@ try {
               exportName: "NativeCoordinationLocal",
             },
             FIXTURE_OFFSET: { type: "text", value: "0" },
+            ...(earlyRefusal
+              ? { FIXTURE_EARLY_REFUSAL_QUALIFICATION: { type: "text", value: "1" } }
+              : {}),
             FIXTURE_BODY_DIAGNOSTIC: { type: "text", value: "1" },
             FIXTURE_INGRESS_DIAGNOSTIC: { type: "text", value: "1" },
             SAFU_NATIVE_COORDINATION_ENABLED: { type: "text", value: "1" },
@@ -777,7 +1082,7 @@ try {
       "A distinct direct worker socket is required",
     );
     ingress = { kind: "direct-user-worker", origin: ready.origin, entryOrigin: normalReady.origin };
-  } else if (requestedProfile === "--completed-body-entry-reset") {
+  } else if (requestedProfile === "--completed-body-entry-reset" || earlyRefusal) {
     ingress = { kind: "normal-entry", origin: ready.origin, entryOrigin: normalReady.origin };
   }
   assert.equal(ready.protocol, "http:");
@@ -794,62 +1099,65 @@ try {
   const health = await get("/api/health");
   assert.equal(health.status, 200);
   assert.deepEqual(health.value, { status: "ok" });
-  await emptyMetadata();
-  controls.baseline = await stats();
-  if (completedBody) await completedBodyCancellation();
+  if (earlyRefusal) await earlyRefusalQualification();
   else {
-    controls.immediate = await heldResponse("/fixture/immediate-400", "fixture_control", 0, 1000);
-    controls.bodyTimeout = await heldResponse(nativePath, "body_timeout", 4500, 7500);
     await emptyMetadata();
-    const beforeAbort = await stats();
-    const traceStart = beforeAbort.bodyTrace.length;
-    const aborted = beginUpload(nativePath);
-    try {
-      const entered = await waitStats(
-        (observed) =>
-          observed.bodyTrace.slice(traceStart).some((event) => event.event === "pipe-start"),
-        4,
-      );
-      aborted.abort();
-      const settled = await waitStats(
-        (observed) =>
-          observed.bodyTrace
-            .slice(traceStart)
-            .some((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event)),
-        13,
-      );
-      const rawSettlement = settled.bodyTrace
-        .slice(traceStart)
-        .find((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event));
-      assert(
-        rawSettlement && rawSettlement.at >= aborted.row.abortCommandAt,
-        "Observe raw settlement after socket destroy",
-      );
-      await aborted.completed;
-      controls.clientAbort = {
-        upload: aborted.row,
-        entered,
-        settled,
-        workerRequestAbortObserved:
-          settled.workerSignals.aborted > beforeAbort.workerSignals.aborted,
-        durableObjectRequestAbortObserved: settled.signals.aborted > beforeAbort.signals.aborted,
-        rawBodySettled: true,
-        rawSettlement,
-        limitation:
-          "Socket destroy and actual raw body settlement are measured. A body timeout or stream rejection is not proof that a completed-body client disconnect propagates to Request.signal or arbitrary RPC transports.",
-      };
-      assert.equal(aborted.row.error, undefined);
-    } finally {
-      aborted.dispose();
+    controls.baseline = await stats();
+    if (completedBody) await completedBodyCancellation();
+    else {
+      controls.immediate = await heldResponse("/fixture/immediate-400", "fixture_control", 0, 1000);
+      controls.bodyTimeout = await heldResponse(nativePath, "body_timeout", 4500, 7500);
+      await emptyMetadata();
+      const beforeAbort = await stats();
+      const traceStart = beforeAbort.bodyTrace.length;
+      const aborted = beginUpload(nativePath);
+      try {
+        const entered = await waitStats(
+          (observed) =>
+            observed.bodyTrace.slice(traceStart).some((event) => event.event === "pipe-start"),
+          4,
+        );
+        aborted.abort();
+        const settled = await waitStats(
+          (observed) =>
+            observed.bodyTrace
+              .slice(traceStart)
+              .some((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event)),
+          13,
+        );
+        const rawSettlement = settled.bodyTrace
+          .slice(traceStart)
+          .find((event) => ["pipe-rejected", "pipe-fulfilled"].includes(event.event));
+        assert(
+          rawSettlement && rawSettlement.at >= aborted.row.abortCommandAt,
+          "Observe raw settlement after socket destroy",
+        );
+        await aborted.completed;
+        controls.clientAbort = {
+          upload: aborted.row,
+          entered,
+          settled,
+          workerRequestAbortObserved:
+            settled.workerSignals.aborted > beforeAbort.workerSignals.aborted,
+          durableObjectRequestAbortObserved: settled.signals.aborted > beforeAbort.signals.aborted,
+          rawBodySettled: true,
+          rawSettlement,
+          limitation:
+            "Socket destroy and actual raw body settlement are measured. A body timeout or stream rejection is not proof that a completed-body client disconnect propagates to Request.signal or arbitrary RPC transports.",
+        };
+        assert.equal(aborted.row.error, undefined);
+      } finally {
+        aborted.dispose();
+      }
     }
+    await emptyMetadata();
+    controls.final = await stats();
+    assert.deepEqual(controls.final.tables, controls.baseline.tables);
+    assert.deepEqual(controls.final.records, controls.baseline.records);
+    assert.equal(controls.final.alarm, controls.baseline.alarm);
+    assert.equal(outboundCalls, completedBody ? 2 : 0);
+    assert.equal(outboundViolation, undefined);
   }
-  await emptyMetadata();
-  controls.final = await stats();
-  assert.deepEqual(controls.final.tables, controls.baseline.tables);
-  assert.deepEqual(controls.final.records, controls.baseline.records);
-  assert.equal(controls.final.alarm, controls.baseline.alarm);
-  assert.equal(outboundCalls, completedBody ? 2 : 0);
-  assert.equal(outboundViolation, undefined);
 } catch (error) {
   failure = error instanceof Error ? error.message : "External fixture failed";
 } finally {
@@ -892,7 +1200,7 @@ try {
     ledger,
     before,
     after,
-    ...(completedBody
+    ...(completedBody || earlyRefusal
       ? {
           profile: requestedProfile.slice(2),
           ...(ingress ? { ingress } : {}),
