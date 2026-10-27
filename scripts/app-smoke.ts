@@ -8,9 +8,14 @@ import {
 } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { SmokeOptionalErrorLedger } from "./smoke-optional-error-ledger.js";
-import { spawn, type ChildProcess } from "node:child_process";
+import {
+  startNativeBatchProcess as start,
+  stopNativeBatchProcess as stop,
+  nativeBatchWorkerOrigin as workerOrigin,
+} from "./native-batch-worker-smoke.js";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
@@ -103,50 +108,6 @@ async function freePort(): Promise<number> {
     server.close((error) => (error ? failed(error) : finished())),
   );
   return port;
-}
-
-function start(command: string, args: string[], environment = process.env) {
-  const child = spawn(command, args, {
-    env: environment,
-    stdio: ["ignore", "pipe", "pipe"],
-    detached: process.platform !== "win32",
-  });
-  let output = "";
-  let failure: Error | undefined;
-  child.on("error", (error: Error) => {
-    failure = error;
-  });
-  function collect(chunk: Buffer) {
-    output = `${output}${chunk.toString()}`.slice(-12_000);
-  }
-  child.stdout.on("data", collect);
-  child.stderr.on("data", collect);
-  return {
-    child,
-    healthy() {
-      if (failure) throw failure;
-      if (child.exitCode !== null)
-        throw new Error(`${command} exited ${child.exitCode}: ${output}`);
-    },
-    logs: () => output,
-  };
-}
-
-async function stop(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  const pid = child.pid;
-  function signal(kind: NodeJS.Signals) {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
-    } catch (error) {
-      if (!record(error) || error.code !== "ESRCH") throw error;
-    }
-  }
-  const exited = once(child, "exit").then(() => true);
-  signal("SIGTERM");
-  const stopped = await Promise.race([exited, delay(3_000).then(() => false)]);
-  if (!stopped) signal("SIGKILL");
 }
 
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
@@ -1368,8 +1329,6 @@ async function main() {
   const directory = await mkdtemp(join(tmpdir(), "safu-app-smoke-"));
   const rpcPort = await freePort();
   const rpcUrl = `http://127.0.0.1:${rpcPort}`;
-  const appPort = await freePort();
-  const appUrl = `http://127.0.0.1:${appPort}`;
   const anvil = start("anvil", [
     "--host",
     "127.0.0.1",
@@ -1485,14 +1444,14 @@ async function main() {
     // that already have credentials in their shell environment.
     delete workerEnvironment.ALCHEMY_API_KEY;
     delete workerEnvironment.SAFE_API_KEY;
+    const workerReadyDeadline = Date.now() + 30_000;
     worker = start(
-      "pnpm",
+      process.execPath,
       [
-        "--filter",
-        "@safu/service",
-        "exec",
-        "wrangler",
+        createRequire(new URL("../apps/service/package.json", import.meta.url)).resolve("wrangler"),
         "dev",
+        "--cwd",
+        resolve("apps/service"),
         "--experimental-new-config",
         "--local",
         "--inspector-port",
@@ -1500,15 +1459,18 @@ async function main() {
         "--ip",
         "127.0.0.1",
         "--port",
-        String(appPort),
+        "0",
         "--persist-to",
         join(directory, "worker-state"),
         "--var",
         `SAFU_RPC_URLS_JSON:${rpcMap}`,
       ],
       workerEnvironment,
+      true,
     );
     const runningWorker = worker;
+    const appUrl = await workerOrigin(runningWorker, workerReadyDeadline);
+    assert.notEqual(new URL(appUrl).port, String(rpcPort));
     await eventually(async () => {
       runningWorker.healthy();
       const response = await fetch(`${appUrl}/api/chains`, { signal: AbortSignal.timeout(2_000) });
@@ -1516,7 +1478,7 @@ async function main() {
       const payload: unknown = await response.json();
       assert.ok(record(payload) && Array.isArray(payload.chains));
       assert.ok(payload.chains.some((chain: unknown) => record(chain) && chain.chainId === 31337));
-    }, Date.now() + 30_000);
+    }, workerReadyDeadline);
 
     browser = await chromium.launch({ headless: true });
     await savedSafePicker(browser, appUrl, safe, otherSafe);
@@ -3791,10 +3753,19 @@ async function main() {
     if (worker) process.stderr.write(worker.logs());
     throw error;
   } finally {
-    if (browser) await browser.close();
-    if (worker) await stop(worker.child);
-    await stop(anvil.child);
-    await rm(directory, { recursive: true, force: true });
+    try {
+      if (browser) await browser.close();
+    } finally {
+      try {
+        if (worker) await stop(worker);
+      } finally {
+        try {
+          await stop(anvil);
+        } finally {
+          await rm(directory, { recursive: true, force: true });
+        }
+      }
+    }
   }
 }
 
