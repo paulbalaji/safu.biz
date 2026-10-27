@@ -242,3 +242,42 @@ The finite envelope remains 76 setup plus 100 Worker RPC attempts, nine traces,
 unchanged. This explicit loopback qualification does not qualify a remote
 provider, current owners/quorum, finality, pending lists, next nonce or production
 activation.
+
+### SafeL2 1.3 current-info consumer
+
+The optional `--safe-info-safe130l2` mode uses the pinned official GnosisSafeL2
+1.3.0 and GnosisSafeProxy artifacts on owned Anvil chain 31337, with unmodified
+API Kit 5.0.4 and real local Worker/SQLite transport. It does not use a Geth
+execution profile or trace RPCs. The original Safe 1.5 default,
+confirmation-history and `--safe-info` modes retain their behavior.
+
+Build the pinned workspace, Core and official artifacts before running:
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info-safe130l2
+```
+
+The 27 October 2026 local run passed. It admitted a queued nonce-one proposal
+before two other owners executed nonce-zero removal of its signer. The released
+1.3 ABI verified the matching successful governance receipt. Direct chain state
+and ordinary SafeInfo showed nonce 0 to 1, owners three to two and threshold two.
+Retrying the exact removed-owner signature received 422 from fresh inspection
+while the retained proposal nonce was current. SafeInfo before, after and after
+restart preserved exact identities and all nine DTO fields. `getNextNonce`
+stopped at the dependent pending-list 501, with its internal info 200 and pending
+501 recorded independently. No queue coverage, nonce allocation, current quorum
+or execution authority follows from those observations.
+
+The run used nine functional HTTP requests, 82 Worker RPC calls, three read-only
+checkpoints and four deployment/setup/governance transactions. Four SafeInfo
+observations used 17 RPC calls each; the two admission inspections used seven
+each. Per-body and aggregate limits, the 20-readiness ceiling, 120-second
+watchdog and bounded child cleanup remain unchanged. Retained evidence, fixed
+expiry, indexes and alarm survived refusal and restart. The supervisor completed
+in 5,863 ms. A separate original Safe 1.5 current-info run also passed.
+
+Production Native/API routes and publishers remain disabled. This local result
+does not qualify a public provider, physical wallet, finality, complete pending
+or history lists, or production activation. The earlier Geth historical
+execution-detail qualification remains a separate result.
