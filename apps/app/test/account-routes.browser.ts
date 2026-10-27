@@ -735,10 +735,14 @@ async function run(browser: Browser, engine: string, width: number) {
       path: resolve(outputDirectory, `account-routes-${engine}-${width}-send-token.png`),
       fullPage: true,
     });
+    await page.getByTestId("send-asset").click();
+    await page.getByTestId("send-asset-picker").waitFor();
     await page.goBack();
     await expectPath(page, `${base}/assets`);
+    assert.equal(await page.getByTestId("send-asset-picker").count(), 0);
     await page.goForward();
     await expectPath(page, `${base}/send`);
+    assert.equal(await page.getByTestId("send-asset-picker").count(), 0);
     assert.equal(await page.getByTestId("send-token-context").count(), 0);
     assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
     assert.equal(await page.getByTestId("transaction-to").inputValue(), "");
@@ -747,19 +751,50 @@ async function run(browser: Browser, engine: string, width: number) {
     // Reuse only existing scoped observations. A token can report the same
     // symbol as the native asset, so its contract remains part of the choice.
     const asset = page.getByTestId("send-asset");
-    assert.equal(await asset.inputValue(), "native");
-    assert.equal(await asset.locator("option[value=native]").innerText(), "ETH");
-    assert.ok(
-      (await asset.locator(`option[value='${proposal.transaction.to}']`).innerText()).includes(
-        "0x2222",
-      ),
+    assert.equal(await asset.getAttribute("data-asset"), "native");
+    await asset.click();
+    const picker = page.getByTestId("send-asset-picker");
+    const nativeAsset = picker.locator('[data-testid="send-asset-option"][data-asset="native"]');
+    const observedToken = picker.locator(
+      `[data-testid="send-asset-option"][data-asset='${proposal.transaction.to}']`,
     );
+    assert.equal(await nativeAsset.getAttribute("aria-pressed"), "true");
+    assert.equal(await nativeAsset.locator("strong").innerText(), "ETH");
+    assert.equal(await observedToken.locator("code").innerText(), proposal.transaction.to);
+    await picker.getByRole("button", { name: "Close asset picker", exact: true }).click();
+    assert.equal(await asset.evaluate((element) => document.activeElement === element), true);
     await page.getByTestId("transaction-to").fill(otherSafe);
     await page.getByTestId("transaction-value").fill("0.7");
     await page.getByText("Add contract calldata", { exact: true }).click();
     await page.getByTestId("transaction-data").fill("0xdeadbeef");
     const beforeTokenSelection = calls.length;
-    await asset.selectOption(proposal.transaction.to);
+    await asset.click();
+    await nativeAsset.click();
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), otherSafe);
+    assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.7");
+    assert.equal(await page.getByTestId("transaction-data").inputValue(), "0xdeadbeef");
+    assert.equal(
+      calls.length,
+      beforeTokenSelection,
+      "Reselecting native preserves the draft without reads",
+    );
+    await asset.click();
+    await page.getByTestId("send-asset-search").fill("no-local-asset-matches");
+    assert.equal(await picker.getByTestId("send-asset-option").count(), 0);
+    await page.getByTestId("send-asset-search").press("Escape");
+    await picker.waitFor({ state: "hidden" });
+    assert.equal(await asset.evaluate((element) => document.activeElement === element), true);
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), otherSafe);
+    assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.7");
+    assert.equal(await page.getByTestId("transaction-data").inputValue(), "0xdeadbeef");
+    assert.equal(
+      calls.length,
+      beforeTokenSelection,
+      "Search and Escape preserve the draft without reads",
+    );
+    await asset.click();
+    await observedToken.click();
+    assert.equal(await asset.evaluate((element) => document.activeElement === element), true);
     assert.equal(await page.getByTestId("transaction-to").inputValue(), otherSafe);
     assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
     assert.equal(await page.getByTestId("transaction-data").count(), 0);
@@ -804,9 +839,29 @@ async function run(browser: Browser, engine: string, width: number) {
     assert.equal(calls.length, beforeTokenDetails.calls, "Token details add no API requests");
     assert.equal(walletCalls, beforeTokenDetails.wallet, "Token details never query a wallet");
     await page.getByTestId("edit-transaction").click();
-    assert.equal(await page.getByTestId("send-asset").inputValue(), proposal.transaction.to);
+    assert.equal(
+      await page.getByTestId("send-asset").getAttribute("data-asset"),
+      proposal.transaction.to,
+    );
     const beforeNativeSelection = calls.length;
-    await page.getByTestId("send-asset").selectOption("native");
+    await page.getByTestId("send-asset").click();
+    await observedToken.click();
+    assert.equal(await page.getByTestId("transaction-to").inputValue(), otherSafe);
+    assert.equal(await page.getByTestId("transaction-value").inputValue(), "1.234567");
+    assert.equal(await page.getByTestId("transaction-data").count(), 0);
+    assert.equal(
+      calls.length,
+      beforeNativeSelection,
+      "Reselecting a token preserves its amount without reads",
+    );
+    await page.getByTestId("send-asset").click();
+    await nativeAsset.click();
+    assert.equal(
+      await page
+        .getByTestId("send-asset")
+        .evaluate((element) => document.activeElement === element),
+      true,
+    );
     assert.equal(await page.getByTestId("transaction-to").inputValue(), otherSafe);
     assert.equal(await page.getByTestId("transaction-value").inputValue(), "");
     assert.equal(await page.getByTestId("transaction-data").inputValue(), "0x");

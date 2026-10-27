@@ -10,29 +10,46 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #268](https://github.com/paulbalaji/safu.biz/pull/268), source `d3642a40e9f75927e4231d6131e9a8898ff73db8`, main `7d627b4f8705ff56820c544d4b691ed394625a7f`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #269](https://github.com/paulbalaji/safu.biz/pull/269), source `c05971f30747d9ea5ebc1af02ff433e5a23e4bc5`, main `d780c175ca93ff10f3c94430af863d67ed18cb5b`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #268](https://github.com/paulbalaji/safu.biz/pull/268), main `7d627b4f8705ff56820c544d4b691ed394625a7f`, tree `1312073f37f2a37aab69dcaa47be5762ab5e3d92`, Worker `58916b36-3d64-4d22-afd8-5e5b9f09d04f` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Retained-list pagination under qualification
+### Send asset picker under qualification
 
-A new optional owned SafeL2 1.3 profile checks the normal compiled CLI and Worker
+Send replaces its native menu with a local searchable dialog over the same known
+asset snapshots. Compact balances and full contract identities remain visible;
+exact amounts and observation blocks remain in accessible text and titles. The
+parent retains selection and draft state: reselecting an asset or dismissing the
+picker preserves the draft, while changing assets retains the existing amount
+and calldata reset. Independent source review passed; runtime, focus, fit, visual
+and release gates remain pending. No new discovery, RPC or storage work is added.
+
+### Closed release #269: retained-list cursor freshness
+
+An optional owned SafeL2 1.3 profile checks the normal compiled CLI and Worker
 through three retained identities, explicit continuation pages, a real confirmation
 merge, stale-cursor refusal and restart. A test-only SQL export flag includes all
-three records; existing profiles retain their two-row export bound. The new owned run passed thirteen HTTP calls, 28 Worker RPCs, three SQL
-checkpoints, three setup transactions and ten direct children, including seven
-normal compiled CLI invocations. Its report was 130,291 bytes. The original
-profile separately passed twelve HTTP calls, 82 RPCs, three SQL checkpoints,
-four transactions and six children; its report was 335,387 bytes. Both preserved
-their source inputs and reported no cleanup failures. Local checks, all 5,187 unit
-tests and a forced build passed after two new loop diagnostics were corrected
-without changing the quality baseline. Independent actual review passed, including
-all 28 raw RPC responses, the full SQL records and eighteen saved process
-identities/groups. A named CI consumer is added; final checks and release gates
-remain pending.
-Production Native/API routes remain off. Retained listing is distinct from a
-complete Safe pending or execution index.
+three records; existing profiles retain their two-row export bound. The new owned
+run passed thirteen HTTP calls, 28 Worker RPCs, three SQL checkpoints, three setup
+transactions and ten direct children, including seven normal CLI invocations. Its
+report was 130,291 bytes. The original profile separately passed twelve HTTP calls,
+82 RPCs, three SQL checkpoints, four transactions and six children; its report was
+335,387 bytes. Both preserved their source inputs and reported no cleanup failures.
+Independent review verified all 28 raw responses, complete SQL records and eighteen
+saved owned-run process identities/groups. Required checks, all 5,187 unit tests
+and forced builds passed. Initial new loop diagnostics were corrected without
+changing the quality baseline.
+
+The new profile is included in CI. The PR event created no workflow; one explicit
+source dispatch passed all sixteen checks, and the automatic merged-main workflow
+passed sixteen distinct checks. The missing PR trigger cause remains unproven.
+The merged build matched all 727 source files and 300 runtime output roles, and
+all runtime outputs matched delivered #268. Independent final metadata review
+passed. No App or Marketing deployment or fresh production readback was performed;
+live evidence remains dated #268. Production Native/API routes and publishers
+remain off. Retained listing is separate from complete Safe pending/history,
+App polling, current authorization and production activation.
 
 ### Closed release #268: recipient-first transfer review
 
