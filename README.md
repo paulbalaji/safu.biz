@@ -86,6 +86,20 @@ renew retention. Retained entries and confirmation counts do not prove pending
 status, current owners, quorum or execution readiness. Production Native/API
 routes remain disabled.
 
+The experimental `native-get` command reads one complete retained record by its
+canonical Safe transaction hash:
+
+```sh
+pnpm safu native-get --chain-id 31337 --safe <address> --safe-tx-hash <hash> \
+  --native-url http://127.0.0.1:8787/ --native-token-env SAFU_NATIVE_TOKEN
+```
+
+It makes one authenticated owned-loopback GET, bounded to 1 MiB and ten seconds.
+Shared Core validates every signed field and the requested identity. Historical
+confirmations and any attached execution reference do not establish current
+owners, quorum or execution. Missing records cannot prove a preceding write never
+committed. No retry, RPC or signing-key access is added; production gates stay off.
+
 ```sh
 pnpm safu --help
 pnpm safu propose --chain-id 31337 --safe <address> --to <address> \
