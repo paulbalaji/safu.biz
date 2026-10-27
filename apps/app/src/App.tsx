@@ -6826,14 +6826,6 @@ export function App() {
                     </p>
                   </details>
                 )}
-                <div className="send-note">
-                  <span aria-hidden="true">
-                    <Icon name="device" />
-                  </span>
-                  <p>
-                    You’ll review the transaction before your wallet is asked to approve anything.
-                  </p>
-                </div>
                 {sendError && (
                   <p
                     className="inline-error"
