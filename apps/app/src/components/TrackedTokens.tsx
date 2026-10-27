@@ -616,7 +616,10 @@ export function TrackedTokens({
                         <div className="tracked-token-identity">
                           <span className="tracked-token-name">
                             <TokenLogo chainId={safe.chainId} token={entry.token} />
-                            <strong data-testid={tracked ? undefined : "token-suggestion-symbol"}>
+                            <strong
+                              data-testid={tracked ? undefined : "token-suggestion-symbol"}
+                              title={symbol}
+                            >
                               {symbol}
                             </strong>
                           </span>
@@ -698,6 +701,7 @@ export function TrackedTokens({
                           <code data-testid={tracked ? undefined : "token-suggestion-address"}>
                             {entry.token}
                           </code>
+                          <p data-testid="asset-full-symbol">Asset label: {symbol}</p>
                           {snapshot && (
                             <>
                               {snapshot.balance !== null && snapshot.decimals !== null && (

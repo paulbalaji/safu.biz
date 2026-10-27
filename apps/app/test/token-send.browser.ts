@@ -454,6 +454,12 @@ try {
     true,
     "A bounded long symbol must not overflow review",
   );
+  assert.ok(
+    (await page.getByTestId("token-transfer-review").locator("h2").textContent())?.includes(
+      "X".repeat(64),
+    ),
+    "Exact token Review retains the full contract-reported symbol",
+  );
   await page.screenshot({ path: join(output, "token-long-symbol-320.png"), fullPage: true });
   await page.getByTestId("edit-transaction").click();
   await page.getByTestId("cancel-transaction").click();
@@ -500,6 +506,32 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       true,
     );
+    const symbolReads = requests.length;
+    const symbolGeometry = await row(token)
+      .locator(".tracked-token-name strong")
+      .evaluate((element) => {
+        const bounds = element.getBoundingClientRect();
+        return {
+          text: element.textContent,
+          title: element.getAttribute("title"),
+          height: bounds.height,
+          width: bounds.width,
+          lineHeight: Number.parseFloat(getComputedStyle(element).lineHeight),
+        };
+      });
+    assert.equal(symbolGeometry.text, "X".repeat(64));
+    assert.equal(symbolGeometry.title, "X".repeat(64));
+    assert.ok(
+      Number.isFinite(symbolGeometry.lineHeight) &&
+        symbolGeometry.lineHeight > 0 &&
+        symbolGeometry.height > 0 &&
+        symbolGeometry.width > 0 &&
+        symbolGeometry.height <= 2 * symbolGeometry.lineHeight + 1,
+      "A long asset label occupies at most two rendered lines while preserving its full value",
+    );
+    assert.equal(await row(token).getByTestId("token-balance").isVisible(), true);
+    assert.equal(await row(token).getByTestId("send-token").isVisible(), true);
+    assert.equal(requests.length, symbolReads, "Measuring a token label adds no reads");
     await page.screenshot({ path: join(output, `token-assets-${width}.png`), fullPage: true });
   }, Promise.resolve());
   // Identical token addresses on another Safe/network must not reuse the old snapshot.
@@ -540,7 +572,19 @@ try {
   );
   const anotherBalance = await row(token).getByTestId("token-balance").textContent();
   assert.equal(anotherBalance?.trim(), "<0.000001");
+  const fullLabelReads = requests.length;
+  const fullLabelText = await row(token).locator(".tracked-token-name strong").textContent();
+  assert.ok(fullLabelText);
   await row(token).getByTestId("asset-details").click();
+  const fullLabel = details(token).getByTestId("asset-full-symbol");
+  assert.equal(await fullLabel.isVisible(), true);
+  assert.equal((await fullLabel.innerText()).trim(), `Asset label: ${fullLabelText}`);
+  assert.equal(
+    (await details(token).locator(".tracked-token-contract > code").innerText()).trim(),
+    token,
+    "The existing details disclosure preserves exact token contract identity",
+  );
+  assert.equal(requests.length, fullLabelReads, "Disclosing a full asset label adds no reads");
   assert.equal(
     (await details(token).getByTestId("token-exact-balance").innerText()).trim(),
     "0.000000000007",
