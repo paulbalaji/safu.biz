@@ -10,12 +10,29 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #257](https://github.com/paulbalaji/safu.biz/pull/257), source `84226c16452d2e67e20aa236d84fcf78ddef958c`, main `66b47f308a42179b02e88117264ba42218809a64`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #255](https://github.com/paulbalaji/safu.biz/pull/255), main `cad470bda85f9246f389b1057bc932829dee0dde`, tree `650cf450de0dd571263a1a928deeebd7d96fb348`, Worker `14f5c8ec-c83e-4485-b1bd-ae657da9c595` at 100% traffic. |
+| CI baseline | [PR #258](https://github.com/paulbalaji/safu.biz/pull/258), source `80f48cec3a971312c77ac6ebbc8dddac1e1ea5dd`, main `ff43d6db81b58133451c1a2d6d173ed6641861da`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #258](https://github.com/paulbalaji/safu.biz/pull/258), main `ff43d6db81b58133451c1a2d6d173ed6641861da`, tree `3896e67cbfa5a17f615100202983e15777ad7511`, Worker `777fa90f-0093-4716-9000-2b9f56b372e9` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Transaction chooser hierarchy under qualification
+### Native retained-list CLI under qualification
+
+The explicit owned-loopback `native-list` command reads one bounded page from the
+existing retained-proposal endpoint. It reports retained coverage and an explicit
+cursor, without assigning pending or execution status, allocating a nonce,
+following pages or retrying. A shared bounded transport retains the existing
+execution-reference behavior. Source review passed after adding page-wide hash
+identity checks. All 39 focused tests and the 5,187-case unit suite passed, along
+with required checks and the forced build. Three real compiled CLI processes
+against owned SafeL2 1.3, Worker and SQLite passed before owner removal, after
+removal and after restart: twelve functional HTTP requests, unchanged 82 Worker
+RPC calls, three checkpoints and four local transactions. Retained metadata
+stayed unchanged; the CLI made no RPC or signing calls. The final formatted
+profile and original SafeL2 1.3 profile both passed, and required checks passed
+again. Release CI remains a separate gate. Production routes and publishers
+remain disabled.
+
+### Closed release #258: transaction chooser hierarchy
 
 The chooser groups Send, Contract interaction and Batch under Create, and places
 Import Safe JSON and Open transaction under Open existing with quieter borders.
@@ -26,9 +43,23 @@ A local pinned upstream Default story and the released Safu counterpart now have
 1280 by 900 light captures. The upstream fixture uses a locally fulfilled pinned
 official network image; it is separate from hosted UI and never invokes the
 Send journey. Safu's retargeted whole AccountWorkspace baseline passed eight
-contexts and 56 images across both browsers. Candidate visual, behavior and
-release checks remain separate gates; no Swap feature or authority equivalence
-is implied.
+contexts and 56 images across both browsers. The candidate matched-light and
+original-dark campaigns passed sixteen contexts and 112 captures, with selected
+frames independently reviewed. All 5,148 unit tests, required checks, forced
+builds and sixteen source plus sixteen distinct main checks passed. No Swap
+feature, physical-device fit or full Safe parity is implied.
+
+The first delivery verifier refused a stale local self-path guard after three
+protected GETs and before retained-data GETs; no deployment occurred in that
+attempt. Its failed evidence is preserved. A fresh corrected verifier namespace
+passed normal App delivery and before/after checks. All 140 static responses
+matched across four origins, totaling 3,418,230 bytes. Including the failed
+reads, delivery used 161 operator GETs and one App CLI; Marketing was not
+redeployed. Original retained bytes, proposal and expiry, storage identities and
+protected settings remained intact. Independent operational review passed and
+sixteen named process identities/groups closed. Production Native/API routes
+and publishers remain disabled; Marketing content was checked while its version
+metadata remains dated #253.
 
 ### Closed release #257: SafeL2 1.3 current-info checks
 

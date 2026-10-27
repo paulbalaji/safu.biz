@@ -24,6 +24,7 @@ import {
   recoverPublicationFile,
 } from "./publication.js";
 import { attachNativeExecutionReference } from "./native-execution-reference.js";
+import { listNativeProposals, readNativeCursor } from "./native-list.js";
 import { localPublicationUrl } from "./publication-transport.js";
 import {
   approvalResultJson,
@@ -46,6 +47,8 @@ Simulation and execution require exact official EVM runtimes: 1.3.0, 1.4.1, or 1
   safu sign --proposal <file> --rpc-url <url> --out <signature-file>
   safu simulate --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
   safu execute --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
+  safu native-list --chain-id <id> --safe <address> --native-url <owned-loopback-url>
+                   --native-token-env <name> [--nonce-gte <n>] [--limit <1..100>] [--cursor-file <file>]
   safu native-execution-reference --proposal <file> --transaction-hash <hash>
                                  --native-url <owned-loopback-url> --native-token-env <name>
   safu publication-publish --proposal <file> --publisher <address> --rpc-url <local-anvil-url>
@@ -77,6 +80,9 @@ Without --proposal-reference, --out contains the proposal page; with it, --out i
 approval-reference manifest. Zero approvals writes no file. Coverage/counts are on stderr.
 RPC-reported coverage is finite/unfinalized; publisher code and current Safe authority are unverified.
 Even one block can exceed scan limits; use independently obtained exact references with the importer.
+native-list reads one retained metadata page with explicit coverage/cursor; it never infers pending status.
+It makes one owned-loopback GET, at most 64 KiB/10 seconds, with no retries or implicit next page.
+Retained confirmations are admission history, never current owner/quorum or execution authority.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
@@ -147,6 +153,9 @@ function commandLineArguments() {
         "transaction-hash": { type: "string" },
         "native-url": { type: "string" },
         "native-token-env": { type: "string" },
+        "nonce-gte": { type: "string" },
+        limit: { type: "string" },
+        "cursor-file": { type: "string" },
         "log-index": { type: "string" },
         evidence: { type: "string" },
         out: { type: "string" },
@@ -178,10 +187,54 @@ async function main() {
   }
   if (
     command !== "native-execution-reference" &&
+    command !== "native-list" &&
     (values["native-url"] !== undefined || values["native-token-env"] !== undefined)
   )
-    throw new Error("Native reference options require native-execution-reference.");
+    throw new Error("Native options require native-execution-reference or native-list.");
+  if (
+    command !== "native-list" &&
+    (values["nonce-gte"] !== undefined ||
+      values.limit !== undefined ||
+      values["cursor-file"] !== undefined)
+  )
+    throw new Error("Native list options require native-list.");
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "native-list") {
+    const allowed = new Set([
+      "chain-id",
+      "safe",
+      "native-url",
+      "native-token-env",
+      "nonce-gte",
+      "limit",
+      "cursor-file",
+    ]);
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind !== "option") continue;
+      if (!allowed.has(token.name))
+        throw new Error(`Unsupported native-list option --${token.name}`);
+      if (seen.has(token.name)) throw new Error(`Repeated native-list option --${token.name}`);
+      seen.add(token.name);
+    }
+    const chainId = required(values, "chain-id");
+    if (!/^[1-9][0-9]{0,15}$/.test(chainId)) throw new Error("Invalid --chain-id");
+    const limit = values.limit;
+    if (limit !== undefined && !/^[1-9][0-9]{0,2}$/.test(limit)) throw new Error("Invalid --limit");
+    const cursorFile = values["cursor-file"];
+    const result = await listNativeProposals(
+      {
+        scope: { chainId: Number(chainId), safe: required(values, "safe") },
+        ...(values["nonce-gte"] === undefined ? {} : { nonceGte: values["nonce-gte"] }),
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+        ...(cursorFile === undefined ? {} : { cursor: await readNativeCursor(cursorFile) }),
+      },
+      required(values, "native-url"),
+      required(values, "native-token-env"),
+    );
+    process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+    return;
+  }
   if (command === "native-execution-reference") {
     const allowed = new Set(["proposal", "transaction-hash", "native-url", "native-token-env"]);
     for (const token of tokens)
