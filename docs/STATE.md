@@ -30,6 +30,13 @@ Chromium/WebKit Review captures contain 84 measurements and 90 PNGs, with keyboa
 and action-order checks passing. The pre-existing fixed-navigation full-page
 stitch overlap remains a capture limitation; these are not physical-device tests.
 CI, merge, deployment and live readbacks remain separate gates.
+The first PR CI run failed both Activity browser shards because their broad
+owner-approval selector also counted owner rows newly nested in the card. The
+consumer now selects the decision section explicitly, retaining the assertion
+that exactly one decision control exists. The failed run remains separate from
+qualification of the corrected consumer. Its full Activity campaigns passed in
+both engines after correction, with 51 scenario measurements per engine and no
+captured external requests, wallet calls or browser errors.
 
 ### Closed release #254: owned SafeL2 1.3 qualification
 

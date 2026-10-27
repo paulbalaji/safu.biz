@@ -2720,7 +2720,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
               /is queued behind current Safe nonce/,
             );
             assert.equal(
-              await page.locator(".review-approvals").getByTestId("owner-approval").count(),
+              await page.locator('.review-approvals section[data-testid="owner-approval"]').count(),
               1,
             );
             assert.equal(await timeline.getByTestId("owner-approval").count(), 0);
@@ -3100,7 +3100,7 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       );
       assert.equal(await page.getByTestId("execute-transaction").isDisabled(), true);
       assert.equal(
-        await page.locator(".review-approvals").getByTestId("owner-approval").count(),
+        await page.locator('.review-approvals section[data-testid="owner-approval"]').count(),
         1,
       );
       assert.equal(
