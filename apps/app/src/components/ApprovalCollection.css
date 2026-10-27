@@ -175,6 +175,13 @@
   border: 0;
   background: transparent;
 }
+/* The compact Review rail stays narrow even on a wide viewport. */
+.approval-collection-compact .collection-actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+.approval-collection-compact .collection-actions > .text-button {
+  width: 100%;
+}
 .approval-collection-compact .collection-manage > summary {
   min-height: var(--target);
 }
