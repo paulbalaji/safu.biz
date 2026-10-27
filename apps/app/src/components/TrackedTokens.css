@@ -131,6 +131,10 @@
   min-width: 0;
 }
 .tracked-token-name strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   min-width: 0;
   font-size: var(--text-md);
   font-weight: 500;

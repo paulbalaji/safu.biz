@@ -10,19 +10,38 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #259](https://github.com/paulbalaji/safu.biz/pull/259), source `1853a4faa6b5863c53bb69c925d4ba314385d22d`, main `b3bfed8a9a6a79185d9091c84f2b318d523c1c00`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #258](https://github.com/paulbalaji/safu.biz/pull/258), main `ff43d6db81b58133451c1a2d6d173ed6641861da`, tree `3896e67cbfa5a17f615100202983e15777ad7511`, Worker `777fa90f-0093-4716-9000-2b9f56b372e9` at 100% traffic. |
+| CI baseline | [PR #260](https://github.com/paulbalaji/safu.biz/pull/260), source `1ae05302eb14f2bed832ff4d118927d87727dd43`, main `c2a2981a71971c490d270a05675a9ed4d1a2fa8d`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #260](https://github.com/paulbalaji/safu.biz/pull/260), main `c2a2981a71971c490d270a05675a9ed4d1a2fa8d`, tree `0fbf26cdeb97d6a82576763eb8f953492de655d3`, Worker `52985657-6d25-41a9-b649-3fdb03d5c74b` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Send-form reminder declutter under qualification
+### Assets label density under qualification
 
-The shared native/token Send form removes the static reminder that review comes
-before wallet approval. The steps and Review transaction button already show
-that order. Only the reminder and its unused styling are removed; balance/block
-evidence, exact token identity, calldata warnings, errors and all controls remain.
-Source review passed. Existing matched Send and token campaigns, required checks
-and release verification remain separate gates.
+Collapsed holdings labels are capped at two lines, with the full label retained
+in the title and existing details disclosure beside the exact contract address.
+Transaction Review keeps its complete symbol. Source review passed; the existing
+token and Assets campaigns, selected visual review and release gates remain.
+
+### Closed release #260: simpler Send form
+
+The shared native/token Send form removes the static review-before-approval
+reminder and its unused styles. Steps, Review button, balance/block evidence,
+calldata warnings, errors and all controls remain. The matched Send campaign
+passed six Chromium/WebKit contexts and 18 captures; the existing token campaign
+passed with 13 captures. Independent source and selected visual review passed.
+Required checks, all 5,187 unit tests and forced builds passed, followed by all
+sixteen source and sixteen distinct main checks. The merged build matched all
+727 source files and 300 output roles.
+
+App delivery and independent operational review passed: 158 operator GETs, one
+App CLI, and 140 exact static responses across four origins (3,417,292 bytes).
+Marketing was not redeployed. Protected settings stayed unchanged. Both retained
+capture/observation pairs returned strict 404/no-store responses after their
+original expiry, without renewal; these establish public unavailability, not
+fresh byte preservation or physical deletion. Thirteen named Node identities
+and the separate metadata Python identity closed, and used copies are disabled.
+Production Native/API routes and publishers remain off. Device testing, public
+execution proof and complete Safe parity stay separate.
 
 ### Closed release #259: native retained-list CLI
 
