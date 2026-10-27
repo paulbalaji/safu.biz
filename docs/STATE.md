@@ -10,20 +10,55 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #262](https://github.com/paulbalaji/safu.biz/pull/262), source `210fe5e3b28b94bc842199c29e6cd20710a02087`, main `27234927da2086c426626fa6e70373ab0bb91cb7`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #261](https://github.com/paulbalaji/safu.biz/pull/261), main `be0c6d67a99534a28407dc63d303b9a22b1020a0`, tree `dcaba12e3a7a2b2ea37ff32bb4584101ea5e4df7`, Worker `45834daf-ee4d-413b-b474-a23bc73bfc30` at 100% traffic. |
+| CI baseline | [PR #263](https://github.com/paulbalaji/safu.biz/pull/263), source `d0b990117b469bf23849a93e9254a82655e1a50b`, main `6c819eb1642036714c2ce224652d036c560c3b2f`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #263](https://github.com/paulbalaji/safu.biz/pull/263), main `6c819eb1642036714c2ce224652d036c560c3b2f`, tree `0b678305299bf4c2738a2ac18390169fe152bab1`, Worker `718375eb-23ef-4d8e-8011-b817908a5ced` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Overview and History presentation under qualification
+### Concurrent confirmation admission under qualification
 
-Overview transaction previews remove decorative horizontal rules, preserving
-row spacing, border-only hover/focus and the conflict/gap/source context. Generic
-transaction batches combine their interpretation badge with the existing action
-count instead of repeating an Encoded actions heading. Specific method/target
-headings, Review, qualifications, raw fields and disclosures remain unchanged.
-Separate existing Overview and matched History campaigns, independent visual
-review, required checks and release gates remain pending.
+The optional owned SafeL2 1.3 concurrency profile passed with ordinary SDK
+confirmations and real Worker/SQLite: thirteen functional HTTP requests, 49 Worker
+RPC attempts, three SQL checkpoints, four original local transactions and three
+children, which closed. Two confirmations overlapped; a third valid request earned
+exact controller-busy 429 without additional RPC. Three historical signatures,
+revision three, canonical bytes and fixed expiry survived actual owner removal,
+former-owner 422, restart, current-owner retries and a valid same-owner signature
+conflict. Physical RPC HTTP peaked at five within the new profile's bound of
+eight for two existing product inspection slots. The original SafeL2 1.3 info
+profile passed separately with nine HTTP requests and 82 Worker RPCs, retaining
+its limits. The first SQL-observed alarm follows the merges and cannot establish
+the earlier alarm. Source counter and naming fixes and a formatting-only check
+failure were corrected before these runs, without changing the quality baseline.
+A named local-consumer CI step is added. Independent saved-result review, final
+workspace/CI checks and release gates remain pending. Production Native/API routes
+and publishers stay off.
+
+### Closed release #263: quieter Overview and batch details
+
+Overview transaction previews remove decorative horizontal rules while retaining
+spacing, border-only hover/focus and conflict/gap/source context. Generic Queue
+and History batches keep the interpretation badge beside their action count;
+named method/target headings, Review, warnings and disclosures remain unchanged.
+Independent source and selected visual review passed. The original Overview
+campaign passed 66 Chromium/WebKit captures, with all sixty recorded observations
+identical to the prior release except six intentional divider checks. The matched
+Activity Details campaign passed 24 captures in six Chromium contexts, retaining
+68 main and four Review-refresh reads, zero wallet/external calls and no page
+errors. Required checks, 139 focused and all 5,187 unit tests, forced builds and
+all sixteen source plus sixteen distinct main checks passed. The merged build
+matched all 727 source files and 300 runtime output roles.
+
+App delivery and independent operational review passed: Worker
+`718375eb-23ef-4d8e-8011-b817908a5ced` serves the release at 100% traffic.
+All 140 exact static responses matched across four origins (3,416,922 bytes);
+delivery used 158 operator GETs and one App CLI. Marketing was not redeployed and
+protected settings stayed unchanged. Both retained pairs returned strict
+404/no-store responses after the fixed original expiry, without renewal, fresh
+byte-preservation or physical-deletion claims. All nineteen recorded process
+identities and same-numbered groups closed; used copies are disabled. Native/API
+routes and publishers remain off. These controlled fixtures and selected captures
+do not establish physical-device, live-chain or complete Safe parity.
 
 ### Closed release #262: Geth current-info versus historical detail
 

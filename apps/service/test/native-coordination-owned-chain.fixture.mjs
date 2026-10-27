@@ -52,11 +52,13 @@ import {
 import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
+const concurrentConfirmationsProfile = process.argv[2] === "--concurrent-confirmations-safe130l2";
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
 const nativeListProfile = process.argv[2] === "--safe-info-safe130l2-native-list";
 const safe130L2InfoProfile = process.argv[2] === "--safe-info-safe130l2" || nativeListProfile;
+const safe130L2Profile = safe130L2InfoProfile || concurrentConfirmationsProfile;
 const safeInfoProfile = process.argv[2] === "--safe-info" || safe130L2InfoProfile;
-const expectedSafeVersion = safe130L2InfoProfile ? "1.3.0" : "1.5.0";
+const expectedSafeVersion = safe130L2Profile ? "1.3.0" : "1.5.0";
 const safe130L2Artifacts = {
   Safe: {
     path: "contracts/artifacts/safe-1.3.0/GnosisSafeL2.json",
@@ -67,18 +69,26 @@ const safe130L2Artifacts = {
     sha256: "c471f8d4ab81d290c7872cae0c8d1ac55fb5e47476f6e01225b8bcfa07421ddf",
   },
 };
-assert.equal(process.argv.length, safeInfoProfile || confirmationHistoryProfile ? 3 : 2);
-const maximumFunctional = nativeListProfile
-  ? 12
-  : safeInfoProfile
-    ? 9
-    : confirmationHistoryProfile
-      ? 7
-      : 4;
-const maximumWorkerRpc = safeInfoProfile ? 82 : 14;
-const maximumRpcRequestBytes = safeInfoProfile ? 128 * 1024 : 65536;
-const maximumRpcResponseBytes = safeInfoProfile ? 512 * 1024 : 65536;
-const maximumRpcResponseBody = safeInfoProfile ? 64 * 1024 : 16384;
+assert.equal(
+  process.argv.length,
+  safeInfoProfile || confirmationHistoryProfile || concurrentConfirmationsProfile ? 3 : 2,
+);
+const maximumFunctional = concurrentConfirmationsProfile
+  ? 13
+  : nativeListProfile
+    ? 12
+    : safeInfoProfile
+      ? 9
+      : confirmationHistoryProfile
+        ? 7
+        : 4;
+const maximumWorkerRpc = concurrentConfirmationsProfile ? 49 : safeInfoProfile ? 82 : 14;
+const maximumRpcRequestBytes =
+  safeInfoProfile || concurrentConfirmationsProfile ? 128 * 1024 : 65536;
+const maximumRpcResponseBytes =
+  safeInfoProfile || concurrentConfirmationsProfile ? 512 * 1024 : 65536;
+const maximumRpcResponseBody =
+  safeInfoProfile || concurrentConfirmationsProfile ? 64 * 1024 : 16384;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const service = join(root, "apps/service");
 const reportPath = process.env.SAFU_NATIVE_OWNED_CHAIN_REPORT;
@@ -105,7 +115,7 @@ const wranglerEntry = join(wranglerRoot, "wrangler-dist/cli.js");
 const inputFiles = [
   "apps/service/test/native-coordination.worker.ts",
   "apps/service/test/native-coordination-owned-chain.fixture.mjs",
-  ...(safe130L2InfoProfile
+  ...(safe130L2Profile
     ? Object.values(safe130L2Artifacts).map((artifact) => artifact.path)
     : [
         "contracts/artifacts/safe-1.5.0/Safe.json",
@@ -216,6 +226,8 @@ function launch(command, args, childEnvironment = environment) {
   assert(!stop.signal.aborted);
   if (nativeListProfile)
     assert(children.length < 6, "Anvil + two Worker starts + three CLI children only");
+  if (concurrentConfirmationsProfile)
+    assert(children.length < 3, "Concurrent profile: Anvil plus two Worker starts only");
   const child = spawn(command, args, {
     cwd: root,
     env: childEnvironment,
@@ -393,8 +405,8 @@ try {
     return receipt;
   }
   async function deploy(file, args = []) {
-    const selected = safe130L2InfoProfile ? safe130L2Artifacts[file] : undefined;
-    if (safe130L2InfoProfile) assert(selected, "Only the two fixed official SafeL2 artifacts");
+    const selected = safe130L2Profile ? safe130L2Artifacts[file] : undefined;
+    if (safe130L2Profile) assert(selected, "Only the two fixed official SafeL2 artifacts");
     const bytes = await readFile(
       join(root, selected?.path ?? `contracts/artifacts/safe-1.5.0/${file}.json`),
     );
@@ -461,14 +473,22 @@ try {
   });
   const signature = await removed.signTypedData(safeTypedData(proposal));
   let rpcPhase = "queued-admission";
+  let mergeBarrier;
+  const concurrentEvidence = {
+    barrier: null,
+    busy: null,
+    merge: null,
+    retries: null,
+    conflict: null,
+  };
   bridge = createServer(async (request, response) => {
     let counted = false;
     try {
-      if (safeInfoProfile) {
+      if (safeInfoProfile || concurrentConfirmationsProfile) {
         rpcActive++;
         counted = true;
         rpcPeak = Math.max(rpcPeak, rpcActive);
-        assert(rpcActive <= 4);
+        assert(rpcActive <= (concurrentConfirmationsProfile ? 8 : 4));
       }
       assert.equal(request.method, "POST");
       assert.equal(request.url, "/");
@@ -500,6 +520,24 @@ try {
         .parse(JSON.parse(body));
       const row = { phase: rpcPhase, method: parsed.method, params: parsed.params ?? [] };
       rpc.push(row);
+      if (
+        concurrentConfirmationsProfile &&
+        mergeBarrier &&
+        rpcPhase === "concurrent-merge" &&
+        parsed.method === "eth_chainId"
+      ) {
+        const barrier = mergeBarrier;
+        assert(barrier.arrivals.length < 2 && Date.now() < barrier.deadline);
+        barrier.arrivals.push({
+          ordinal: barrier.arrivals.length,
+          at: Date.now(),
+          rpcIndex: rpc.length - 1,
+        });
+        if (barrier.arrivals.length === 2) barrier.arrived();
+        await barrier.released;
+        stop.signal.throwIfAborted();
+        assert(barrier.releasedAt !== null && barrier.releasedAt <= barrier.deadline);
+      }
       const upstream = await fetch(rpcUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -513,6 +551,12 @@ try {
       assert.equal(upstream.status, 200);
       const result = z.object({ result: z.unknown() }).parse(JSON.parse(bytes.toString("utf8")));
       row.result = result.result;
+      if (concurrentConfirmationsProfile) {
+        row.responseStatus = upstream.status;
+        row.responseBytes = bytes.length;
+        row.responseSha256 = digest(bytes);
+        row.responseBodyUtf8 = bytes.toString("utf8");
+      }
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(bytes);
     } catch {
@@ -609,8 +653,8 @@ try {
     const { rate: _rate, ...state } = value.ownerChain;
     return { ...state, alarm: value.alarm };
   }
-  function inspectWave(label, expectedState) {
-    const rows = rpc.filter((row) => row.phase === label);
+  function inspectWave(label, expectedState, suppliedRows) {
+    const rows = suppliedRows ?? rpc.filter((row) => row.phase === label);
     assert.equal(rows.length, 7);
     assert.equal(rows.filter((row) => row.method === "eth_chainId").length, 1);
     assert.equal(rows.filter((row) => row.method === "eth_blockNumber").length, 1);
@@ -905,6 +949,111 @@ try {
     functional.push({ method: "GET", path: "SDK getTransactionConfirmations", status: 200 });
     confirmationHistoryReads.push({ label, value });
   }
+  const concurrentHistoryReads = [];
+  let concurrentHistoryBytes = 0;
+  let concurrentOwnerSignatures = [];
+  function inspectConcurrentWave(label, expectedState) {
+    const rows = rpc.filter((row) => row.phase === label);
+    assert.equal(rows.length, 14);
+    const lanes = [[], []],
+      counts = new Map();
+    for (const row of rows) {
+      const requestKey =
+        row.method === "eth_call"
+          ? decodeFunctionData({ abi: safeAbi, data: row.params[0].data }).functionName
+          : row.method;
+      const lane = counts.get(requestKey) ?? 0;
+      assert(lane < 2);
+      lanes[lane].push(row);
+      counts.set(requestKey, lane + 1);
+    }
+    for (const lane of lanes) inspectWave(label, expectedState, lane);
+  }
+  async function concurrentConfirmation(confirmationSignature, status, code) {
+    assert(concurrentConfirmationsProfile && functional.length < maximumFunctional);
+    if (status === 201) {
+      assert.deepEqual(await sdk.confirmTransaction(proposal.safeTxHash, confirmationSignature), {
+        signature: confirmationSignature,
+      });
+    } else {
+      await assert.rejects(
+        () => sdk.confirmTransaction(proposal.safeTxHash, confirmationSignature),
+        (error) => {
+          assert.equal(error.name, "HttpError");
+          assert.equal(error.statusCode, status);
+          assert.deepEqual(error.data, { code, detail: "Native owner API request failed." });
+          assert.equal(error.message, error.data.detail);
+          return true;
+        },
+      );
+    }
+    functional.push({
+      method: "POST",
+      path: "SDK confirmTransaction",
+      status,
+      signatureSha256: digest(confirmationSignature),
+    });
+  }
+  async function readConcurrentHistory(label) {
+    assert(
+      concurrentConfirmationsProfile &&
+        concurrentHistoryReads.length < 3 &&
+        functional.length < maximumFunctional,
+    );
+    const rpcBefore = rpc.length;
+    const value = await sdk.getTransactionConfirmations(proposal.safeTxHash);
+    const bytes = Buffer.byteLength(JSON.stringify(value));
+    assert(bytes <= 4096);
+    concurrentHistoryBytes += bytes;
+    assert(concurrentHistoryBytes <= 12288);
+    assert.equal(rpc.length, rpcBefore);
+    assert.deepEqual(Object.keys(value).sort(), ["count", "results"]);
+    assert.equal(value.count, 3);
+    assert.equal(value.results.length, 3);
+    const expected = new Map([
+      [removed.address, signature],
+      ...concurrentOwnerSignatures.map((entry) => [entry.owner, entry.signature]),
+    ]);
+    const seen = new Set();
+    for (const entry of value.results) {
+      assert.deepEqual(Object.keys(entry).sort(), [
+        "owner",
+        "signature",
+        "signatureType",
+        "submissionDate",
+      ]);
+      assert(!seen.has(entry.owner));
+      seen.add(entry.owner);
+      assert.equal(entry.signature, expected.get(entry.owner));
+      assert.equal(entry.signatureType, "EOA");
+      assert.equal(new Date(entry.submissionDate).toISOString(), entry.submissionDate);
+      assert(
+        Date.parse(entry.submissionDate) >= originalRecord.createdAt &&
+          Date.parse(entry.submissionDate) <= Date.now(),
+      );
+    }
+    assert.equal(seen.size, 3);
+    if (concurrentHistoryReads.length) assert.deepEqual(value, concurrentHistoryReads[0].value);
+    functional.push({ method: "GET", path: "SDK getTransactionConfirmations", status: 200 });
+    concurrentHistoryReads.push({
+      label,
+      value,
+      decodedBytes: bytes,
+      rpcBefore,
+      rpcAfter: rpc.length,
+    });
+  }
+  function historyFromRecord(record) {
+    return {
+      count: record.confirmations.length,
+      results: record.confirmations.map((entry) => ({
+        owner: entry.owner,
+        signature: entry.signature,
+        submissionDate: new Date(entry.confirmedAt).toISOString(),
+        signatureType: "EOA",
+      })),
+    };
+  }
   const confirmationGet = {
     method: "GET",
     path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
@@ -944,28 +1093,144 @@ try {
     await readConfirmationHistory("before-removal", expectedHistory, 7);
   if (safeInfoProfile) await readSafeInfo("safe-info-before-removal", initial);
   if (nativeListProfile) await readNativeList("before-removal", originalRecord);
+  if (concurrentConfirmationsProfile) {
+    mark("concurrent-merge-and-controller-busy");
+    concurrentOwnerSignatures = await Promise.all(
+      owners.slice(1).map(async (owner) => ({
+        owner: owner.address,
+        signature: await owner.signTypedData(safeTypedData(proposal)),
+      })),
+    );
+    assert.equal(concurrentOwnerSignatures.length, 2);
+    await validateAndPackSignatures(
+      proposal,
+      concurrentOwnerSignatures,
+      initial.owners,
+      initial.threshold,
+    );
+    rpcPhase = "concurrent-merge";
+    let arrived, release;
+    const bothArrived = new Promise((resolveArrival) => {
+      arrived = resolveArrival;
+    });
+    const released = new Promise((resolveRelease) => {
+      release = resolveRelease;
+    });
+    const barrierStartedAt = Date.now();
+    const barrier = {
+      startedAt: barrierStartedAt,
+      deadline: barrierStartedAt + 1000,
+      arrivals: [],
+      arrived,
+      released,
+      releasedAt: null,
+    };
+    mergeBarrier = barrier;
+    const timeout = setTimeout(
+      () => {
+        stop.abort(new Error("Concurrent two-arrival barrier exceeded 1s"));
+        arrived();
+        release();
+      },
+      Math.max(0, barrier.deadline - Date.now()),
+    );
+    const merged = Promise.allSettled(
+      concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
+    );
+    try {
+      await bothArrived;
+      stop.signal.throwIfAborted();
+      assert.equal(barrier.arrivals.length, 2);
+      assert.equal(rpc.length, 9, "Only the two held first chainId requests started");
+      const rpcBeforeBusy = rpc.length;
+      await concurrentConfirmation(signature, 429, "native_busy");
+      assert.equal(rpc.length, rpcBeforeBusy, "Controller busy refusal starts no RPC");
+      assert(Date.now() <= barrier.deadline);
+      concurrentEvidence.busy = {
+        status: 429,
+        code: "native_busy",
+        rpcBefore: rpcBeforeBusy,
+        rpcAfter: rpc.length,
+        scope: "Controller active-request cap, not inner store admission-busy proof",
+      };
+      barrier.releasedAt = Date.now();
+      clearTimeout(timeout);
+      release();
+      const settled = await merged;
+      assert(settled.every((result) => result.status === "fulfilled"));
+      inspectConcurrentWave("concurrent-merge", initial);
+      concurrentEvidence.barrier = {
+        startedAt: barrier.startedAt,
+        deadline: barrier.deadline,
+        arrivals: barrier.arrivals,
+        releasedAt: barrier.releasedAt,
+        maximumHoldMs: 1000,
+      };
+      concurrentEvidence.merge = {
+        rpcBefore: 7,
+        rpcAfter: rpc.length,
+        acceptedOwners: concurrentOwnerSignatures.map((entry) => entry.owner),
+      };
+    } finally {
+      clearTimeout(timeout);
+      release();
+      mergeBarrier = undefined;
+      await merged;
+    }
+    await readConcurrentHistory("after-merge-before-removal");
+  }
   const baseline = await checkpoint("before-removal");
   joinNativeListCheckpoint(baseline);
   const physical = baseline.ownerChain.proposals[0];
   assert.equal(physical.hash, proposal.safeTxHash);
   assert.equal(physical.scope, `31337:${safe}`);
   assert.equal(physical.nonce_key, "1".padStart(78, "0"));
-  assert.equal(physical.confirmations, 1);
+  assert.equal(physical.confirmations, concurrentConfirmationsProfile ? 3 : 1);
   assert.equal(physical.expires_at, originalRecord.expiresAt);
   assert.equal(physical.created_at, originalRecord.createdAt);
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
   assert.equal(
     baseline.signals.started,
-    nativeListProfile ? 4 : safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
+    concurrentConfirmationsProfile
+      ? 6
+      : nativeListProfile
+        ? 4
+        : safeInfoProfile
+          ? 3
+          : confirmationHistoryProfile
+            ? 3
+            : 2,
   );
   assert.equal(
     baseline.ownerChain.rate[0].count,
-    nativeListProfile ? 4 : safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
+    concurrentConfirmationsProfile
+      ? 6
+      : nativeListProfile
+        ? 4
+        : safeInfoProfile
+          ? 3
+          : confirmationHistoryProfile
+            ? 3
+            : 2,
   );
+  const retainedRecord = concurrentConfirmationsProfile
+    ? nativeCoordinationRecordSchema.parse(JSON.parse(physical.record))
+    : originalRecord;
+  if (concurrentConfirmationsProfile) {
+    assert.deepEqual(retainedRecord.proposal, originalRecord.proposal);
+    assert.equal(retainedRecord.createdAt, originalRecord.createdAt);
+    assert.equal(retainedRecord.expiresAt, originalRecord.expiresAt);
+    assert.deepEqual(
+      retainedRecord.confirmations.find((entry) => entry.owner === removed.address),
+      originalRecord.confirmations[0],
+    );
+    assert.equal(baseline.ownerChain.meta[0].revision, 3);
+    assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[0].value);
+  }
   assert.deepEqual(
-    nativeCoordinationRecordSchema.parse(JSON.parse(baseline.ownerChain.proposals[0].record)),
-    originalRecord,
+    nativeCoordinationRecordSchema.parse(JSON.parse(physical.record)),
+    retainedRecord,
   );
   assert.deepEqual(baseline.http.requests, [
     {
@@ -974,6 +1239,21 @@ try {
       status: 201,
     },
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+    ...(concurrentConfirmationsProfile
+      ? [
+          {
+            method: "POST",
+            path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+            status: 429,
+          },
+          ...Array.from({ length: 2 }, () => ({
+            method: "POST",
+            path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`,
+            status: 201,
+          })),
+          confirmationGet,
+        ]
+      : []),
     ...(confirmationHistoryProfile ? [confirmationGet] : []),
     ...(safeInfoProfile ? [infoHttp] : []),
     ...(nativeListProfile ? [nativeListHttp] : []),
@@ -1038,10 +1318,10 @@ try {
     status: 422,
     signatureSha256: digest(signature),
   });
-  assert.equal(rpc.length, safeInfoProfile ? 31 : 14);
+  assert.equal(rpc.length, concurrentConfirmationsProfile ? 28 : safeInfoProfile ? 31 : 14);
   inspectWave("removed-owner-refusal", current);
   const afterRefusal = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
-  assert.equal(afterRefusal.text, original.text);
+  assert.equal(afterRefusal.text, concurrentConfirmationsProfile ? physical.record : original.text);
   if (confirmationHistoryProfile)
     await readConfirmationHistory("after-removal", expectedHistory, 14);
   if (safeInfoProfile) await readSafeInfo("safe-info-after-removal", current);
@@ -1050,17 +1330,41 @@ try {
   joinNativeListCheckpoint(refused);
   assert.equal(
     refused.signals.started,
-    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+    concurrentConfirmationsProfile
+      ? 8
+      : nativeListProfile
+        ? 8
+        : safeInfoProfile
+          ? 6
+          : confirmationHistoryProfile
+            ? 6
+            : 4,
   );
   assert.deepEqual(storedState(refused), storedState(baseline));
   assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
   assert.equal(
     refused.ownerChain.rate[0].count,
-    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+    concurrentConfirmationsProfile
+      ? 8
+      : nativeListProfile
+        ? 8
+        : safeInfoProfile
+          ? 6
+          : confirmationHistoryProfile
+            ? 6
+            : 4,
   );
   assert.equal(
     functional.length,
-    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+    concurrentConfirmationsProfile
+      ? 8
+      : nativeListProfile
+        ? 8
+        : safeInfoProfile
+          ? 6
+          : confirmationHistoryProfile
+            ? 6
+            : 4,
     "No automatic SDK retries or fallback",
   );
   assert.deepEqual(refused.http.requests, [
@@ -1078,6 +1382,49 @@ try {
   mark("restart-same-sqlite");
   await terminate(worker);
   await startWorker();
+  if (concurrentConfirmationsProfile) {
+    mark("concurrent-retries-and-conflict-after-restart");
+    assert(concurrentOwnerSignatures.every((entry) => current.owners.includes(entry.owner)));
+    await readConcurrentHistory("after-removal-and-restart");
+    rpcPhase = "concurrent-exact-retries";
+    const retries = await Promise.allSettled(
+      concurrentOwnerSignatures.map((entry) => concurrentConfirmation(entry.signature, 201)),
+    );
+    assert(retries.every((result) => result.status === "fulfilled"));
+    inspectConcurrentWave("concurrent-exact-retries", current);
+    concurrentEvidence.retries = {
+      rpcBefore: 28,
+      rpcAfter: rpc.length,
+      retainedOwnersStillCurrent: true,
+    };
+    const alternativeOwner = owners[1];
+    assert(alternativeOwner && current.owners.includes(alternativeOwner.address));
+    const personal = await alternativeOwner.signMessage({ message: { raw: proposal.safeTxHash } });
+    assert(["1b", "1c"].includes(personal.slice(-2)));
+    const alternativeSignature = `${personal.slice(0, -2)}${personal.endsWith("1b") ? "1f" : "20"}`;
+    assert.notEqual(alternativeSignature, concurrentOwnerSignatures[0].signature);
+    await validateAndPackSignatures(
+      proposal,
+      [
+        { owner: alternativeOwner.address, signature: alternativeSignature },
+        concurrentOwnerSignatures[1],
+      ],
+      current.owners,
+      current.threshold,
+    );
+    rpcPhase = "concurrent-alternate-conflict";
+    await concurrentConfirmation(alternativeSignature, 409, "native_confirmation_conflict");
+    inspectWave("concurrent-alternate-conflict", current);
+    concurrentEvidence.conflict = {
+      status: 409,
+      owner: alternativeOwner.address,
+      coreValidatedSameOwnerAlternative: true,
+      signatureSha256: digest(alternativeSignature),
+      rpcBefore: 42,
+      rpcAfter: rpc.length,
+    };
+    await readConcurrentHistory("after-retries-and-conflict");
+  }
   if (confirmationHistoryProfile)
     await readConfirmationHistory("after-restart", expectedHistory, 14);
   if (safeInfoProfile) {
@@ -1103,28 +1450,71 @@ try {
   assert.deepEqual(storedState(restarted), storedState(baseline));
   assert.deepEqual(
     restarted.ownerChain.rate,
-    safeInfoProfile
-      ? refused.ownerChain.rate.map((entry) => ({
-          ...entry,
-          count: entry.count + (nativeListProfile ? 3 : 2),
-        }))
-      : confirmationHistoryProfile
-        ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
-        : refused.ownerChain.rate,
+    concurrentConfirmationsProfile
+      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 5 }))
+      : safeInfoProfile
+        ? refused.ownerChain.rate.map((entry) => ({
+            ...entry,
+            count: entry.count + (nativeListProfile ? 3 : 2),
+          }))
+        : confirmationHistoryProfile
+          ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
+          : refused.ownerChain.rate,
   );
   assert.equal(
     restarted.signals.started,
-    nativeListProfile ? 3 : safeInfoProfile ? 2 : confirmationHistoryProfile ? 1 : 0,
+    concurrentConfirmationsProfile
+      ? 5
+      : nativeListProfile
+        ? 3
+        : safeInfoProfile
+          ? 2
+          : confirmationHistoryProfile
+            ? 1
+            : 0,
   );
   assert.deepEqual(
     restarted.http.requests,
-    safeInfoProfile
-      ? [infoHttp, infoHttp, pendingHttp, ...(nativeListProfile ? [nativeListHttp] : [])]
-      : confirmationHistoryProfile
-        ? [confirmationGet]
-        : [],
+    concurrentConfirmationsProfile
+      ? [
+          confirmationGet,
+          ...Array.from({ length: 2 }, () => ({
+            method: "POST",
+            path: confirmationGet.path,
+            status: 201,
+          })),
+          { method: "POST", path: confirmationGet.path, status: 409 },
+          confirmationGet,
+        ]
+      : safeInfoProfile
+        ? [infoHttp, infoHttp, pendingHttp, ...(nativeListProfile ? [nativeListHttp] : [])]
+        : confirmationHistoryProfile
+          ? [confirmationGet]
+          : [],
   );
   assert.equal(rpc.length, maximumWorkerRpc);
+  if (concurrentConfirmationsProfile) {
+    assert.equal(functional.length, 13);
+    assert.equal(concurrentHistoryReads.length, 3);
+    assert.equal(children.length, 3);
+    assert.equal(processes.length, 3);
+    assert.equal(checkpointCalls, 3);
+    assert.equal(checkpoints.length, 3);
+    assert.equal(transactions.length, 4);
+    assert.equal(rpcActive, 0);
+    assert(rpcPeak >= 2 && rpcPeak <= 8);
+    assert.equal(restarted.ownerChain.meta[0].revision, 3);
+    assert.deepEqual(historyFromRecord(retainedRecord), concurrentHistoryReads[2].value);
+    assert.deepEqual(
+      Object.fromEntries(
+        ["eth_chainId", "eth_blockNumber", "eth_call"].map((method) => [
+          method,
+          rpc.filter((row) => row.method === method).length,
+        ]),
+      ),
+      { eth_chainId: 7, eth_blockNumber: 7, eth_call: 35 },
+    );
+  }
   if (safeInfoProfile) {
     assert.equal(functional.length, nativeListProfile ? 12 : 9);
     if (nativeListProfile) {
@@ -1166,9 +1556,11 @@ try {
   stop.signal.throwIfAborted();
   report = {
     passed: true,
-    qualification: safe130L2InfoProfile
-      ? "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official SafeL2 1.3.0/Anvil31337 current-info profile. Real removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. No Geth/trace-detail, production activation, public-chain/physical-wallet/provider, atomic finality/current-quorum authority or complete STS compatibility claim."
-      : "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
+    qualification: concurrentConfirmationsProfile
+      ? "Unmodified APIKit5.0.4 normal Node HTTP to actual Worker/SQLite and official owned SafeL2 1.3.0/Anvil31337. Two overlapping genuine owner admissions, controller busy429, current-owner exact retries/alternative409, real removed-owner422 and historical confirmation persistence across restart. No inner-store-busy, pending/completeness, current quorum/execution authority, billed cost, public-chain/provider or activation claim."
+      : safe130L2InfoProfile
+        ? "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official SafeL2 1.3.0/Anvil31337 current-info profile. Real removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. No Geth/trace-detail, production activation, public-chain/physical-wallet/provider, atomic finality/current-quorum authority or complete STS compatibility claim."
+        : "Unmodified APIKit5.0.4 normal Node HTTP to actual local Worker/SQLite and owned official Safe1.5/Anvil. Actual removeOwner nonce0 makes queuedproposal nonce1 current; exact former-owner signature refused after fresh RPC. Not production activation, public-chain/physical-wallet/provider or complete STS compatibility proof.",
     ...(confirmationHistoryProfile
       ? {
           profile: "retained-confirmation-history",
@@ -1229,6 +1621,39 @@ try {
           },
         }
       : {}),
+    ...(concurrentConfirmationsProfile
+      ? {
+          profile: "concurrent-confirmations-safe130l2",
+          concurrentEvidence,
+          concurrentHistoryReads,
+          concurrentHistoryBytes,
+          retainedRecord,
+          rpcPeak,
+          rpcActive,
+          responseCounterScope:
+            "responseBytes covers packet() readiness/checkpoint/native bodies only, not all SDK HTTP bytes. Three decoded SDK history objects are separately bounded to4096 each/12288 aggregate; HTTP method/path/status is independently journaled. Every one of49 RPC raw response bodies/bytes/SHA is retained within the bounded512KiB RPC-response envelope and final1MiB report.",
+          profileLimits: {
+            functionalHttp: 13,
+            workerRpcCalls: 49,
+            checkpoints: 3,
+            transactions: 4,
+            children: 3,
+            deadlineMs: 120000,
+            firstChainIdBarrierMs: 1000,
+            barrierArrivals: 2,
+            productActiveRequests: 2,
+            maximumPhysicalRpcHttp: 8,
+            workerHttpJournalPerLifetime: 8,
+            requestBody: 8192,
+            requestAggregate: 131072,
+            responseBody: 65536,
+            responseAggregate: 524288,
+            historyDecodedBody: 4096,
+            historyDecodedAggregate: 12288,
+            finalReportBytes: 1048576,
+          },
+        }
+      : {}),
     sdkPins,
     functional,
     readyCalls,
@@ -1254,7 +1679,7 @@ try {
       currentNonceNotStale: true,
       remainingQuorumValid: true,
       noAutomaticRetry: true,
-      workerInspections: 2,
+      workerInspections: concurrentConfirmationsProfile ? 7 : 2,
       ...(safeInfoProfile
         ? {
             freshSafeInfoSnapshots: 4,
@@ -1319,8 +1744,7 @@ assert.deepEqual(after, before, "Runtime/Core/contract inputs changed");
 assert.equal(digest(await readFile(sdkEntry)), sdkPins.entry);
 assert.equal(digest(await readFile(join(sdkRoot, "package.json"))), sdkPins.manifest);
 await mkdir(dirname(reportPath), { recursive: true });
-await writeFile(
-  reportPath,
+const reportText =
   JSON.stringify(
     {
       ...(report ?? { passed: false, phase, functional, rpc }),
@@ -1347,9 +1771,13 @@ await writeFile(
     },
     null,
     2,
-  ) + "\n",
-  { flag: "wx", mode: 0o600 },
-);
+  ) + "\n";
+if (concurrentConfirmationsProfile)
+  assert(
+    Buffer.byteLength(reportText) <= 1024 * 1024,
+    "Concurrent profile final report <=1MiB including raw RPC responses",
+  );
+await writeFile(reportPath, reportText, { flag: "wx", mode: 0o600 });
 if (failure) throw failure;
 console.log(
   JSON.stringify({
