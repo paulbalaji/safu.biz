@@ -281,3 +281,41 @@ Production Native/API routes and publishers remain disabled. This local result
 does not qualify a public provider, physical wallet, finality, complete pending
 or history lists, or production activation. The earlier Geth historical
 execution-detail qualification remains a separate result.
+
+### Retained-list CLI against owned SafeL2 1.3
+
+The optional `--safe-info-safe130l2-native-list` fixture keeps the existing
+owned Anvil chain 31337, official SafeL2 1.3 artifacts and ordinary API Kit 5.0.4
+checks. It adds three real compiled `native-list` CLI invocations: before owner
+removal, after removal and after the same SQLite Worker restarts. Each explicitly
+requests nonce at least one and limit one, earning one authenticated loopback GET with no RPC,
+retry or automatic next page. Shared Core parses the exact retained metadata.
+The unchanged record, hash, nonce one, historical confirmation count, revision and
+fixed seven-day expiry are compared with the real SQLite checkpoints. The
+former-owner 422 and `getNextNonce` info 200 / pending 501 checks remain required.
+This does not turn retained coverage into pending, current-owner or quorum proof.
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info-safe130l2-native-list
+```
+
+The 27 October 2026 local run passed with three actual compiled CLI processes
+against the real Worker and SQLite. Each returned the same retained candidate
+through owner removal and restart. The three exact CLI JSON outputs totaled
+1,503 bytes; their GETs added no RPC calls. Source and saved-result review passed.
+The final formatted profile completed under its supervisor in 2,887 ms. The
+original SafeL2 1.3 current-info profile passed separately in 2,292 ms. Required
+checks passed again; release CI remains separate.
+
+Its limits are twelve functional HTTP requests (the original nine plus three CLI
+GETs), 82 Worker RPC calls, no traces, three checkpoints and four unchanged
+contract transactions. It owns six direct children: Anvil, two Worker starts and
+three Node CLI processes. Each CLI has a 15-second completion limit and the
+existing 64 KiB combined child-output cap; all stdout totals at most 192 KiB.
+The fixture still has its 120-second watchdog and existing bounded cleanup,
+readiness, RPC/body/aggregate and source-snapshot limits. The 22 actual compiled
+CLI leaves (eleven modules and eleven maps), entry and source helpers are hashed
+before and after; no private signing key is passed to CLI children. The existing
+four modes and their budgets remain unchanged. No production route or publisher
+is enabled, and no public provider or wallet is used.

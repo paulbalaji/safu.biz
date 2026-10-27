@@ -4,30 +4,15 @@ import {
 } from "@safu/core/native-coordination";
 import { parseProposal, type SafeProposal } from "@safu/core";
 import type { Hex } from "viem";
+import { nativeConnection, readNativeJson } from "./native-http.js";
 export async function attachNativeExecutionReference(
   proposalInput: SafeProposal,
   transactionHash: Hex,
   baseInput: string,
   tokenEnv: string,
 ) {
-  const proposal = parseProposal(proposalInput),
-    base = new URL(baseInput);
-  if (
-    base.protocol !== "http:" ||
-    base.hostname !== "127.0.0.1" ||
-    !base.port ||
-    base.username ||
-    base.password ||
-    base.search ||
-    base.hash ||
-    base.pathname !== "/"
-  )
-    throw new Error("Native reference requires an explicit owned loopback service URL.");
-  if (!/^[A-Z_][A-Z0-9_]*$/.test(tokenEnv))
-    throw new Error("Invalid token environment variable name.");
-  const token = process.env[tokenEnv];
-  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token))
-    throw new Error("Native reference token is unavailable.");
+  const proposal = parseProposal(proposalInput);
+  const { base, token } = nativeConnection(baseInput, tokenEnv, "reference");
   const request = nativeExecutionAttachmentSchema.parse({
     schemaVersion: "safu.native-execution-reference.v1",
     scope: { chainId: proposal.chainId, safe: proposal.safe },
@@ -44,31 +29,7 @@ export async function attachNativeExecutionReference(
       body: JSON.stringify(request),
       signal,
     });
-    const declared = response.headers.get("content-length");
-    if (
-      !response.ok ||
-      response.redirected ||
-      (declared !== null && (!/^[0-9]+$/.test(declared) || Number(declared) > 16384))
-    ) {
-      await response.body?.cancel();
-      throw new Error("native_response");
-    }
-    if (!response.body) throw new Error("native_response");
-    const bytes = new Uint8Array(16384);
-    let size = 0;
-    await response.body.pipeTo(
-      new WritableStream<Uint8Array>({
-        write(chunk) {
-          if (chunk.byteLength > bytes.byteLength - size) throw new Error("native_response");
-          bytes.set(chunk, size);
-          size += chunk.byteLength;
-        },
-      }),
-      { signal },
-    );
-    const value: unknown = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, size)),
-      ),
+    const value = await readNativeJson(response, signal, 16384),
       result = nativeExecutionAttachmentResultSchema.parse(value);
     if (
       result.scope.chainId !== proposal.chainId ||

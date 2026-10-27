@@ -88,6 +88,20 @@ page of maximum-sized calldata. Its scope/filter/limit and revision cursor
 refuses changed writes or membership after expiry. Coverage is explicitly
 `retained-native-records`; it is not an exhaustive chain or Safe pending queue.
 
+The experimental `safu native-list` command consumes this existing metadata API
+on an explicit owned loopback URL. It accepts `--chain-id`, `--safe`,
+`--native-url`, `--native-token-env`, optional `--nonce-gte` (default zero),
+`--limit` (default 20, maximum 100), and an explicit `--cursor-file`. It reads one
+page only, with a ten-second response deadline and 64 KiB response cap. Continuation
+files are limited to 2 KiB, reject symlinks and use a bounded same-file-descriptor
+read with before/after identity checks. Invalid scope, schema, ordering,
+expiry metadata, cursor progress or response status refuses; no retry or implicit
+next page occurs. HTTP409 requires an explicit new list without the stale cursor.
+Output retains the shared metadata schema and coverage marker.
+It does not infer unexecuted/pending state or suggest/reserve a nonce. An
+admission-time confirmation count is not a fresh owner/quorum check. The existing
+SDK pending and next-nonce501 boundary and production-off gates stay unchanged.
+
 The standalone fixture runs the real pinned API Kit 4.2.0 `proposeTransaction`
 and `confirmTransaction` methods. It captures their actual JSON serialization
 through API Kit's injected browser fetch branch and translates the selected

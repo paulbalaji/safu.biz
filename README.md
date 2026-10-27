@@ -67,6 +67,25 @@ remaining public activation gates.
 
 ## CLI
 
+The experimental owned-loopback native reader returns one metadata page from the
+existing coordinator API:
+
+```sh
+pnpm safu native-list --chain-id 31337 --safe <address> \
+  --native-url http://127.0.0.1:8787/ --native-token-env SAFU_NATIVE_TOKEN \
+  --nonce-gte 0 --limit 20
+```
+
+Set the token in the named environment variable. Output preserves
+`coverage: "retained-native-records"`, count, revision and the opaque `next`
+cursor. An explicit `--cursor-file` reads a saved continuation JSON object of at
+most 2 KiB from a stable regular file; the
+command never follows it automatically. Each invocation makes one GET, bounded to
+64 KiB and ten seconds. It does not read a signing key, request chain state or
+renew retention. Retained entries and confirmation counts do not prove pending
+status, current owners, quorum or execution readiness. Production Native/API
+routes remain disabled.
+
 ```sh
 pnpm safu --help
 pnpm safu propose --chain-id 31337 --safe <address> --to <address> \

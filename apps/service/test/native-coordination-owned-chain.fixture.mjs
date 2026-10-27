@@ -45,12 +45,16 @@ import {
   serializeSafeState,
   validateAndPackSignatures,
 } from "@safu/core";
-import { nativeCoordinationRecordSchema } from "@safu/core/native-coordination";
+import {
+  nativeCoordinationListSchema,
+  nativeCoordinationRecordSchema,
+} from "@safu/core/native-coordination";
 import { z } from "zod";
 
 assert.equal(process.versions.node, "26.12.1");
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
-const safe130L2InfoProfile = process.argv[2] === "--safe-info-safe130l2";
+const nativeListProfile = process.argv[2] === "--safe-info-safe130l2-native-list";
+const safe130L2InfoProfile = process.argv[2] === "--safe-info-safe130l2" || nativeListProfile;
 const safeInfoProfile = process.argv[2] === "--safe-info" || safe130L2InfoProfile;
 const expectedSafeVersion = safe130L2InfoProfile ? "1.3.0" : "1.5.0";
 const safe130L2Artifacts = {
@@ -64,7 +68,13 @@ const safe130L2Artifacts = {
   },
 };
 assert.equal(process.argv.length, safeInfoProfile || confirmationHistoryProfile ? 3 : 2);
-const maximumFunctional = safeInfoProfile ? 9 : confirmationHistoryProfile ? 7 : 4;
+const maximumFunctional = nativeListProfile
+  ? 12
+  : safeInfoProfile
+    ? 9
+    : confirmationHistoryProfile
+      ? 7
+      : 4;
 const maximumWorkerRpc = safeInfoProfile ? 82 : 14;
 const maximumRpcRequestBytes = safeInfoProfile ? 128 * 1024 : 65536;
 const maximumRpcResponseBytes = safeInfoProfile ? 512 * 1024 : 65536;
@@ -102,6 +112,14 @@ const inputFiles = [
         "contracts/artifacts/safe-1.5.0/SafeProxy.json",
       ]),
   "pnpm-lock.yaml",
+  ...(nativeListProfile
+    ? [
+        "apps/cli/src/index.ts",
+        "apps/cli/src/native-list.ts",
+        "apps/cli/src/native-http.ts",
+        "apps/cli/src/native-execution-reference.ts",
+      ]
+    : []),
 ];
 async function snapshot() {
   const paths = [...inputFiles];
@@ -126,6 +144,20 @@ async function snapshot() {
     },
     Promise.resolve(),
   );
+  if (nativeListProfile) {
+    await walk("apps/cli/dist");
+    const compiled = paths.filter((path) => path.startsWith("apps/cli/dist/"));
+    assert.equal(
+      compiled.length,
+      22,
+      "Actual current CLI eleven JS modules plus eleven source maps",
+    );
+    assert.equal(compiled.filter((path) => path.endsWith(".js")).length, 11);
+    assert.equal(compiled.filter((path) => path.endsWith(".js.map")).length, 11);
+    assert(compiled.includes("apps/cli/dist/index.js"));
+    assert(compiled.includes("apps/cli/dist/native-list.js"));
+    assert(compiled.includes("apps/cli/dist/native-http.js"));
+  }
   let total = 0;
   return Promise.all(
     [...new Set(paths)].sort().map(async (path) => {
@@ -180,11 +212,13 @@ const environment = {
   CLOUDFLARE_CF_FETCH_ENABLED: "false",
 };
 const anvilPath = join(process.env.HOME, ".foundry/bin/anvil");
-function launch(command, args) {
+function launch(command, args, childEnvironment = environment) {
   assert(!stop.signal.aborted);
+  if (nativeListProfile)
+    assert(children.length < 6, "Anvil + two Worker starts + three CLI children only");
   const child = spawn(command, args, {
     cwd: root,
-    env: environment,
+    env: childEnvironment,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -746,6 +780,122 @@ try {
     safeInfoReads.push({ label, value, decodedObjectBytes: bytes });
     inspectInfoWave(label, state);
   }
+  const nativeListReads = [];
+  let nativeListOutputBytes = 0;
+  const nativeListHttp = { method: "GET", path: nativeBase, status: 200 };
+  async function readNativeList(label, record) {
+    assert(
+      nativeListProfile && nativeListReads.length < 3 && functional.length < maximumFunctional,
+    );
+    stop.signal.throwIfAborted();
+    const tokenEnv = "SAFU_OWNED_NATIVE_LIST_TOKEN";
+    const childEnvironment = { ...environment, [tokenEnv]: key };
+    assert(!Object.hasOwn(childEnvironment, "SAFU_PRIVATE_KEY"));
+    assert(!Object.hasOwn(childEnvironment, "SAFU_RPC_URL"));
+    const entry = join(root, "apps/cli/dist/index.js");
+    const args = [
+      entry,
+      "native-list",
+      "--chain-id",
+      "31337",
+      "--safe",
+      safe,
+      "--native-url",
+      origin + "/",
+      "--native-token-env",
+      tokenEnv,
+      "--nonce-gte",
+      "1",
+      "--limit",
+      "1",
+    ];
+    const rpcBefore = rpc.length;
+    const observedBefore = Date.now();
+    const child = launch(process.execPath, args, childEnvironment);
+    const processRecord = processes.at(-1);
+    assert.equal(processRecord.pid, child.pid);
+    let stdout = Buffer.alloc(0),
+      stderrBytes = 0;
+    child.stdout.on("data", (chunk) => {
+      if (stdout.length + chunk.length > 65536) {
+        stop.abort(new Error("Owned native-list stdout exceeded 64KiB"));
+        return;
+      }
+      stdout = Buffer.concat([stdout, chunk]);
+    });
+    child.stderr.on("data", (chunk) => {
+      stderrBytes += chunk.length;
+    });
+    const [code, childSignal] = await once(child, "close", {
+      signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+    });
+    stop.signal.throwIfAborted();
+    assert.deepEqual({ code, signal: childSignal }, { code: 0, signal: null });
+    assert.deepEqual(processRecord.exit, { code: 0, signal: null });
+    assert.equal(stderrBytes, 0);
+    let groupGone = false;
+    try {
+      process.kill(-child.pid, 0);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+      groupGone = true;
+    }
+    assert(groupGone, "Compiled CLI child group closed before accepting output");
+    nativeListOutputBytes += stdout.length;
+    assert(nativeListOutputBytes <= 3 * 65536);
+    const value = nativeCoordinationListSchema.parse(
+      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(stdout)),
+    );
+    assert.deepEqual(value.scope, { chainId: 31337, safe });
+    assert.equal(value.schemaVersion, "safu.native-proposals.v1");
+    assert.equal(value.coverage, "retained-native-records");
+    assert.equal(value.count, 1);
+    assert.equal(value.next, null);
+    assert.deepEqual(value.results, [
+      {
+        safeTxHash: proposal.safeTxHash,
+        nonce: "1",
+        createdAt: record.createdAt,
+        expiresAt: record.expiresAt,
+        confirmations: 1,
+      },
+    ]);
+    assert(value.observedAt >= observedBefore && value.observedAt <= Date.now());
+    assert(value.observedAt < record.expiresAt);
+    assert.equal(record.expiresAt - record.createdAt, 7 * 24 * 60 * 60 * 1000);
+    assert.equal(rpc.length, rpcBefore, "Retained-list CLI must issue no chain RPC");
+    const { observedAt: _observedAt, ...stable } = value;
+    if (nativeListReads.length) {
+      const { observedAt: _previousObservedAt, ...previous } = nativeListReads[0].value;
+      assert.deepEqual(
+        stable,
+        previous,
+        "Retained metadata/revision is stable, never current-owner authority",
+      );
+    }
+    functional.push(nativeListHttp);
+    nativeListReads.push({
+      label,
+      value,
+      stdoutBytes: stdout.length,
+      stdoutSha256: digest(stdout),
+      executable: process.execPath,
+      args,
+      pid: child.pid,
+      exit: processRecord.exit,
+      close: { code, signal: childSignal },
+      groupGone,
+      stderrBytes,
+      privateKeyEnvironmentAbsent: true,
+      chainRpcBefore: rpcBefore,
+      chainRpcAfter: rpc.length,
+    });
+  }
+  function joinNativeListCheckpoint(value) {
+    if (!nativeListProfile) return;
+    assert.equal(nativeListReads.at(-1).value.revision, value.ownerChain.meta[0].revision);
+    assert.equal(nativeListReads.at(-1).value.count, value.ownerChain.meta[0].records);
+  }
   const confirmationHistoryReads = [];
   async function readConfirmationHistory(label, expected, expectedRpc) {
     assert(confirmationHistoryProfile && functional.length < maximumFunctional);
@@ -793,7 +943,9 @@ try {
   if (confirmationHistoryProfile)
     await readConfirmationHistory("before-removal", expectedHistory, 7);
   if (safeInfoProfile) await readSafeInfo("safe-info-before-removal", initial);
+  if (nativeListProfile) await readNativeList("before-removal", originalRecord);
   const baseline = await checkpoint("before-removal");
+  joinNativeListCheckpoint(baseline);
   const physical = baseline.ownerChain.proposals[0];
   assert.equal(physical.hash, proposal.safeTxHash);
   assert.equal(physical.scope, `31337:${safe}`);
@@ -803,10 +955,13 @@ try {
   assert.equal(physical.created_at, originalRecord.createdAt);
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_scope_nonce"));
   assert(baseline.ownerChain.indexes.some((index) => index.name === "native_expiry"));
-  assert.equal(baseline.signals.started, safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2);
+  assert.equal(
+    baseline.signals.started,
+    nativeListProfile ? 4 : safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
+  );
   assert.equal(
     baseline.ownerChain.rate[0].count,
-    safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
+    nativeListProfile ? 4 : safeInfoProfile ? 3 : confirmationHistoryProfile ? 3 : 2,
   );
   assert.deepEqual(
     nativeCoordinationRecordSchema.parse(JSON.parse(baseline.ownerChain.proposals[0].record)),
@@ -821,6 +976,7 @@ try {
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
     ...(confirmationHistoryProfile ? [confirmationGet] : []),
     ...(safeInfoProfile ? [infoHttp] : []),
+    ...(nativeListProfile ? [nativeListHttp] : []),
   ]);
   const governance = createSafeGovernancePlan({
     state: initial,
@@ -889,17 +1045,22 @@ try {
   if (confirmationHistoryProfile)
     await readConfirmationHistory("after-removal", expectedHistory, 14);
   if (safeInfoProfile) await readSafeInfo("safe-info-after-removal", current);
+  if (nativeListProfile) await readNativeList("after-removal", originalRecord);
   const refused = await checkpoint("after-refusal");
-  assert.equal(refused.signals.started, safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4);
+  joinNativeListCheckpoint(refused);
+  assert.equal(
+    refused.signals.started,
+    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+  );
   assert.deepEqual(storedState(refused), storedState(baseline));
   assert.equal(refused.ownerChain.rate[0].start, baseline.ownerChain.rate[0].start);
   assert.equal(
     refused.ownerChain.rate[0].count,
-    safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
   );
   assert.equal(
     functional.length,
-    safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
+    nativeListProfile ? 8 : safeInfoProfile ? 6 : confirmationHistoryProfile ? 6 : 4,
     "No automatic SDK retries or fallback",
   );
   assert.deepEqual(refused.http.requests, [
@@ -912,6 +1073,7 @@ try {
     { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
     ...(confirmationHistoryProfile ? [confirmationGet] : []),
     ...(safeInfoProfile ? [infoHttp] : []),
+    ...(nativeListProfile ? [nativeListHttp] : []),
   ]);
   mark("restart-same-sqlite");
   await terminate(worker);
@@ -935,28 +1097,41 @@ try {
     functional.push(infoHttp, pendingHttp);
     inspectInfoWave("safe-info-next-nonce", current);
   }
+  if (nativeListProfile) await readNativeList("after-restart", originalRecord);
   const restarted = await checkpoint("after-restart");
+  joinNativeListCheckpoint(restarted);
   assert.deepEqual(storedState(restarted), storedState(baseline));
   assert.deepEqual(
     restarted.ownerChain.rate,
     safeInfoProfile
-      ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 2 }))
+      ? refused.ownerChain.rate.map((entry) => ({
+          ...entry,
+          count: entry.count + (nativeListProfile ? 3 : 2),
+        }))
       : confirmationHistoryProfile
         ? refused.ownerChain.rate.map((entry) => ({ ...entry, count: entry.count + 1 }))
         : refused.ownerChain.rate,
   );
-  assert.equal(restarted.signals.started, safeInfoProfile ? 2 : confirmationHistoryProfile ? 1 : 0);
+  assert.equal(
+    restarted.signals.started,
+    nativeListProfile ? 3 : safeInfoProfile ? 2 : confirmationHistoryProfile ? 1 : 0,
+  );
   assert.deepEqual(
     restarted.http.requests,
     safeInfoProfile
-      ? [infoHttp, infoHttp, pendingHttp]
+      ? [infoHttp, infoHttp, pendingHttp, ...(nativeListProfile ? [nativeListHttp] : [])]
       : confirmationHistoryProfile
         ? [confirmationGet]
         : [],
   );
   assert.equal(rpc.length, maximumWorkerRpc);
   if (safeInfoProfile) {
-    assert.equal(functional.length, 9);
+    assert.equal(functional.length, nativeListProfile ? 12 : 9);
+    if (nativeListProfile) {
+      assert.equal(nativeListReads.length, 3);
+      assert.equal(children.length, 6);
+      assert.equal(processes.length, 6);
+    }
     assert.equal(safeInfoReads.length, 3);
     assert.equal(checkpointCalls, 3);
     assert.equal(checkpoints.length, 3);
@@ -1004,7 +1179,11 @@ try {
       : {}),
     ...(safeInfoProfile
       ? {
-          profile: safe130L2InfoProfile ? "safe-info-safe130l2" : "safe-info",
+          profile: nativeListProfile
+            ? "safe-info-safe130l2-native-list"
+            : safe130L2InfoProfile
+              ? "safe-info-safe130l2"
+              : "safe-info",
           safeInfoReads,
           safeInfoDecodedBytes,
           safeInfoScope:
@@ -1016,7 +1195,7 @@ try {
           rpcPeak,
           rpcActive,
           profileLimits: {
-            functionalHttp: 9,
+            functionalHttp: nativeListProfile ? 12 : 9,
             workerRpcCalls: 82,
             checkpoints: 3,
             deadlineMs: 120000,
@@ -1025,6 +1204,28 @@ try {
             responseBody: 65536,
             responseAggregate: 524288,
             decodedInfoDTO: 16384,
+          },
+        }
+      : {}),
+    ...(nativeListProfile
+      ? {
+          nativeListReads,
+          nativeListOutputBytes,
+          nativeListCliPins: before.filter((input) => input.path.startsWith("apps/cli/")),
+          nativeListScope:
+            "Three actual compiled native-list CLI children each make one authenticated owned-loopback GET against actual Worker/SQLite; no injected SDK transport, RPC, retries or implicit pages. One retained nonce1 record and historical confirmation count remain stable before/after real owner removal and restart; not pending, current-owner, quorum or execution proof.",
+          nativeListLimits: {
+            children: 6,
+            cliInvocations: 3,
+            cliWorkMs: 15000,
+            cliCombinedOutputPerChild: 65536,
+            cliStdoutAggregate: 196608,
+            compiledLeaves: 22,
+            functionalHttp: 12,
+            workerRpc: 82,
+            transactions: 4,
+            checkpoints: 3,
+            deadlineMs: 120000,
           },
         }
       : {}),
