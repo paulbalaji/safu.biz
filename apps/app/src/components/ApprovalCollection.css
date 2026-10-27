@@ -72,6 +72,42 @@
   font: var(--text-xs) / var(--leading-normal) var(--mono);
   overflow-wrap: anywhere;
 }
+.collection-owner-address {
+  min-width: 0;
+}
+.collection-owner-address > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  list-style: none;
+  cursor: pointer;
+}
+.collection-owner-address > summary::-webkit-details-marker {
+  display: none;
+}
+.collection-owner-address > summary > .ui-icon {
+  flex: none;
+  color: var(--muted);
+}
+.collection-owner-address[open] > summary > .ui-icon {
+  transform: rotate(180deg);
+}
+.collection-owner-address .address-identity {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px var(--space-2);
+}
+.collection-owner-address .address-identity strong {
+  min-width: 0;
+  font: 600 var(--text-sm) / var(--leading-normal) var(--sans);
+  overflow-wrap: anywhere;
+}
+.collection-owner-exact {
+  display: block;
+  padding-bottom: var(--space-2);
+}
 .collection-owner-source {
   color: var(--muted);
   font-size: var(--text-xs);

@@ -16,6 +16,7 @@ import {
 } from "../proposal-approval-handoff.js";
 import { AppError } from "../api.js";
 import { mergeApprovalEntries, verifyApprovalFiles, type ApprovalFile } from "./approval-files.js";
+import { AddressIdentity } from "./AddressIdentity.js";
 import "./ApprovalCollection.css";
 
 export interface ApprovalCollectionProps {
@@ -42,6 +43,10 @@ function snapshotIdentity(inspection: ProposalInspectionSnapshot | undefined) {
   return inspection
     ? `${inspection.blockNumber}:${inspection.nonce}:${inspection.nonceMatches}:${inspection.threshold}:${inspection.owners.join(",")}`
     : "unknown";
+}
+
+function ownerAlias(address: string) {
+  return `${address.slice(0, 6)}…${address.slice(-4)}`.toLowerCase();
 }
 
 export function ApprovalCollection(props: ApprovalCollectionProps) {
@@ -71,6 +76,16 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
     : entries;
   const included = current ? combined.filter((entry) => current.owners.includes(entry.owner)) : [];
   const quorumCollected = current !== undefined && included.length >= current.threshold;
+  // Colliding compact identities keep full visible addresses, including retained owners.
+  const ownerAliases = new Map<string, Set<string>>();
+  if (props.compact) {
+    for (const owner of [...(current?.owners ?? []), ...combined.map((entry) => entry.owner)]) {
+      const alias = ownerAlias(owner);
+      const identities = ownerAliases.get(alias) ?? new Set<string>();
+      identities.add(owner.toLowerCase());
+      ownerAliases.set(alias, identities);
+    }
+  }
 
   function changeBusy(value: boolean) {
     setBusy(value);
@@ -232,7 +247,21 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         data-current-owner={current ? String(member) : undefined}
       >
         <div className="collection-owner-identity">
-          <code>{owner}</code>
+          {props.compact ? (
+            <details className="collection-owner-address" title={owner}>
+              <summary aria-label={`Show full address for approval owner ${owner}`}>
+                <AddressIdentity
+                  chainId={proposal.chainId}
+                  address={owner}
+                  compact={ownerAliases.get(ownerAlias(owner))?.size === 1}
+                />
+                <Icon name="chevronDown" size={12} />
+              </summary>
+              <code className="collection-owner-exact">{owner}</code>
+            </details>
+          ) : (
+            <code>{owner}</code>
+          )}
           {entry && (
             <span className="collection-owner-source">
               {own ? "Signed in this tab" : "Imported approval"}
