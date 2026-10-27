@@ -10,12 +10,20 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #263](https://github.com/paulbalaji/safu.biz/pull/263), source `d0b990117b469bf23849a93e9254a82655e1a50b`, main `6c819eb1642036714c2ce224652d036c560c3b2f`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #264](https://github.com/paulbalaji/safu.biz/pull/264), source `832d7eda5b7d42072e9f79aabb6bb485010beba3`, main `9eaf82c514698d0264b6752164aa83a6f4f37bce`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #263](https://github.com/paulbalaji/safu.biz/pull/263), main `6c819eb1642036714c2ce224652d036c560c3b2f`, tree `0b678305299bf4c2738a2ac18390169fe152bab1`, Worker `718375eb-23ef-4d8e-8011-b817908a5ced` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Concurrent confirmation admission under qualification
+### Send recipient contact action under qualification
+
+The Send form places its existing contact action beside the recipient label on
+mobile, retaining a 44-pixel target, keyboard focus, the full-width address input
+and the shared picker behavior. Desktop keeps the action beside the input.
+Independent source review passed; current-build desktop/mobile screenshots,
+focus and picker checks, required checks and release gates remain pending.
+
+### Closed release #264: concurrent confirmation admission
 
 The optional owned SafeL2 1.3 concurrency profile passed with ordinary SDK
 confirmations and real Worker/SQLite: thirteen functional HTTP requests, 49 Worker
@@ -30,9 +38,12 @@ profile passed separately with nine HTTP requests and 82 Worker RPCs, retaining
 its limits. The first SQL-observed alarm follows the merges and cannot establish
 the earlier alarm. Source counter and naming fixes and a formatting-only check
 failure were corrected before these runs, without changing the quality baseline.
-A named local-consumer CI step is added. Independent saved-result review, final
-workspace/CI checks and release gates remain pending. Production Native/API routes
-and publishers stay off.
+A named local-consumer CI step is added. Independent saved-result review,
+required checks, all 5,187 unit tests and forced builds passed. All sixteen source and sixteen distinct merged-main checks passed;
+the merged build matched all 727 source files and 300 output roles. All runtime
+outputs match delivered #263, so no App or Marketing deployment or production
+readback was performed. Live evidence remains dated #263. Production Native/API
+routes and publishers stay off.
 
 ### Closed release #263: quieter Overview and batch details
 

@@ -6737,8 +6737,8 @@ export function App() {
                     </details>
                   </>
                 )}
-                <label htmlFor="transaction-to">Recipient address</label>
-                <div className="contact-address-control">
+                <div className="contact-address-control send-recipient-control">
+                  <label htmlFor="transaction-to">Recipient address</label>
                   <input
                     id="transaction-to"
                     data-testid="transaction-to"
