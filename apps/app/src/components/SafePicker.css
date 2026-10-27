@@ -63,6 +63,9 @@
   overscroll-behavior: contain;
   border-radius: var(--radius-control);
 }
+.safe-picker-list .option-row:not([aria-current="true"]):hover {
+  background: transparent;
+}
 .safe-picker-list .option-row[aria-current="true"] {
   border-color: var(--border-subtle);
   background: var(--surface-hover-soft);
