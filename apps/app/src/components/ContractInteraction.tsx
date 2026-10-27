@@ -471,8 +471,6 @@ export function ContractInteraction({
       <div className="contract-submit">
         <p className="field-note">
           Creates a transaction with zero native value. This form does not read function results.
-          String and bytes inputs are limited to 4 KiB in total; prepared transaction imports have
-          separate limits.
         </p>
         {displayedReviewError && (
           <p
