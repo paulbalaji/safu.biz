@@ -249,6 +249,8 @@ export function TransactionIntentActions({
       : `${activity.decoded.source.provider} · Block ${activity.decoded.blockNumber}`
     : undefined;
   if (!root || (!administrative && !candidate && root.kind !== "batch" && !multiple)) return null;
+  const compactActivityBatch =
+    variant === "activity" && root.kind === "batch" && !candidate && !administrative;
   const grouped = embedded && renderBatch !== undefined;
   const interpretationEvidence = (
     <>
@@ -425,7 +427,7 @@ export function TransactionIntentActions({
       data-testid="transaction-intents"
       aria-label="Possible transaction intent"
     >
-      {!embedded && (
+      {!embedded && !compactActivityBatch && (
         <div className="intent-title">
           {variant === "activity" && candidate && !administrative ? (
             <div className="intent-call-heading" data-testid="activity-call-lead">
@@ -565,7 +567,7 @@ export function TransactionIntentActions({
               ? ` · ${analysis.unknownCalls} ${nestedEvidence?.size ? "without a built-in interpretation" : "undecoded"}`
               : ""}
             {!analysis.structuralComplete ? " · incomplete expansion" : ""}
-            {embedded && (
+            {(embedded || compactActivityBatch) && (
               <>
                 {" "}
                 <span className="badge intent-basis">Calldata interpretation</span>

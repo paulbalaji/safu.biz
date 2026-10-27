@@ -84,7 +84,7 @@
 }
 /* Loading skeleton count (App.tsx) until it adopts `.badge`. */
 
-/* Pending rows compose `.tx-row`; the anchor owns hover, focus and the divider. */
+/* Pending rows compose `.tx-row`; the anchor owns hover and focus. */
 .overview-pending-list {
   display: grid;
   margin: var(--space-3) calc(-1 * var(--space-3)) 0;
@@ -98,21 +98,11 @@
   background: transparent;
   box-shadow: inset 0 0 0 1px transparent;
 }
-.overview-pending-row + .sr-only + .overview-pending-row::before {
-  content: "";
-  position: absolute;
-  inset: 0 var(--space-3) auto;
-  border-top: 1px solid var(--border-subtle);
-}
 .overview-pending-row:hover {
   box-shadow: inset 0 0 0 1px var(--border-muted);
 }
 .overview-pending-row:focus-visible {
   box-shadow: inset 0 0 0 1px var(--border-focus-hover);
-}
-.overview-pending-row:is(:hover, :focus-visible)::before,
-.overview-pending-row:is(:hover, :focus-visible) + .sr-only + .overview-pending-row::before {
-  border-top-color: transparent;
 }
 .overview-pending-row > .tx-row {
   grid-template-columns: 44px minmax(0, 1fr) 16px;
@@ -301,9 +291,6 @@
   }
   .overview-pending-list {
     margin-inline: calc(-1 * var(--space-2));
-  }
-  .overview-pending-row + .sr-only + .overview-pending-row::before {
-    inset-inline: var(--space-2);
   }
   .overview-pending-row > .tx-row {
     padding-block: var(--space-2);

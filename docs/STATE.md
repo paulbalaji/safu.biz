@@ -10,24 +10,44 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #261](https://github.com/paulbalaji/safu.biz/pull/261), source `6d43fdbd935284f0343e67748dbadcfbc4301e78`, main `be0c6d67a99534a28407dc63d303b9a22b1020a0`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #262](https://github.com/paulbalaji/safu.biz/pull/262), source `210fe5e3b28b94bc842199c29e6cd20710a02087`, main `27234927da2086c426626fa6e70373ab0bb91cb7`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #261](https://github.com/paulbalaji/safu.biz/pull/261), main `be0c6d67a99534a28407dc63d303b9a22b1020a0`, tree `dcaba12e3a7a2b2ea37ff32bb4584101ea5e4df7`, Worker `45834daf-ee4d-413b-b474-a23bc73bfc30` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Geth current-info versus historical detail under qualification
+### Overview and History presentation under qualification
 
-An optional owned SafeL2 1.3 Geth profile adds one ordinary API Kit SafeInfo read
-beside historical transaction detail. It checks current nonce two and threshold
-two against the historical entry threshold one, preserving existing modes and
-refusal cases. Source review, focused tests, required checks and forced build
-passed. The first owned attempt stopped at a setup receipt-indexing race before
-reaching the new read. After narrowly handling that response within the existing
-receipt poll, the new profile passed nineteen HTTP requests and 117 Worker RPCs;
-the original profile passed separately with eighteen HTTP requests and 100 Worker
-RPCs. The full seventeen-response witness remains in a bounded sidecar. Neither
-successful run hit the indexing-error guard. Independent raw-result review and
-final workspace/CI checks remain gates; production routes and publishers stay off.
+Overview transaction previews remove decorative horizontal rules, preserving
+row spacing, border-only hover/focus and the conflict/gap/source context. Generic
+transaction batches combine their interpretation badge with the existing action
+count instead of repeating an Encoded actions heading. Specific method/target
+headings, Review, qualifications, raw fields and disclosures remain unchanged.
+Separate existing Overview and matched History campaigns, independent visual
+review, required checks and release gates remain pending.
+
+### Closed release #262: Geth current-info versus historical detail
+
+The optional owned SafeL2 1.3 Geth profile passed an ordinary API Kit SafeInfo
+read beside historical transaction detail. Current nonce two and threshold two
+were checked against the executed transaction's entry threshold one. All
+seventeen raw RPC responses and the SDK's nine fields were independently
+reviewed, along with signed transactions, traces and SQLite checkpoints.
+The new run passed nineteen functional HTTP requests, 117 Worker and 63 setup
+RPC attempts; the original profile passed separately with eighteen HTTP requests,
+100 Worker and 59 setup attempts. Each used nine traces, 21 local transactions,
+three checkpoints and six direct children, which closed.
+
+The first owned attempt stopped at a setup receipt-indexing race before the new
+read. Its failed evidence remains separate. The narrow setup-only handler uses
+the existing bounded poll; neither successful run exercised that error branch.
+Required checks, all 27 focused tests, all 5,187 unit tests and forced builds
+passed, followed by sixteen source and sixteen distinct main checks. All 727
+source files and 300 output roles matched the merged build; all runtime outputs
+also match the last verified #261 release. No App or Marketing deployment or
+fresh production readback was performed. The prior live/retention evidence
+remains dated #261. Production Native/API routes and publishers remain disabled;
+complete pending/history, current execution authority and finality remain
+separate gates.
 
 ### Closed release #261: compact holdings labels
 
