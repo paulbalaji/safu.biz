@@ -319,3 +319,68 @@ CLI leaves (eleven modules and eleven maps), entry and source helpers are hashed
 before and after; no private signing key is passed to CLI children. The existing
 four modes and their budgets remain unchanged. No production route or publisher
 is enabled, and no public provider or wallet is used.
+
+### Geth current-info and historical-detail consumer
+
+The optional `--execution-detail-safe130l2-current-info` fixture mode passed an
+owned run on 27 October 2026. It preserves the existing execution-detail modes and adds
+one ordinary API Kit 5.0.4 SafeInfo GET on the same owned Geth chain and SafeL2
+1.3.0 account used by historical detail. Real nonce-zero and nonce-one threshold
+changes leave current nonce two and threshold two, while the previously executed
+transaction still requires its canonical entry threshold one. All nine current
+DTO fields, seventeen real RPC responses, released proxy/singleton code and one
+opening/closing block identity must agree. This current snapshot cannot authorize
+execution or replace historical evidence.
+
+After the existing build and binary-manifest qualification, run:
+
+```sh
+SAFU_NATIVE_GETH_MANIFEST=/absolute/qualified/geth-manifest.json \
+SAFU_NATIVE_EXECUTION_DETAIL_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-execution-detail-owned-geth.fixture.mjs --execution-detail-safe130l2-current-info
+```
+
+This separately named mode permits nineteen functional HTTP requests, 117 Worker
+RPC calls and at most 193 total RPC attempts (76 setup plus 117 Worker). Existing
+success/failure modes retain their 174/176 ceilings. Nine traces, 21 transactions,
+four checkpoints, six direct children, physical-two RPC concurrency with two
+waiters, the 120-second watchdog, original cleanup and byte/disk limits stay
+unchanged. The bridge admits code/storage reads only during the exact bounded
+current-info phase and for its known addresses, slots and block.
+
+Setup receipt reads treat only Geth's exact `-32000` transaction-indexing-pending
+response as not yet available, within the existing four-attempt receipt poll.
+The raw response remains in the ledger. All RPC, receipt and time limits stay
+unchanged; Worker receipt errors and other failures remain refusals, and no
+transaction is resubmitted. The first owned attempt stopped at this setup race
+before reaching the new current-info read; that failed report is preserved.
+
+The full new RPC responses, HTTP response and decoded nine-field DTO are retained
+in one create-only `current-info-wave.json` capped at 128 KiB. Its descriptor and
+explicit inline/sidecar RPC counts are recorded in the existing report; the
+sidecar counts toward the existing 150 MiB disk limit. The 256 KiB report cap is
+unchanged, and existing RPC rows, all signed wire bytes, receipts and traces are
+preserved. SDK pending, unsupported/fake detail and expiry refusals, CAS/restart
+and fixed-retention checks remain required. No public provider, complete queue,
+next-nonce, finality, physical wallet or production activation is qualified by
+this local profile.
+
+The successful current-info run used nineteen functional HTTP requests, 117 Worker
+RPC attempts and 63 setup attempts (180 total), nine traces, 21 transactions and
+three checkpoints. Six direct children closed. Its report was 212,633 bytes; the
+65,479-byte sidecar retained all seventeen raw current-info responses and the
+432-byte SDK HTTP response. The RPC ledger partition was exact: 163 inline rows
+plus seventeen sidecar rows. Current nonce two and threshold two matched all
+nine DTO fields and the independent runtime, storage, call and header oracles;
+historical entry threshold one remained distinct. The original SafeL2 1.3
+profile passed separately with eighteen HTTP requests, 100 Worker and 59 setup
+attempts, nine traces, 21 transactions, three checkpoints and a 208,376-byte
+report. No mode limits were raised.
+
+The first attempt failed on Geth's receipt-indexing response before any Worker
+request or current-info read. Its failed report remains separate. The narrow
+setup-only pending-response normalization was source-checked against that
+packet's exact hash and Geth log; neither successful run encountered this error,
+so they do not establish dynamic coverage of that guard. Independent raw-result
+review and final CI are separate delivery gates. Production Native/API routes
+and publishers remain disabled.

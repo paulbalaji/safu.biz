@@ -10,17 +10,45 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #260](https://github.com/paulbalaji/safu.biz/pull/260), source `1ae05302eb14f2bed832ff4d118927d87727dd43`, main `c2a2981a71971c490d270a05675a9ed4d1a2fa8d`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #260](https://github.com/paulbalaji/safu.biz/pull/260), main `c2a2981a71971c490d270a05675a9ed4d1a2fa8d`, tree `0fbf26cdeb97d6a82576763eb8f953492de655d3`, Worker `52985657-6d25-41a9-b649-3fdb03d5c74b` at 100% traffic. |
+| CI baseline | [PR #261](https://github.com/paulbalaji/safu.biz/pull/261), source `6d43fdbd935284f0343e67748dbadcfbc4301e78`, main `be0c6d67a99534a28407dc63d303b9a22b1020a0`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #261](https://github.com/paulbalaji/safu.biz/pull/261), main `be0c6d67a99534a28407dc63d303b9a22b1020a0`, tree `dcaba12e3a7a2b2ea37ff32bb4584101ea5e4df7`, Worker `45834daf-ee4d-413b-b474-a23bc73bfc30` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Assets label density under qualification
+### Geth current-info versus historical detail under qualification
 
-Collapsed holdings labels are capped at two lines, with the full label retained
+An optional owned SafeL2 1.3 Geth profile adds one ordinary API Kit SafeInfo read
+beside historical transaction detail. It checks current nonce two and threshold
+two against the historical entry threshold one, preserving existing modes and
+refusal cases. Source review, focused tests, required checks and forced build
+passed. The first owned attempt stopped at a setup receipt-indexing race before
+reaching the new read. After narrowly handling that response within the existing
+receipt poll, the new profile passed nineteen HTTP requests and 117 Worker RPCs;
+the original profile passed separately with eighteen HTTP requests and 100 Worker
+RPCs. The full seventeen-response witness remains in a bounded sidecar. Neither
+successful run hit the indexing-error guard. Independent raw-result review and
+final workspace/CI checks remain gates; production routes and publishers stay off.
+
+### Closed release #261: compact holdings labels
+
+Collapsed holdings labels now occupy at most two lines, with full text retained
 in the title and existing details disclosure beside the exact contract address.
-Transaction Review keeps its complete symbol. Source review passed; the existing
-token and Assets campaigns, selected visual review and release gates remain.
+Transaction Review retains the full symbol. Source and selected visual review
+passed. Existing token, Assets and Overview campaigns passed with 13, 34 and 66
+captures (113 total), with unchanged request behavior and no additional label
+reads. Required checks, all 5,187 unit tests and forced builds passed, followed by
+sixteen source and sixteen distinct main checks. All 727 source files and 300
+output roles matched the merged build.
+
+App delivery and independent operational review passed: 158 operator GETs, one
+App CLI, and 140 exact static responses across four origins (3,417,640 bytes).
+Marketing was not redeployed and protected settings stayed unchanged. Both
+retained pairs returned strict 404/no-store responses after the fixed original
+expiry; nothing was renewed and no fresh preservation or physical deletion is
+claimed. Thirteen named Node identities plus the separate metadata Python
+identity closed, and used copies are disabled. Production Native/API routes and
+publishers remain off; device, live execution and complete Safe parity gates stay
+separate.
 
 ### Closed release #260: simpler Send form
 

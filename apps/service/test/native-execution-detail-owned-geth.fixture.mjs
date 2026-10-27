@@ -17,6 +17,8 @@ import {
   custom,
   encodeAbiParameters,
   encodeFunctionData,
+  decodeFunctionData,
+  decodeFunctionResult,
   getAddress,
   keccak256,
   parseAbi,
@@ -46,10 +48,13 @@ assert(
     "--execution-detail",
     "--execution-detail-inner-failure",
     "--execution-detail-safe130l2",
+    "--execution-detail-safe130l2-current-info",
   ].includes(process.argv[2]),
   "Explicit owned profile required before any launch",
 );
-const safe130L2Profile = process.argv[2] === "--execution-detail-safe130l2";
+const currentInfoProfile = process.argv[2] === "--execution-detail-safe130l2-current-info";
+const safe130L2Profile = currentInfoProfile || process.argv[2] === "--execution-detail-safe130l2";
+const CURRENT_INFO_PHASE = "owned-safe130l2-current-info";
 const innerFailureProfile =
   safe130L2Profile || process.argv[2] === "--execution-detail-inner-failure";
 const runtimeVersion = safe130L2Profile ? "1.3.0" : "1.5.0";
@@ -161,6 +166,16 @@ const inputs = [
   sdkEntry,
   join(root, "packages/core/dist/index.js"),
   join(root, "packages/core/dist/execution-entry.js"),
+  ...(currentInfoProfile
+    ? [
+        "apps/service/src/native-safe-info.ts",
+        "apps/service/src/native-coordination-http.ts",
+        "apps/service/src/service-rpc.ts",
+        "packages/core/dist/safe-extensions.js",
+        "packages/core/dist/attestation.js",
+        "packages/core/dist/rpc.js",
+      ].map((path) => join(root, path))
+    : []),
 ];
 async function snapshot() {
   return Promise.all(
@@ -176,12 +191,12 @@ const limits = {
   cleanupPerGroupMs: 6000,
   maximumChildren: 6,
   totalMs: 156000,
-  functionalHTTP: 18,
+  functionalHTTP: currentInfoProfile ? 19 : 18,
   healthHTTP: 30,
   checkpoints: 4,
   setupRPC: innerFailureProfile ? 76 : 74,
-  workerRPC: 100,
-  totalRPC: innerFailureProfile ? 176 : 174,
+  workerRPC: currentInfoProfile ? 117 : 100,
+  totalRPC: currentInfoProfile ? 193 : innerFailureProfile ? 176 : 174,
   traceRPC: 9,
   receiptRPC: 40,
   setupTransactions: 21,
@@ -197,6 +212,7 @@ const limits = {
   prefixTransactions: 2,
   blockTransactions: 5,
   reportBytes: 262144,
+  ...(currentInfoProfile ? { currentInfoWaveBytes: 128 * 1024 } : {}),
   diskBytes: 150 * 1024 * 1024,
 };
 const started = Date.now(),
@@ -242,7 +258,11 @@ let worker,
   peakRPC = 0,
   payerNonce = 0,
   serial = 0,
-  hold = null;
+  hold = null,
+  currentInfoScope = null,
+  currentInfoObservation = null,
+  currentInfoHttp = null,
+  currentInfoRowBytes = 0;
 const interrupt = () => stop.abort(new Error("owned-detail-stop"));
 const timer = setTimeout(interrupt, limits.workMs);
 process.once("SIGTERM", interrupt);
@@ -500,8 +520,34 @@ async function rpcCall(method, params = [], kind = "setup", disconnected) {
     const packet = JSON.parse(bytes.toString());
     assert.equal(packet.id, id);
     row.rpcErrorCode = Number.isSafeInteger(packet.error?.code) ? packet.error.code : null;
+    if (
+      kind === "setup" &&
+      method === "eth_getTransactionReceipt" &&
+      packet.jsonrpc === "2.0" &&
+      !Object.hasOwn(packet, "result") &&
+      packet.error?.code === -32000 &&
+      packet.error.message === "transaction indexing is in progress" &&
+      packet.error.data === "transaction indexing is in progress" &&
+      Object.keys(packet.error).length === 3
+    ) {
+      assert(params.length === 1 && /^0x[a-f0-9]{64}$/.test(params[0]));
+      assert(bytes.length <= 1024);
+      row.receiptIndexingPending = true;
+      row.rawResponse = bytes.toString();
+      // The existing bounded receipt poll handles null; never resubmit a transaction.
+      return null;
+    }
     assert(!packet.error);
     assert(Object.hasOwn(packet, "result"));
+    if (currentInfoProfile && row.kind === "worker" && row.phase === CURRENT_INFO_PHASE) {
+      // Preserve the exact RPC response text, not a reconstructed JSON result.
+      // Reserve48KiB for the bounded HTTP response/DTO and sidecar metadata.
+      const rawResponse = bytes.toString();
+      const encodedBytes = Buffer.byteLength(JSON.stringify({ ...row, rawResponse })) + 1;
+      assert(currentInfoRowBytes + encodedBytes <= limits.currentInfoWaveBytes - 48 * 1024);
+      currentInfoRowBytes += encodedBytes;
+      row.rawResponse = rawResponse;
+    }
     if (method === "debug_traceTransaction") {
       const path = join(directory, `trace-${traceFiles.length + 1}.json`);
       await writeFile(path, bytes, { flag: "wx" });
@@ -542,6 +588,202 @@ const thresholdABI = parseAbi([
   "function getThreshold() view returns(uint256)",
   "function nonce() view returns(uint256)",
 ]);
+const currentInfoABI = parseAbi([
+  "function VERSION() view returns(string)",
+  "function nonce() view returns(uint256)",
+  "function getOwners() view returns(address[])",
+  "function getThreshold() view returns(uint256)",
+  "function getModulesPaginated(address start,uint256 pageSize) view returns(address[],address)",
+]);
+const infoSentinel = "0x0000000000000000000000000000000000000001";
+const infoGuardSlot = "0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8";
+const infoFallbackSlot = "0x6c9a6c4a39284e37ed1cf53d337577d14212a4870fb976a4366c693b939918d5";
+function assertCurrentInfoRequest(method, params) {
+  assert(currentInfoProfile && phase === CURRENT_INFO_PHASE && currentInfoScope);
+  assert(Array.isArray(params));
+  const { safe, singleton, at } = currentInfoScope;
+  if (method === "eth_chainId") assert.deepEqual(params, []);
+  else if (method === "eth_getBlockByNumber") {
+    assert.equal(params.length, 2);
+    assert(["latest", at].includes(params[0]));
+    assert.equal(params[1], false);
+  } else if (method === "eth_call") {
+    assert.equal(params.length, 2);
+    assert.equal(params[1], at);
+    const transaction = params[0];
+    assert.deepEqual(Object.keys(transaction).sort(), ["data", "to"]);
+    assert.equal(getAddress(transaction.to), safe);
+    const call = decodeFunctionData({ abi: currentInfoABI, data: transaction.data });
+    assert.deepEqual(
+      call.args ?? [],
+      call.functionName === "getModulesPaginated" ? [infoSentinel, 16n] : [],
+    );
+  } else if (method === "eth_getStorageAt") {
+    assert.equal(params.length, 3);
+    assert.equal(getAddress(params[0]), safe);
+    assert(["0x0", infoGuardSlot, infoFallbackSlot].includes(params[1]));
+    assert.equal(params[2], at);
+  } else if (method === "eth_getCode") {
+    assert.equal(params.length, 2);
+    assert([safe, singleton].includes(getAddress(params[0])));
+    assert.equal(params[1], at);
+  } else assert.fail("Unadmitted current-info RPC method");
+}
+function inspectCurrentInfoWave(rows) {
+  assert(currentInfoScope);
+  const { safe, singleton, at, blockNumber, blockHash } = currentInfoScope;
+  assert.equal(rows.length, 17);
+  assert(rows.every((row) => row.kind === "worker" && row.phase === CURRENT_INFO_PHASE));
+  assert.deepEqual(
+    Object.fromEntries(
+      ["eth_chainId", "eth_getBlockByNumber", "eth_call", "eth_getStorageAt", "eth_getCode"].map(
+        (method) => [method, rows.filter((row) => row.method === method).length],
+      ),
+    ),
+    { eth_chainId: 2, eth_getBlockByNumber: 4, eth_call: 6, eth_getStorageAt: 3, eth_getCode: 2 },
+  );
+  const responses = rows.map((row) => {
+    assert.equal(row.responseStatus, 200);
+    assert.equal(row.rpcErrorCode, null);
+    assert.equal(typeof row.rawResponse, "string");
+    const bytes = Buffer.from(row.rawResponse);
+    assert.equal(bytes.length, row.bytes);
+    assert.equal(sha(bytes), row.sha256);
+    const packet = JSON.parse(row.rawResponse);
+    assert.equal(packet.jsonrpc, "2.0");
+    assert(!packet.error && Object.hasOwn(packet, "result"));
+    return { row, result: packet.result };
+  });
+  assert.equal(rows[0].method, "eth_chainId");
+  assert.equal(rows[1].method, "eth_getBlockByNumber");
+  const headers = responses.filter(({ row }) => row.method === "eth_getBlockByNumber");
+  assert.deepEqual(
+    headers.map(({ row }) => row.params),
+    [
+      ["latest", false],
+      ["latest", false],
+      [at, false],
+      [at, false],
+    ],
+  );
+  for (const { result } of headers) {
+    assert.equal(BigInt(result.number).toString(), blockNumber);
+    assert.equal(result.hash.toLowerCase(), blockHash.toLowerCase());
+  }
+  for (const { result } of responses.filter(({ row }) => row.method === "eth_chainId"))
+    assert.equal(BigInt(result), 1337n);
+  for (const { row } of responses.filter(({ row: responseRow }) =>
+    ["eth_call", "eth_getStorageAt", "eth_getCode"].includes(responseRow.method),
+  ))
+    assert.equal(row.params.at(-1), at);
+  const calls = responses
+    .filter(({ row }) => row.method === "eth_call")
+    .map(({ row, result }) => {
+      assert.equal(getAddress(row.params[0].to), safe);
+      const call = decodeFunctionData({ abi: currentInfoABI, data: row.params[0].data });
+      const value = decodeFunctionResult({
+        abi: currentInfoABI,
+        functionName: call.functionName,
+        data: result,
+      });
+      if (call.functionName === "VERSION") assert.equal(value, "1.3.0");
+      else if (call.functionName === "nonce") assert.equal(value, 2n);
+      else if (call.functionName === "getOwners")
+        assert.deepEqual(
+          value,
+          owners.map((owner) => owner.address),
+        );
+      else if (call.functionName === "getThreshold") assert.equal(value, 2n);
+      else {
+        assert.deepEqual(call.args, [infoSentinel, 16n]);
+        assert.deepEqual(value, [[], infoSentinel]);
+      }
+      return call.functionName;
+    });
+  assert.deepEqual(
+    calls.sort(),
+    ["VERSION", "VERSION", "nonce", "getOwners", "getThreshold", "getModulesPaginated"].sort(),
+  );
+  const storage = responses.filter(({ row }) => row.method === "eth_getStorageAt");
+  assert.deepEqual(
+    storage.map(({ row }) => row.params[1]).sort(),
+    [infoGuardSlot, infoFallbackSlot, "0x0"].sort(),
+  );
+  for (const { row, result } of storage) {
+    assert.equal(getAddress(row.params[0]), safe);
+    assert.match(result, /^0x[0-9a-fA-F]{64}$/);
+    assert.equal(
+      getAddress(`0x${result.slice(-40)}`),
+      row.params[1] === "0x0" ? singleton : zeroAddress,
+    );
+  }
+  const code = responses.filter(({ row }) => row.method === "eth_getCode");
+  assert.deepEqual(
+    code.map(({ row }) => getAddress(row.params[0])).sort(),
+    [safe, singleton].sort(),
+  );
+  for (const { row, result } of code)
+    assert.equal(
+      result.toLowerCase(),
+      (getAddress(row.params[0]) === safe
+        ? proxyArtifact.deployedBytecode
+        : safeArtifact.deployedBytecode
+      ).toLowerCase(),
+    );
+  assert.equal(activeRPC, 0);
+  assert.equal(rpcQueue.length, 0);
+  assert(peakRPC <= 2 && queuedRPCPeak <= 2);
+}
+async function readCurrentInfo(safe, singleton, checkpointReceipt) {
+  assert(currentInfoProfile && !currentInfoScope && !currentInfoObservation && !currentInfoHttp);
+  currentInfoScope = {
+    safe,
+    singleton,
+    at: `0x${checkpointReceipt.blockNumber.toString(16)}`,
+    blockNumber: checkpointReceipt.blockNumber.toString(),
+    blockHash: checkpointReceipt.blockHash,
+  };
+  phase = CURRENT_INFO_PHASE;
+  const rpcStart = rpcLedger.length,
+    workerStart = workerCalls,
+    setupStart = setupCalls,
+    httpStart = httpLedger.length;
+  const value = await sdk(safe).getSafeInfo(safe);
+  const decodedObjectBytes = Buffer.byteLength(JSON.stringify(value));
+  assert(decodedObjectBytes <= 16 * 1024);
+  assert.deepEqual(value, {
+    address: safe,
+    nonce: "2",
+    threshold: 2,
+    owners: owners.map((owner) => owner.address),
+    singleton,
+    modules: [],
+    fallbackHandler: zeroAddress,
+    guard: zeroAddress,
+    version: "1.3.0",
+  });
+  assert.equal(workerCalls - workerStart, 17);
+  assert.equal(setupCalls, setupStart);
+  const rows = rpcLedger.slice(rpcStart);
+  inspectCurrentInfoWave(rows);
+  assert.equal(httpLedger.length - httpStart, 1);
+  assert(currentInfoHttp);
+  assert.deepEqual(httpLedger[httpStart], {
+    method: "GET",
+    path: `/api/native/compat/v1/chains/1337/safes/${safe}/api/v1/safes/${safe}/`,
+    status: 200,
+    bytes: currentInfoHttp.bytes,
+    sha256: currentInfoHttp.sha256,
+  });
+  assert.equal(sha(Buffer.from(currentInfoHttp.rawResponse)), currentInfoHttp.sha256);
+  assert.deepEqual(JSON.parse(currentInfoHttp.rawResponse), value);
+  currentInfoObservation = {
+    scope: currentInfoScope,
+    value,
+    decodedObjectBytes,
+    rpcRows: rows.length,
+  };
+}
 function proposal(safe, nonce, to = payer.address, data = "0x", operation = 0, safeTxGas = "0") {
   return createProposal({
     chainId: 1337,
@@ -942,18 +1184,22 @@ try {
       const bytes = await body(req, 4096),
         q = JSON.parse(bytes.toString());
       assert(!Array.isArray(q) && q.jsonrpc === "2.0");
-      assert(
-        [
-          "eth_chainId",
-          "eth_blockNumber",
-          "eth_call",
-          "eth_getTransactionByHash",
-          "eth_getTransactionReceipt",
-          "eth_getBlockByNumber",
-          "eth_getBlockByHash",
-          "debug_traceTransaction",
-        ].includes(q.method),
-      );
+      if (currentInfoProfile && phase === CURRENT_INFO_PHASE)
+        assertCurrentInfoRequest(q.method, q.params ?? []);
+      else {
+        assert(
+          [
+            "eth_chainId",
+            "eth_blockNumber",
+            "eth_call",
+            "eth_getTransactionByHash",
+            "eth_getTransactionReceipt",
+            "eth_getBlockByNumber",
+            "eth_getBlockByHash",
+            "debug_traceTransaction",
+          ].includes(q.method),
+        );
+      }
       if (
         hold &&
         q.method === "debug_traceTransaction" &&
@@ -1002,6 +1248,21 @@ try {
       });
       const output = await webBody(upstream, limits.httpResponse);
       chargeHTTP(output.length);
+      if (currentInfoProfile && phase === CURRENT_INFO_PHASE) {
+        assert(currentInfoScope && !currentInfoHttp);
+        assert.equal(req.method, "GET");
+        assert.equal(
+          path,
+          `/api/native/compat/v1/chains/1337/safes/${currentInfoScope.safe}/api/v1/safes/${currentInfoScope.safe}/`,
+        );
+        assert.equal(upstream.status, 200);
+        assert(output.length <= 16 * 1024);
+        currentInfoHttp = {
+          bytes: output.length,
+          sha256: sha(output),
+          rawResponse: output.toString(),
+        };
+      }
       if (path !== "/fixture/execution-stats")
         httpLedger.push({
           method: req.method,
@@ -1138,6 +1399,7 @@ try {
     await client.readContract({ address: safeB, abi: thresholdABI, functionName: "getThreshold" }),
     2n,
   );
+  if (currentInfoProfile) await readCurrentInfo(safeB, singleton, retainedReceipt);
   phase = "real-approved-fake-singleton";
   const writerRuntime = "0x60003560005560203560045500";
   function creation(runtime) {
@@ -1278,6 +1540,14 @@ try {
   const retainedAck = await cliAttach(retained, retainedReceipt.transactionHash);
   assert.equal(retainedAck.created, true);
   const retainedDetail = await detail(retained, retainedReceipt, 1);
+  if (currentInfoProfile) {
+    assert(currentInfoObservation);
+    assert.equal(currentInfoObservation.scope.safe, retained.safe);
+    assert.equal(currentInfoObservation.scope.blockHash, retainedReceipt.blockHash);
+    assert.equal(currentInfoObservation.value.nonce, "2");
+    assert.equal(currentInfoObservation.value.threshold, 2);
+    assert.equal(retainedDetail.confirmationsRequired, 1);
+  }
   assert.equal(
     retainedRecord.confirmations[0].observation.threshold,
     2,
@@ -1320,7 +1590,7 @@ try {
   await sdkRefusal(retained);
   assert.equal(workerCalls, beforeExpiryRPC, "expired detail must not dispatch trace");
   assert.equal(httpLedger.length, limits.functionalHTTP);
-  assert.equal(workerCalls, 100);
+  assert.equal(workerCalls, limits.workerRPC);
   assert.equal(traceCalls, 9);
   assert.equal(activeRPC, 0);
   assert.equal(rpcQueue.length, 0);
@@ -1359,6 +1629,14 @@ try {
     currentPendingStill501: true,
     thresholdAtEntry: 1,
     thresholdAtEnd: 2,
+    ...(currentInfoProfile
+      ? {
+          currentInfoComparedWithHistoricalEntry: true,
+          currentInfoNonce: currentInfoObservation.value.nonce,
+          currentInfoThreshold: currentInfoObservation.value.threshold,
+          currentInfoReadOnlySnapshotNotAuthority: true,
+        }
+      : {}),
     fakeRuntimeBytes: safe130L2Profile ? 113 : 110,
   };
 } catch (error) {
@@ -1422,7 +1700,33 @@ await processes.reduce(async (previous, row) => {
 }, Promise.resolve());
 const normalize = (value) =>
   JSON.parse(JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v)));
-// Final disk measurement includes child diagnostics and raw traces; reserve final report.
+let currentInfoWave = null;
+if (currentInfoProfile) {
+  const rows = rpcLedger.filter((row) => row.kind === "worker" && row.phase === CURRENT_INFO_PHASE);
+  const output = normalize({
+    schema: "safu.owned-geth-current-info-wave.v1",
+    passed: !failure && Boolean(currentInfoObservation),
+    phase: CURRENT_INFO_PHASE,
+    observation: currentInfoObservation,
+    http: currentInfoHttp,
+    rows,
+    scope:
+      "One actual current-info RPC/HTTP wave; rawResponse is exact response text. Not historical quorum, pending coverage, finality or execution authority.",
+  });
+  const bytes = Buffer.from(JSON.stringify(output) + "\n");
+  assert(bytes.length <= limits.currentInfoWaveBytes);
+  const path = join(directory, "current-info-wave.json");
+  await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+  currentInfoWave = {
+    path,
+    bytes: bytes.length,
+    sha256: sha(bytes),
+    dispatchedRows: rows.length,
+    rawResponses: rows.filter((row) => typeof row.rawResponse === "string").length,
+    passed: output.passed,
+  };
+}
+// Final disk measurement includes child diagnostics, raw traces and optional info sidecar; reserve final report.
 const diskEvidence = {
   ownedBytes: await disk(directory),
   binaryBytes: binary.length,
@@ -1435,11 +1739,13 @@ assert(
 const report = normalize({
   passed: !failure,
   failure,
-  profile: safe130L2Profile
-    ? "owned-geth-native-safe130l2-inner-failure-cli-apikit.v1"
-    : innerFailureProfile
-      ? "owned-geth-native-inner-failure-cli-apikit.v1"
-      : "owned-geth-native-detail-cli-apikit.v1",
+  profile: currentInfoProfile
+    ? "owned-geth-native-safe130l2-current-info-historical-detail.v1"
+    : safe130L2Profile
+      ? "owned-geth-native-safe130l2-inner-failure-cli-apikit.v1"
+      : innerFailureProfile
+        ? "owned-geth-native-inner-failure-cli-apikit.v1"
+        : "owned-geth-native-detail-cli-apikit.v1",
   ...(safe130L2Profile
     ? {
         runtimeQualification: {
@@ -1458,7 +1764,22 @@ const report = normalize({
   traceCalls,
   receiptCalls,
   httpLedger,
-  rpcLedger,
+  rpcLedger: currentInfoProfile
+    ? rpcLedger.filter((row) => !(row.kind === "worker" && row.phase === CURRENT_INFO_PHASE))
+    : rpcLedger,
+  ...(currentInfoProfile
+    ? {
+        currentInfoWave,
+        rpcLedgerPartition: {
+          totalDispatchedRows: rpcLedger.length,
+          inlineDispatchedRows: rpcLedger.length - currentInfoWave.dispatchedRows,
+          sidecarDispatchedRows: currentInfoWave.dispatchedRows,
+          scheduledAttempts: serial,
+          scope:
+            "Exact disjoint partition by worker kind and fixed current-info phase; raw17 info responses live in the bounded pinned sidecar. Other RPC rows and signed wires are unchanged.",
+        },
+      }
+    : {}),
   requestBytes: rpcRequestBytes,
   responseBytes: rpcResponseBytes,
   httpResponseBytes: httpBytes,
