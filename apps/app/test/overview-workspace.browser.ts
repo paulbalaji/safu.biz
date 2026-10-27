@@ -1474,17 +1474,23 @@ try {
                   width: style.borderTopWidth,
                   style: style.borderTopStyle,
                   color: style.borderTopColor,
+                  painted:
+                    Number.parseFloat(style.borderTopWidth) > 0 &&
+                    !["none", "hidden"].includes(style.borderTopStyle) &&
+                    !["transparent", "rgba(0, 0, 0, 0)"].includes(style.borderTopColor),
                 };
               }),
             );
             assert.equal(separators.length, 2);
             for (const separator of separators) {
               assert.equal(separator.previousDescription && separator.previousRow, true);
-              assert.equal(separator.width, "1px");
-              assert.equal(separator.style, "solid");
-              assert.notEqual(separator.color, "rgba(0, 0, 0, 0)");
+              assert.equal(
+                separator.painted,
+                false,
+                "Whitespace separates summary rows without a decorative horizontal rule",
+              );
             }
-            presentationChecks.push({ kind: "adjacent-row-separators", separators });
+            presentationChecks.push({ kind: "adjacent-rows-without-dividers", separators });
             const expectedProposals = [
               ...orderingProposals
                 .slice(0, 2)
