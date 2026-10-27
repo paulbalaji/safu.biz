@@ -48,6 +48,52 @@ function source(isSuccessful: boolean | null = null): TimelineSource {
 }
 
 describe("compact transaction timeline", () => {
+  it("keeps a sole opened marker compact without empty metadata or a dangling description", () => {
+    const input = { proposal, now: 0 };
+    const before = JSON.stringify(input);
+    const markup = renderToStaticMarkup(<TransactionTimeline compact input={input} />);
+    expect(markup).toContain("Proposal opened");
+    expect(markup).not.toContain("Time unavailable");
+    expect(markup).not.toContain("Creation details unavailable");
+    expect(markup).not.toContain("aria-describedby=");
+    expect(JSON.stringify(input)).toBe(before);
+
+    const activity = renderToStaticMarkup(<TransactionTimeline input={input} />);
+    expect(activity).toContain("Time unavailable");
+    expect(activity).toContain("Creation details unavailable");
+    expect(activity).toContain("aria-describedby=");
+  });
+
+  it("retains missing times and provenance for compact imported creation records", () => {
+    for (const hasProposer of [true, false]) {
+      const evidence = source();
+      evidence.source.proposer = hasProposer ? actor : undefined;
+      evidence.source.isExecuted = false;
+      const before = JSON.stringify(evidence);
+      const markup = renderToStaticMarkup(
+        <TransactionTimeline compact input={{ proposal, source: evidence, now: 0 }} />,
+      );
+      const inline = /<small id="([^"]+)">Time unavailable<\/small>/.exec(markup);
+      expect(inline).not.toBeNull();
+      expect(markup).toContain(`aria-describedby="${inline?.[1]}"`);
+      expect(markup).toContain(hasProposer ? "Source record" : "Creation reported");
+      expect(markup).not.toContain("Proposal opened");
+      expect(JSON.stringify(evidence)).toBe(before);
+    }
+  });
+
+  it("keeps missing creation details when an opened proposal has a checked signature", () => {
+    const markup = renderToStaticMarkup(
+      <TransactionTimeline compact input={{ proposal, checkedApprovals: [checked], now: 0 }} />,
+    );
+    expect(markup).toContain("Proposal opened");
+    expect(markup).toContain("Creation details unavailable");
+    expect(markup).toContain("Some event times are unavailable.");
+    expect(markup).toContain("Signature checked");
+    expect(markup).toContain("timeline-verified-signature");
+    expect(markup.match(/aria-describedby=/g)).toHaveLength(2);
+  });
+
   it("describes several missing times once without hiding reported events or their evidence", () => {
     const evidence = { ...source(), candidates: [checked] };
     const before = JSON.stringify(evidence);

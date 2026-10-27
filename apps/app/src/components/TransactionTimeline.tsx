@@ -27,6 +27,14 @@ export function TransactionTimeline({
   const missingTimeId = `${heading}-missing-time`;
   const repeatedMissingTimes = events.filter((entry) => entry.date.kind === "unknown").length > 1;
   function event(entry: TimelineEvent) {
+    const compactOpenedPlaceholder =
+      compact &&
+      events.length === 1 &&
+      entry.kind === "proposal" &&
+      entry.label === "Proposal opened" &&
+      entry.actor === undefined &&
+      entry.date.kind === "unknown" &&
+      entry.detail === "Creation details unavailable";
     const actorlessSourceCreation =
       entry.kind === "proposal" && entry.actor === undefined && entry.detail === "Source record";
     const routineActorDetail =
@@ -43,7 +51,9 @@ export function TransactionTimeline({
         key={entry.id}
         className={`transaction-timeline-event${entry.ownApproval ? " approval-success" : ""}${entry.tone ? ` timeline-${entry.tone}` : ""}`}
         data-testid={entry.kind === "signed" ? "timeline-verified-signature" : "timeline-event"}
-        aria-describedby={entry.date.kind === "unknown" ? missingTimeId : undefined}
+        aria-describedby={
+          entry.date.kind === "unknown" && !compactOpenedPlaceholder ? missingTimeId : undefined
+        }
       >
         <span className="transaction-timeline-marker" aria-hidden="true">
           <Icon
@@ -97,13 +107,16 @@ export function TransactionTimeline({
               </time>
             ) : entry.date.kind === "future" ? (
               <small>Future source date</small>
-            ) : !repeatedMissingTimes ? (
+            ) : !repeatedMissingTimes && !compactOpenedPlaceholder ? (
               <small id={missingTimeId}>Time unavailable</small>
             ) : null}
           </div>
-          {entry.detail && !routineActorDetail && !actorlessSourceCreation && (
-            <small className="transaction-timeline-detail">{entry.detail}</small>
-          )}
+          {entry.detail &&
+            !routineActorDetail &&
+            !actorlessSourceCreation &&
+            !compactOpenedPlaceholder && (
+              <small className="transaction-timeline-detail">{entry.detail}</small>
+            )}
           {entry.transactionHash && (
             <details className="disclosure transaction-timeline-hash">
               <summary>Transaction hash</summary>

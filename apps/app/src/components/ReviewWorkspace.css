@@ -318,6 +318,12 @@
   border-radius: var(--radius-panel);
   background: var(--surface-1);
 }
+.review-page .review-approvals > .approval-collection-compact {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
 .review-approvals-heading {
   display: flex;
   flex-wrap: wrap;
@@ -337,7 +343,6 @@
   line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
-.review-page .review-actions > .approval-collection-compact,
 .review-page .review-secondary > .execution-actions-deferred {
   padding: 0;
 }
