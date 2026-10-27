@@ -900,7 +900,15 @@ try {
           await contractPicker.click();
           const pickerBounds = await page.getByTestId("contact-picker").boundingBox();
           assert.ok(pickerBounds && (pickerBounds.x > 2 || pickerBounds.y > 2));
-          if (profile === "full" && width === 1280) {
+          assert.ok(
+            pickerBounds &&
+              pickerBounds.x >= 0 &&
+              pickerBounds.y >= 0 &&
+              pickerBounds.x + pickerBounds.width <= width + 1 &&
+              pickerBounds.y + pickerBounds.height <= 901,
+            "The open chooser fits the viewport at every supported width",
+          );
+          if (profile === "full") {
             const path = resolve(output, `${engine.name()}-${width}-contact-picker-open.png`);
             await page.screenshot({ path, fullPage: false });
             captured.push({ state: "contact-picker-open", path });
@@ -1821,7 +1829,7 @@ try {
               ? [
                   "contacts-no-match",
                   "browser-data",
-                  ...(width === 1280 ? ["contact-picker-open"] : []),
+                  "contact-picker-open",
                   ...(width === 1280 || width === 390 ? ["matched-compose-review"] : []),
                   "contacts-repaired",
                 ]
