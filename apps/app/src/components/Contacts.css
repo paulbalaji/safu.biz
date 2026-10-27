@@ -169,6 +169,49 @@
 .contact-picker-button {
   white-space: nowrap;
 }
+.contact-picker.dialog {
+  overflow: hidden;
+}
+.contact-picker .option-list {
+  max-height: min(480px, calc(100dvh - 256px));
+  padding: var(--space-1);
+  gap: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.contact-picker .option-row {
+  grid-template-columns: 20px minmax(0, 1fr);
+  padding: var(--space-2);
+  border-color: transparent;
+}
+.contact-picker .option-row > span:last-child {
+  min-width: 0;
+}
+.contact-picker .option-row strong {
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.contact-picker .option-row code {
+  overflow-wrap: anywhere;
+  font-size: var(--text-xs);
+}
+.contact-picker .option-icon {
+  width: 20px;
+  height: 20px;
+  background: transparent;
+}
+.contact-picker .option-row:hover {
+  border-color: transparent;
+  background: transparent;
+}
+.contact-picker .dialog-close:hover {
+  background: transparent;
+  color: var(--muted);
+}
+.contact-picker :is(.option-row, .dialog-close):hover:not(:focus-visible) {
+  outline: 1px solid var(--border-focus-hover);
+  outline-offset: -1px;
+}
 .address-identity.contact-match strong {
   color: var(--ink);
 }
