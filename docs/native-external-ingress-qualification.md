@@ -393,17 +393,17 @@ public ingress/proxies, arbitrary providers or production activation. Native
 coordination and compatibility remain disabled; maximum-workload and billed
 resource/cost, security/configuration and activation review remain separate.
 
-## Proposed early header-refusal external qualification
+## Local early header-refusal HTTP qualification
 
-The optional `--early-refusal-body-cleanup` selector is source preparation only;
-its real runtime outcome and independent actual review remain pending. It uses
+The optional `--early-refusal-body-cleanup` selector passed one owned local run on
+27 October 2026. Independent actual review and release checks remain separate. It uses
 the ordinary programmatic Miniflare entry, gateway and SQLite object, with no
 production change or outbound RPC. Existing selectors remain unchanged.
 
 Three sequential unfinished uploads each call the client write method with one
 byte; queued/write-accepted bytes are not proof of server consumption. Missing authentication
 must return exact401/native_unauthorized, text/plain exact415/content_type, and
-Content-Length1048577 with one actual byte exact413/body_too_large. Each complete
+Content-Length1048577 with one client byte written exact413/body_too_large. Each complete
 fixed JSON/no-store response must finish within one second without request.end.
 A separate passive two-second transport-close window cannot grant raw
 Request.body settlement. The client then destroys and joins its own socket;
@@ -431,3 +431,31 @@ contract, signing operation, clock override, retry or fallback is introduced.
 This mode qualifies only earned local observations, not public ingress, arbitrary
 provider cancellation, whole-Safe pending/history, billing, execution authority
 or production activation. Native coordination and compatibility remain disabled.
+
+The new run made thirteen HTTP requests, observed 3,920 decoded response-body
+bytes and made zero outbound RPC calls. Its fixture measured 548 ms; its owned
+parent measured 1,379 ms. Full 401, 415 and 413 responses finished in approximately
+2.60, 1.50 and 1.35 ms without ending the uploads. The observed sockets closed
+before client safety commands. That is local transport observation, not proof
+of raw Request.body settlement, close initiator, server consumption or public
+provider behavior. Raw settlement and the broader cleanup gate remain false.
+
+Positive B/C observer traces, unchanged empty canonical counters and exact rate
+increments passed. The saved rate checkpoints show B 1 to 2 and C 3 to 4;
+metadata recovery returned 200 after each refusal. No final rate snapshot follows
+the last recovery, so a final count of five is not directly measured.
+
+The original default consumer separately passed twelve HTTP requests, 4,583
+decoded response-body bytes and zero outbound RPCs. Its fixture measured 15,980 ms
+and its parent 16,811 ms. The existing body-timeout response completed at about
+5,018 ms, and the disconnect case observed actual pipe rejection after its abort
+command. Each mode preserved thirteen explicit fixture/Core input fingerprints
+and 174 parent snapshot entries. Their parents and fixture owners exited
+naturally; the saved esbuild exit callbacks are absent and remain unknown, while
+the workerd disposal callbacks record SIGKILL. Fresh individual and owned-group
+absence is separate evidence; neither child is relabelled a natural exit.
+
+The new selector is added after the original external HTTP CI control. The first
+local check caught a new shadowed timer identifier; only that local name changed,
+with no baseline refresh or weaker assertion. Required checks passed on the
+qualified code. CI, merge, production deployment and activation remain separate.
