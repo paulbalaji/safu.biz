@@ -10,20 +10,45 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #269](https://github.com/paulbalaji/safu.biz/pull/269), source `c05971f30747d9ea5ebc1af02ff433e5a23e4bc5`, main `d780c175ca93ff10f3c94430af863d67ed18cb5b`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #268](https://github.com/paulbalaji/safu.biz/pull/268), main `7d627b4f8705ff56820c544d4b691ed394625a7f`, tree `1312073f37f2a37aab69dcaa47be5762ab5e3d92`, Worker `58916b36-3d64-4d22-afd8-5e5b9f09d04f` at 100% traffic. |
+| CI baseline | [PR #270](https://github.com/paulbalaji/safu.biz/pull/270), source `b62d680dd2458f41022bd2402c6608be0c1e2331`, main `ab9a04b12eb7bc19dfc8289b82b8e889eb991eb6`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #270](https://github.com/paulbalaji/safu.biz/pull/270), main `ab9a04b12eb7bc19dfc8289b82b8e889eb991eb6`, tree `ba5851800394a722badb91b646369559bb0c22dd`, Worker `d23865b9-dbb1-494f-a5e8-081a0b11e1f3` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Send asset picker under qualification
+### Contact picker under qualification
+
+Contacts no longer hide matches beyond the first eight; the existing collection
+stays bounded at 64 per chain and scrolls locally. The chooser adds keyboard
+navigation, explicit filled-search Escape, linked dialog identities and guarded
+closure when its parent becomes disabled. Rows use quieter, border-only hover.
+Independent source review passed. Runtime, visual and release checks remain
+pending; no discovery, RPC or storage work is added by these interactions.
+
+### Closed release #270: searchable Send asset picker
 
 Send replaces its native menu with a local searchable dialog over the same known
 asset snapshots. Compact balances and full contract identities remain visible;
 exact amounts and observation blocks remain in accessible text and titles. The
 parent retains selection and draft state: reselecting an asset or dismissing the
 picker preserves the draft, while changing assets retains the existing amount
-and calldata reset. Independent source review passed; runtime, focus, fit, visual
-and release gates remain pending. No new discovery, RPC or storage work is added.
+and calldata reset. The selected field now shows its full contract once. No new
+discovery, RPC or storage work is added.
+
+Required checks, all 5,187 unit tests and forced builds passed. The six browser
+campaigns produced 99 PNGs across Account Routes in Chromium and WebKit, token
+Send, Send feedback, Max and the finite supported asset comparison. Independent
+review verified all image pins and personally inspected ten frames. Existing
+Escape/draft-preservation and 64-character-symbol/320px overflow assertions
+caught issues that were fixed without weakening those checks. All sixteen source
+and sixteen distinct main CI checks passed; the forced merged build matched all
+729 source and 300 runtime entries. One App deployment and no Marketing deployment
+followed, with 158 live GETs, including 140 exact assets across four origins.
+Independent operational review passed and all eighteen named process identities
+were freshly absent. Native/API routes, publishers and effective observability
+remain off; configured invocation logging remains a separate setting. Fixed-expiry
+404/no-store responses establish public unavailability only, not renewed retention
+or physical deletion. Physical wallets, public execution and full Safe parity
+remain separate gates.
 
 ### Closed release #269: retained-list cursor freshness
 

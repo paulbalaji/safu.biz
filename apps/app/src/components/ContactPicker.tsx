@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { useContacts } from "../contacts-context.js";
 import { useDialogBackdrop } from "../use-dialog-backdrop.js";
 import { Icon } from "../Icon.js";
 import "./Contacts.css";
-
-const MAX_RESULTS = 8;
 
 export function ContactPickerButton({
   chainId,
@@ -19,29 +17,40 @@ export function ContactPickerButton({
   onSelect(address: string): void;
   testId: string;
 }) {
-  const [open, setOpen] = useState(false);
+  const [openForChain, setOpenForChain] = useState<number>();
   const trigger = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const open = openForChain === chainId && !disabled;
+  useEffect(() => {
+    if (disabled || openForChain !== chainId) setOpenForChain(undefined);
+  }, [chainId, disabled, openForChain]);
   return (
     <>
       <button
+        key={chainId}
         ref={trigger}
         type="button"
         className="button button-light contact-picker-button"
         data-testid={testId}
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? `${id}-dialog` : undefined}
+        onClick={() => setOpenForChain(chainId)}
       >
         Choose contact
       </button>
       {open && (
         <ContactPicker
+          id={id}
           chainId={chainId}
           networkName={networkName}
           trigger={trigger}
-          onClose={() => setOpen(false)}
+          onClose={() => setOpenForChain(undefined)}
           onSelect={(address) => {
+            if (!open || !trigger.current?.isConnected || trigger.current.disabled) return;
             onSelect(address);
-            setOpen(false);
+            setOpenForChain(undefined);
           }}
         />
       )}
@@ -50,12 +59,14 @@ export function ContactPickerButton({
 }
 
 function ContactPicker({
+  id,
   chainId,
   networkName,
   trigger,
   onClose,
   onSelect,
 }: {
+  id: string;
   chainId: number;
   networkName?: string | undefined;
   trigger: RefObject<HTMLButtonElement | null>;
@@ -64,44 +75,93 @@ function ContactPicker({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const restoreFocus = useRef(false);
   const [query, setQuery] = useState("");
   const contacts = useContacts().forChain(chainId);
   const term = query.trim().toLowerCase();
-  const matching = contacts
-    .filter(
-      (contact) =>
-        contact.name.toLowerCase().includes(term) || contact.address.toLowerCase().includes(term),
-    )
-    .slice(0, MAX_RESULTS);
+  const matching = contacts.filter(
+    (contact) =>
+      contact.name.toLowerCase().includes(term) || contact.address.toLowerCase().includes(term),
+  );
   useEffect(() => {
     const element = dialog.current;
     element?.showModal();
     search.current?.focus();
     return () => {
       element?.close();
-      if (trigger.current?.isConnected) trigger.current.focus();
+      if (restoreFocus.current && trigger.current?.isConnected && !trigger.current.disabled)
+        trigger.current.focus();
     };
   }, [trigger]);
-  const backdrop = useDialogBackdrop(onClose);
+  function close() {
+    restoreFocus.current = true;
+    onClose();
+  }
+  function select(address: string) {
+    if (
+      !trigger.current?.isConnected ||
+      trigger.current.disabled ||
+      !contacts.some((contact) => contact.address === address)
+    )
+      return;
+    restoreFocus.current = true;
+    onSelect(address);
+  }
+  function navigate(event: KeyboardEvent<HTMLDialogElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+    if (event.target === search.current && event.key === "Enter") {
+      event.preventDefault();
+      list.current?.querySelector<HTMLButtonElement>("button")?.focus();
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    if (event.target === search.current && !event.key.startsWith("Arrow")) return;
+    const buttons = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    if (!buttons.length) return;
+    const current = document.activeElement;
+    const index = current instanceof HTMLButtonElement ? buttons.indexOf(current) : -1;
+    if (event.target !== search.current && index < 0) return;
+    event.preventDefault();
+    const next =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? buttons.length - 1
+          : event.key === "ArrowDown"
+            ? (index + 1) % buttons.length
+            : index <= 0
+              ? buttons.length - 1
+              : index - 1;
+    buttons[next]?.focus();
+  }
+  const backdrop = useDialogBackdrop(close);
   return (
     <dialog
       {...backdrop}
       ref={dialog}
-      className="dialog"
+      id={`${id}-dialog`}
+      className="dialog contact-picker"
       data-testid="contact-picker"
-      aria-labelledby="contact-picker-heading"
+      aria-labelledby={`${id}-heading`}
+      onKeyDown={navigate}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        close();
       }}
     >
       <div className="dialog-header">
-        <h2 id="contact-picker-heading">Choose contact</h2>
+        <h2 id={`${id}-heading`}>Choose contact</h2>
         <button
           type="button"
           className="dialog-close"
           aria-label="Close contact picker"
-          onClick={onClose}
+          onClick={close}
         >
           <Icon name="close" size={18} />
         </button>
@@ -111,10 +171,10 @@ function ContactPicker({
           {networkName ?? `Chain ${chainId}`} · Chain {chainId}
         </p>
         <div className="field">
-          <label htmlFor="contact-picker-search">Search contacts</label>
+          <label htmlFor={`${id}-search`}>Search contacts</label>
           <input
             ref={search}
-            id="contact-picker-search"
+            id={`${id}-search`}
             data-testid="contact-picker-search"
             type="search"
             value={query}
@@ -134,14 +194,14 @@ function ContactPicker({
             No contacts match this search.
           </p>
         ) : (
-          <ul className="option-list" aria-label="Matching contacts">
+          <ul ref={list} className="option-list" aria-label="Matching contacts">
             {matching.map((contact) => (
               <li key={contact.address}>
                 <button
                   type="button"
                   className="option-row"
                   data-testid="contact-picker-option"
-                  onClick={() => onSelect(contact.address)}
+                  onClick={() => select(contact.address)}
                 >
                   <span className="option-icon">
                     <Icon name="contacts" size={18} />
@@ -156,9 +216,6 @@ function ContactPicker({
               </li>
             ))}
           </ul>
-        )}
-        {matching.length === MAX_RESULTS && contacts.length > MAX_RESULTS && (
-          <p>Showing 8 contacts. Refine the search to narrow the list.</p>
         )}
       </div>
     </dialog>

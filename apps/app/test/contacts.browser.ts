@@ -385,6 +385,9 @@ try {
         const context = await browser.newContext({ viewport: { width, height: 900 } });
         const calls: { method: string; path: string }[] = [];
         const captured: { state: string; path: string }[] = [];
+        let disabledPickerLookupRequests = 0;
+        let knownContactsBrowseCount = 0;
+        let contactAbiHold: { notifyEntered(): void; released: Promise<void> } | undefined;
         // One-use fixture hold, armed only for the explicit contact Review race.
         let contactSafeRefreshHold:
           | { notifyEntered: () => void; released: Promise<void> }
@@ -514,11 +517,21 @@ try {
               return route.fulfill({ json: unsupportedSafeImportFixture(url) });
             if (url.pathname === "/api/token-discovery")
               return route.fulfill({ status: 400, json: unsupportedTokenDiscoveryFixture(url) });
-            if (url.pathname === "/api/contract-abi")
+            if (url.pathname === "/api/contract-abi") {
+              const hold = contactAbiHold;
+              if (hold) {
+                contactAbiHold = undefined;
+                assert.equal(request.method(), "GET");
+                assert.equal(url.searchParams.get("chainId"), "31337");
+                assert.equal(url.searchParams.get("address"), rawTarget);
+                hold.notifyEntered();
+                await hold.released;
+              }
               return route.fulfill({
                 status: 404,
                 json: { error: { code: "source_not_found", message: "No fixture source." } },
               });
+            }
             if (url.pathname === "/api/proposal/inspect") {
               const proposal = parseProposal(request.postDataJSON());
               assert.equal(proposal.chainId, 31337);
@@ -887,6 +900,11 @@ try {
           await contractPicker.click();
           const pickerBounds = await page.getByTestId("contact-picker").boundingBox();
           assert.ok(pickerBounds && (pickerBounds.x > 2 || pickerBounds.y > 2));
+          if (profile === "full" && width === 1280) {
+            const path = resolve(output, `${engine.name()}-${width}-contact-picker-open.png`);
+            await page.screenshot({ path, fullPage: false });
+            captured.push({ state: "contact-picker-open", path });
+          }
           await page.mouse.click(2, 2);
           await page.getByTestId("contact-picker").waitFor({ state: "detached" });
           await page.waitForFunction(
@@ -899,6 +917,83 @@ try {
             true,
             "Backdrop dismissal restores the contact-picker trigger",
           );
+          // Actual reachable parent transition: a valid target's ORIGINAL400ms
+          // automatic lookup starts while contacts are open. The installed clock is
+          // paused for that debounce, then resumed for the rest of this context.
+          // No disabled prop/DOM mutation supplies the proof.
+          const abiCallbacks: { entered?: () => void; release?: () => void } = {};
+          let abiTimer: ReturnType<typeof setTimeout> | undefined;
+          const abiEntered = new Promise<void>((done, fail) => {
+            abiCallbacks.entered = () => {
+              if (abiTimer) clearTimeout(abiTimer);
+              done();
+            };
+            abiTimer = setTimeout(
+              () => fail(new Error("Automatic ABI lookup did not start")),
+              12_000,
+            );
+          });
+          // Retain rejection until awaited without an unhandled Node rejection
+          // if an earlier browser action fails and finally releases the hold.
+          void abiEntered.catch(() => undefined);
+          const abiReleased = new Promise<void>((done) => {
+            abiCallbacks.release = done;
+          });
+          assert(abiCallbacks.entered && abiCallbacks.release);
+          const releaseAbi = abiCallbacks.release;
+          const beforeDisabledPicker = calls.length;
+          let clockPaused = false;
+          contactAbiHold = { notifyEntered: abiCallbacks.entered, released: abiReleased };
+          try {
+            await page.clock.install({ time: new Date() });
+            await page.clock.pauseAt(new Date(Date.now() + 1000));
+            clockPaused = true;
+            await page.getByTestId("contract-target").fill(rawTarget);
+            await contractPicker.click();
+            await page.getByTestId("contact-picker").waitFor();
+            assert.equal(await contractPicker.isDisabled(), false);
+            await page.clock.runFor(400);
+            await abiEntered;
+            await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+            assert.equal(await contractPicker.isDisabled(), true);
+            assert.equal(
+              await contractPicker.evaluate((node) => document.activeElement === node),
+              false,
+            );
+            assert.equal(await page.getByTestId("contract-target").inputValue(), rawTarget);
+            assert.deepEqual(calls.slice(beforeDisabledPicker), [
+              { method: "GET", path: "/api/contract-abi" },
+            ]);
+            disabledPickerLookupRequests = 1;
+            await page.clock.resume();
+            clockPaused = false;
+            releaseAbi();
+            await page.getByTestId("contract-error").waitFor();
+            await page.waitForFunction(
+              () =>
+                document.querySelector<HTMLButtonElement>("[data-testid=choose-contract-contact]")
+                  ?.disabled === false,
+            );
+            assert.equal(
+              await page.getByTestId("contact-picker").count(),
+              0,
+              "Settling the parent does not reopen contacts",
+            );
+            await contractPicker.click();
+            assert.equal(
+              await page
+                .getByTestId("contact-picker-search")
+                .evaluate((node) => document.activeElement === node),
+              true,
+            );
+            await page.keyboard.press("Escape");
+            await page.getByTestId("contact-picker").waitFor({ state: "detached" });
+          } finally {
+            if (abiTimer) clearTimeout(abiTimer);
+            releaseAbi();
+            contactAbiHold = undefined;
+            if (clockPaused) await page.clock.resume();
+          }
           await contractPicker.click();
           await page.getByTestId("contact-picker-search").fill("Recipient");
           await page.getByTestId("contact-picker-option").filter({ hasText: recipient }).click();
@@ -1303,6 +1398,9 @@ try {
           assert.equal(await recipientRow.count(), 1);
           await recipientRow.getByTestId("send-to-contact").click();
           await page.getByTestId("send-view").waitFor();
+          const pickerAmountBefore = await page.getByTestId("transaction-value").inputValue();
+          await page.getByTestId("transaction-value").fill("0.1");
+          assert.equal(await page.getByTestId("compose-proposal").isEnabled(), true);
           await page.getByTestId("choose-send-contact").click();
           await page.getByTestId("contact-picker").waitFor();
           await page.getByTestId("contact-picker-search").fill("recipient");
@@ -1311,6 +1409,179 @@ try {
             .filter({ hasText: recipient });
           assert.equal(await missingReturnOption.count(), 1);
           assert.equal(await missingReturnOption.isVisible(), true);
+          // Reuse the ORIGINAL peer's real storage delivery; no new context or
+          // page. Restore exact bytes before the original removal/focus scenario.
+          const browseExtras = Array.from({ length: 9 }, (_, index) => ({
+            chainId: 31337,
+            address: getAddress(numberToHex(2000 + index, { size: 20 })),
+            name: `Browse ${String(index + 1).padStart(2, "0")}`,
+          }));
+          let originalCurrentCount = 0;
+          await page.locator(".send-form").evaluate((form) => {
+            Reflect.set(window, "contactsPickerSubmitCount", 0);
+            const observe = () =>
+              Reflect.set(
+                window,
+                "contactsPickerSubmitCount",
+                Number(Reflect.get(window, "contactsPickerSubmitCount")) + 1,
+              );
+            form.addEventListener("submit", observe);
+            Reflect.set(window, "disposeContactsPickerSubmit", () =>
+              form.removeEventListener("submit", observe),
+            );
+          });
+          try {
+            const counts = await peer.evaluate(
+              ({ stored, extra }) => {
+                const value: unknown = JSON.parse(stored);
+                if (!value || typeof value !== "object")
+                  throw new Error("Missing current contacts fixture");
+                const entries: unknown = Reflect.get(value, "contacts");
+                if (!Array.isArray(entries)) throw new Error("Missing contacts array");
+                const original = entries.filter(
+                  (entry: unknown) =>
+                    entry && typeof entry === "object" && Reflect.get(entry, "chainId") === 31337,
+                ).length;
+                localStorage.setItem(
+                  "safu.contacts.v1",
+                  JSON.stringify({ ...value, contacts: [...entries, ...extra] }),
+                );
+                return { original, expanded: original + extra.length };
+              },
+              { stored: missingReturnBefore.stored, extra: browseExtras },
+            );
+            originalCurrentCount = counts.original;
+            knownContactsBrowseCount = counts.expanded;
+            assert.ok(counts.expanded > 8 && counts.expanded <= 64);
+            const picker = page.getByTestId("contact-picker");
+            const search = page.getByTestId("contact-picker-search");
+            const options = picker.getByTestId("contact-picker-option");
+            await search.fill("");
+            await page.waitForFunction(
+              (count) =>
+                document.querySelectorAll("[data-testid=contact-picker-option]").length === count,
+              counts.expanded,
+            );
+            const addresses = await options.locator("code").allTextContents();
+            assert.ok(
+              browseExtras.every((entry) => addresses.includes(entry.address)),
+              "Every known match remains in the browsable list",
+            );
+            const list = picker.getByRole("list", { name: "Matching contacts", exact: true });
+            const scroll = await list.evaluate((node) => ({
+              full: node.scrollHeight,
+              visible: node.clientHeight,
+            }));
+            assert.ok(
+              scroll.full > scroll.visible,
+              "The existing bounded contact collection scrolls",
+            );
+            await search.press("ArrowDown");
+            assert.equal(
+              await options.first().evaluate((node) => document.activeElement === node),
+              true,
+            );
+            await options.first().press("End");
+            const last = await options.last().evaluate((node) => {
+              const row = node.getBoundingClientRect(),
+                parent = node.closest("ul")?.getBoundingClientRect();
+              return {
+                focused: node === document.activeElement,
+                inView: Boolean(parent && row.top >= parent.top && row.bottom <= parent.bottom + 1),
+              };
+            });
+            assert.deepEqual(last, { focused: true, inView: true });
+            await options.last().press("Home");
+            assert.equal(
+              await options.first().evaluate((node) => document.activeElement === node),
+              true,
+            );
+            await search.focus();
+            await search.press("Enter");
+            assert.equal(
+              await page.evaluate(() => Reflect.get(window, "contactsPickerSubmitCount")),
+              0,
+            );
+            assert.equal(await picker.isVisible(), true);
+            assert.equal(await page.getByTestId("transaction-to").inputValue(), recipient);
+            assert.equal(await page.getByTestId("transaction-value").inputValue(), "0.1");
+            assert.equal(await page.getByTestId("transaction-review").count(), 0);
+            assert.deepEqual(
+              calls,
+              missingReturnCalls,
+              "Browsing/keyboard/search Enter adds no API work",
+            );
+            assert.deepEqual(wallet, missingReturnWallet);
+            const lastBrowse = browseExtras.at(-1);
+            assert(lastBrowse);
+            await search.fill(lastBrowse.address);
+            assert.equal(await options.count(), 1);
+            assert.equal((await options.locator("code").innerText()).trim(), lastBrowse.address);
+            const filledEscapeDraft = {
+              to: await page.getByTestId("transaction-to").inputValue(),
+              amount: await page.getByTestId("transaction-value").inputValue(),
+              data: await page.getByTestId("transaction-data").inputValue(),
+            };
+            assert.deepEqual(filledEscapeDraft, { to: recipient, amount: "0.1", data: "0x" });
+            await search.press("Escape");
+            await picker.waitFor({ state: "detached" });
+            const choose = page.getByTestId("choose-send-contact");
+            assert.equal(await choose.isEnabled(), true);
+            assert.equal(
+              await choose.evaluate((node) => node.isConnected && document.activeElement === node),
+              true,
+            );
+            assert.equal(await choose.getAttribute("aria-expanded"), "false");
+            assert.deepEqual(
+              {
+                to: await page.getByTestId("transaction-to").inputValue(),
+                amount: await page.getByTestId("transaction-value").inputValue(),
+                data: await page.getByTestId("transaction-data").inputValue(),
+              },
+              filledEscapeDraft,
+              "Filled-search Escape dismisses without selecting or changing the draft",
+            );
+            assert.equal(
+              await page.evaluate(() => Reflect.get(window, "contactsPickerSubmitCount")),
+              0,
+            );
+            assert.equal(await page.getByTestId("transaction-review").count(), 0);
+            assert.deepEqual(calls, missingReturnCalls, "Filled-search Escape adds no API work");
+            assert.deepEqual(wallet, missingReturnWallet);
+          } finally {
+            await page.evaluate(() => {
+              const dispose: unknown = Reflect.get(window, "disposeContactsPickerSubmit");
+              if (typeof dispose === "function") dispose();
+              Reflect.deleteProperty(window, "disposeContactsPickerSubmit");
+              Reflect.deleteProperty(window, "contactsPickerSubmitCount");
+            });
+            if (await page.getByTestId("contact-picker").count())
+              await page.getByRole("button", { name: "Close contact picker", exact: true }).click();
+            if (await page.getByTestId("transaction-value").count())
+              await page.getByTestId("transaction-value").fill(pickerAmountBefore);
+            await peer.evaluate(
+              (stored) => localStorage.setItem("safu.contacts.v1", stored),
+              missingReturnBefore.stored,
+            );
+          }
+          await page.getByTestId("choose-send-contact").click();
+          await page.waitForFunction(
+            (count) =>
+              document.querySelectorAll("[data-testid=contact-picker-option]").length === count,
+            originalCurrentCount,
+          );
+          await page.getByTestId("contact-picker-search").fill("recipient");
+          assert.equal(await missingReturnOption.isVisible(), true);
+          assert.equal(
+            await page.getByTestId("transaction-value").inputValue(),
+            pickerAmountBefore,
+          );
+          assert.equal(
+            await peer.evaluate(() => localStorage.getItem("safu.contacts.v1")),
+            missingReturnBefore.stored,
+          );
+          assert.deepEqual(calls, missingReturnCalls);
+          assert.deepEqual(wallet, missingReturnWallet);
           try {
             const removedContacts = await peer.evaluate(
               ({ stored, address: recipientAddress }) => {
@@ -1547,6 +1818,7 @@ try {
               ? [
                   "contacts-no-match",
                   "browser-data",
+                  ...(width === 1280 ? ["contact-picker-open"] : []),
                   ...(width === 1280 || width === 390 ? ["matched-compose-review"] : []),
                   "contacts-repaired",
                 ]
@@ -1579,6 +1851,10 @@ try {
             missingContactReturnRequests: 0,
             remoteLabelRequests: 0,
             walletRequests: 0,
+            disabledPickerLookupRequests,
+            disabledPickerUsesActualParentDebounce: true,
+            knownContactsBrowseCount,
+            searchEnterNativeSubmits: 0,
             browserDataControls,
           });
         } finally {
