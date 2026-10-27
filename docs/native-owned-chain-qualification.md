@@ -384,3 +384,49 @@ packet's exact hash and Geth log; neither successful run encountered this error,
 so they do not establish dynamic coverage of that guard. Independent raw-result
 review and final CI are separate delivery gates. Production Native/API routes
 and publishers remain disabled.
+
+### Owned concurrent confirmation qualification
+
+The optional `--concurrent-confirmations-safe130l2` mode passed on 27 October
+2026 using owned Anvil chain 31337, official SafeL2 1.3.0 artifacts, real Worker
+HTTP/SQLite and unmodified API Kit 5.0.4. Two owner confirmations overlapped. A
+barrier paused exactly their first two chain-ID requests before forwarding them
+to Anvil, for at most one second; a third valid request returned exact
+`native_busy` 429 with no additional RPC. This qualifies the controller
+active-request boundary, separately from the
+store's admission-busy guard. Chain observations and owner state were not injected.
+
+All three existing SQLite checkpoints retained three owner signatures, revision
+three, one 1,715-byte canonical record, original creation time, fixed seven-day
+expiry and accounted bytes. The first SQL-observed alarm followed the merges and
+remained unchanged afterward; no earlier alarm observation is claimed. Actual
+owner removal still returned exact former-owner 422. Following the existing
+Worker restart, two exact retries from owners who remained current were
+idempotent. A Core-validated different signature from the same current owner
+returned exact `native_confirmation_conflict` 409. SDK confirmation-history reads
+after merge, after removal plus restart, and after retries/conflict retained all
+three historical signatures. These are admission-time records, not current
+quorum or execution authority. The existing eight-row HTTP journal per Worker
+lifetime remained bounded: eight requests before restart and five afterward.
+Rate-attempt counters advanced while the retained record remained unchanged.
+
+The successful run used thirteen functional HTTP requests, 49 Worker RPC
+attempts, three SQL checkpoints, four original contract transactions and three
+direct children, which closed. Request and response RPC bodies totalled 10,298
+and 6,598 bytes. Physical RPC HTTP peaked at five within the new profile's bound
+of eight for two existing product inspection slots; no product slot or forwarding
+queue was added. Its report retained all 49 raw RPC response bodies and occupied
+114,259 bytes within the declared 1 MiB cap. The separate original SafeL2 1.3 info profile
+also passed: nine functional HTTP requests, 82 Worker RPCs, three checkpoints and
+four transactions, with its original limits and shape. Its report occupied
+317,167 bytes. The selected Root reader separately enforces a 1 MiB report bound.
+
+The new mode retains the 120-second watchdog. Only this profile reuses the
+existing Safe-info RPC envelopes: 128 KiB request aggregate, 512 KiB response
+aggregate and 64 KiB individual response. Default profiles keep their existing
+64 KiB aggregate limits. Three decoded history objects are bounded to 4 KiB each
+and 12 KiB total; packet bodies remain 1 MiB each and 4 MiB aggregate, which does
+not count every SDK raw response byte. Original signing, authority, quotas,
+deadlines and cleanup remain unchanged. A named CI step now runs this local
+consumer. Independent saved-result review and final CI remain separate delivery
+gates; production Native/API routes and publishers remain disabled.
