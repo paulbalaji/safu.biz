@@ -10,19 +10,53 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #270](https://github.com/paulbalaji/safu.biz/pull/270), source `b62d680dd2458f41022bd2402c6608be0c1e2331`, main `ab9a04b12eb7bc19dfc8289b82b8e889eb991eb6`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #270](https://github.com/paulbalaji/safu.biz/pull/270), main `ab9a04b12eb7bc19dfc8289b82b8e889eb991eb6`, tree `ba5851800394a722badb91b646369559bb0c22dd`, Worker `d23865b9-dbb1-494f-a5e8-081a0b11e1f3` at 100% traffic. |
+| CI baseline | [PR #271](https://github.com/paulbalaji/safu.biz/pull/271), source `b7edf8fad25a899a3a31696fe69e8c6f2b16d11d`, main `e83cab75fc1a044f20c7efff2b288ff184f5bb08`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #271](https://github.com/paulbalaji/safu.biz/pull/271), main `e83cab75fc1a044f20c7efff2b288ff184f5bb08`, tree `566ba10bbbbcfac974df356588e3d375c4a3405c`, Worker `e4a8badf-1f76-4c01-9c9b-abe6d07706b2` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Contact picker under qualification
+### Early HTTP header-refusal qualification
+
+The optional normal-Miniflare consumer passed thirteen HTTP requests with exact
+401/415/413 full responses before ending the uploads, zero outbound RPCs, positive
+body-pipe observer traces, unchanged canonical state, exact observed rate
+increments and metadata recovery. Client writes totalled three bytes; server
+consumption, raw body settlement and broader cleanup remain unqualified. The
+original timeout/disconnect consumer separately passed twelve HTTP requests.
+Independent actual review and final CI/release checks are separate. Production
+Native/API routes and publishers remain off. See the
+[external ingress record](native-external-ingress-qualification.md).
+
+### Closed release #271: browsable contact chooser
 
 Contacts no longer hide matches beyond the first eight; the existing collection
 stays bounded at 64 per chain and scrolls locally. The chooser adds keyboard
 navigation, explicit filled-search Escape, linked dialog identities and guarded
 closure when its parent becomes disabled. Rows use quieter, border-only hover.
-Independent source review passed. Runtime, visual and release checks remain
-pending; no discovery, RPC or storage work is added by these interactions.
+No discovery, RPC or storage work is added by these interactions.
+
+The full Contacts campaign passed six Chromium/WebKit contexts at 1280, 390 and
+320 px with 28 PNGs, eleven browsable contacts per context and zero native submits,
+wallet or external requests. Each context made eighteen controlled API requests,
+including one attributed lookup for the real parent-disable transition. Existing
+storage, navigation, refusal and request-limit assertions remain. The first
+submit-observer serialization failure was corrected without weakening checks.
+Independent review verified all image pins and personally inspected nine frames,
+including all six open-picker views. The installed virtual clock was resumed
+following the controlled debounce; native timing was not claimed restored.
+
+Required checks, 5,187 Vitest tests, thirteen Node checks and forced builds passed.
+All sixteen source and sixteen distinct main CI checks passed. Separate source
+and build snapshots before and after the browser campaign, and the merged build,
+matched all 729 source and 300 runtime entries. The browser driver separately
+checked the clean source head, tree and status.
+One App deployment and no Marketing deployment followed; 158 live GETs passed,
+including 140 exact asset responses across four origins. Independent operational
+review and eighteen fresh named process absences passed. Native/API routes,
+publishers and effective observability stay off; configured invocation logging
+is distinct. Fixed-expiry public unavailability is not renewed retention or
+physical deletion. Physical wallets, execution and complete Safe parity remain
+separate gates.
 
 ### Closed release #270: searchable Send asset picker
 

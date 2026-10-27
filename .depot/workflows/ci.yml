@@ -127,6 +127,9 @@ jobs:
       - name: Qualify external HTTP body settlement and unchanged native state
         timeout-minutes: 2
         run: SAFU_NATIVE_EXTERNAL_HTTP_REPORT="$RUNNER_TEMP/safu-native-external-http" node apps/service/test/native-coordination.external-http.fixture.mjs
+      - name: Qualify normal HTTP header refusals with unfinished uploads
+        timeout-minutes: 2
+        run: SAFU_NATIVE_EXTERNAL_HTTP_REPORT="$RUNNER_TEMP/safu-native-early-refusal" node apps/service/test/native-coordination.external-http.fixture.mjs --early-refusal-body-cleanup
       - name: Check formatting, native quality, types, and quality lifecycle tests
         run: pnpm check
       - name: Run behavior and contract tests with bounded workspace concurrency
