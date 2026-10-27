@@ -102,6 +102,36 @@ It does not infer unexecuted/pending state or suggest/reserve a nonce. An
 admission-time confirmation count is not a fresh owner/quorum check. The existing
 SDK pending and next-nonce501 boundary and production-off gates stay unchanged.
 
+The experimental `safu native-get` command reconciles one complete retained record
+from the existing native detail endpoint. It requires `--chain-id`, `--safe`,
+`--safe-tx-hash`, `--native-url` and `--native-token-env`, makes one owned-loopback
+GET with a ten-second operation signal and 1 MiB body cap, and emits compact JSON
+plus a newline. Status, JSON/no-store headers, requested identity and the shared
+strict record schema must all match. Redirects, retries, implicit pages, RPC and
+signing-key access are absent; `SAFU_PRIVATE_KEY` is not accepted as its token
+environment variable. Existing native-list/reference body caps are unchanged.
+A GET can charge the existing read-rate ledger or repair an absent cleanup alarm;
+these bookkeeping operations do not renew canonical record retention.
+
+Unknown record/proposal/transaction/confirmation/observation fields are refused.
+Shared Core recomputes the full proposal digest and checks fixed seven-day TTL,
+unique historical owner entries and admission timestamp/nonce-relation metadata.
+The stored signature schema checks 65-byte hex shape and normalizes hex casing;
+it does not independently recover each historical signer or prove a current
+owner, quorum, signing method or execution outcome. An attached reference remains
+only a reference. No current pending/executed classification is synthesized.
+
+This read helps inspect a possibly committed canonical identity before an explicit
+retry; a failed GET or expired/missing record cannot prove a preceding POST never
+committed. No retention window is renewed. Native coordination, owner API and
+publishers remain disabled in production. Thirty-five focused tests passed,
+including actual CLI/HTTP refusal and redirect cases. A separate owned
+Worker/SQLite run passed three full-record CLI reads across real owner removal
+and restart, with exact SQL equality and zero additional RPCs. The original list
+and pagination profiles also passed. See the
+[owned qualification](native-owned-chain-qualification.md#owned-native-get-complete-record-qualification)
+for measured counts and limits; CI and release delivery remain separate gates.
+
 The standalone fixture runs the real pinned API Kit 4.2.0 `proposeTransaction`
 and `confirmTransaction` methods. It captures their actual JSON serialization
 through API Kit's injected browser fetch branch and translates the selected

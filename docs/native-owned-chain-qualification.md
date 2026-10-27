@@ -556,3 +556,52 @@ Separately run the original `--safe-info-safe130l2-native-list` regression.
 A named CI consumer now includes the new profile. Source and merged-main checks,
 owned evidence, deployment and production activation remain distinct gates.
 Native coordination and owner API remain disabled in production.
+
+### Owned native-get complete-record qualification
+
+The optional `--safe-info-safe130l2-native-get` profile uses genuine official
+SafeL2 1.3.0 on owned Anvil 31337, API Kit 5.0.4, the real local Worker and SQLite.
+Three normal compiled CLI reads recover the same retained record before owner
+removal, after the removed owner's fresh write returns 422, and after Worker
+restart. Each complete proposal, historical confirmation, timestamp and fixed
+expiry matches the corresponding SQL record. Raw compact CLI stdout equals that
+record plus a newline.
+
+The 27 October 2026 local run passed twelve functional HTTP calls, 82 Worker RPCs,
+three SQL checkpoints, four setup/governance transactions and six direct children.
+The three GETs added zero RPCs and emitted 966 bytes each, 2,898 bytes total. The
+same historical signer remains visible after removal; it is not counted as a
+current owner or quorum. No execution reference was attached: its absence was
+compared, while a present-reference roundtrip remains separate unit coverage.
+The SDK next-nonce consumer still receives info 200 followed by pending 501;
+no pending queue or suggested nonce is fabricated.
+
+The original native-list profile separately passed twelve HTTP calls, 82 RPCs,
+three SQL checkpoints, four transactions and six direct children. Pagination
+separately passed thirteen HTTP calls, 28 RPCs, three checkpoints, three
+transactions and ten children. All three runs preserved their source inputs and
+reported no cleanup failures. Independent actual review, CI and release delivery
+are separate gates.
+
+The 64 KiB combined child-output, 192 KiB aggregate CLI-stdout, zero-stderr,
+15-second child, 120-second fixture and 170-second outer limits are unchanged.
+The actual record must fit the child-output bound before launch; the final report
+is capped at 1 MiB. Saved CLI bytes are not an independent HTTP wire/header or
+transport-settlement measurement.
+
+The CLI now has twelve JavaScript modules and twelve maps. The forced build
+verified the exact 24-file set and eighteen unchanged existing files; only the
+index and HTTP helper pairs changed alongside the new native-get pair. The old
+list and pagination controls retain their behavior with the new module census.
+Historical qualification records retain their original counts.
+
+Run with a fresh report path:
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --safe-info-safe130l2-native-get
+```
+
+This owned profile does not qualify production transport, current authority,
+execution or complete Transaction Service compatibility. Production Native/API
+routes and publishers remain disabled.

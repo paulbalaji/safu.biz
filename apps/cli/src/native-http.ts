@@ -1,7 +1,12 @@
 /** Existing native commands are explicit owned-loopback consumers, never hosted fallbacks. */
-export function nativeConnection(baseInput: string, tokenEnv: string, kind: "reference" | "list") {
+export function nativeConnection(
+  baseInput: string,
+  tokenEnv: string,
+  kind: "reference" | "list" | "get",
+) {
   const base = new URL(baseInput);
-  const label = kind === "reference" ? "Native reference" : "Native list";
+  const label =
+    kind === "reference" ? "Native reference" : kind === "list" ? "Native list" : "Native get";
   if (
     base.protocol !== "http:" ||
     base.hostname !== "127.0.0.1" ||
@@ -25,7 +30,7 @@ export function nativeConnection(baseInput: string, tokenEnv: string, kind: "ref
 export async function readNativeJson(
   response: Response,
   signal: AbortSignal,
-  maximum: 16384 | 65536,
+  maximum: 16384 | 65536 | 1048576,
 ): Promise<unknown> {
   const declared = response.headers.get("content-length");
   if (

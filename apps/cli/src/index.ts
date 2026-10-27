@@ -25,6 +25,7 @@ import {
 } from "./publication.js";
 import { attachNativeExecutionReference } from "./native-execution-reference.js";
 import { listNativeProposals, readNativeCursor } from "./native-list.js";
+import { getNativeProposal } from "./native-get.js";
 import { localPublicationUrl } from "./publication-transport.js";
 import {
   approvalResultJson,
@@ -49,6 +50,8 @@ Simulation and execution require exact official EVM runtimes: 1.3.0, 1.4.1, or 1
   safu execute --proposal <file> --signatures <file> --rpc-url <url> [--gas-limit <n>]
   safu native-list --chain-id <id> --safe <address> --native-url <owned-loopback-url>
                    --native-token-env <name> [--nonce-gte <n>] [--limit <1..100>] [--cursor-file <file>]
+  safu native-get --chain-id <id> --safe <address> --safe-tx-hash <hash>
+                  --native-url <owned-loopback-url> --native-token-env <name>
   safu native-execution-reference --proposal <file> --transaction-hash <hash>
                                  --native-url <owned-loopback-url> --native-token-env <name>
   safu publication-publish --proposal <file> --publisher <address> --rpc-url <local-anvil-url>
@@ -82,7 +85,9 @@ RPC-reported coverage is finite/unfinalized; publisher code and current Safe aut
 Even one block can exceed scan limits; use independently obtained exact references with the importer.
 native-list reads one retained metadata page with explicit coverage/cursor; it never infers pending status.
 It makes one owned-loopback GET, at most 64 KiB/10 seconds, with no retries or implicit next page.
+native-get reads one complete retained record, at most 1 MiB/10 seconds, with no retry or signing key.
 Retained confirmations are admission history, never current owner/quorum or execution authority.
+A retained execution reference alone does not prove execution or success.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
@@ -153,6 +158,7 @@ function commandLineArguments() {
         "transaction-hash": { type: "string" },
         "native-url": { type: "string" },
         "native-token-env": { type: "string" },
+        "safe-tx-hash": { type: "string" },
         "nonce-gte": { type: "string" },
         limit: { type: "string" },
         "cursor-file": { type: "string" },
@@ -188,9 +194,14 @@ async function main() {
   if (
     command !== "native-execution-reference" &&
     command !== "native-list" &&
+    command !== "native-get" &&
     (values["native-url"] !== undefined || values["native-token-env"] !== undefined)
   )
-    throw new Error("Native options require native-execution-reference or native-list.");
+    throw new Error(
+      "Native options require native-execution-reference, native-list or native-get.",
+    );
+  if (command !== "native-get" && values["safe-tx-hash"] !== undefined)
+    throw new Error("--safe-tx-hash requires native-get.");
   if (
     command !== "native-list" &&
     (values["nonce-gte"] !== undefined ||
@@ -199,6 +210,27 @@ async function main() {
   )
     throw new Error("Native list options require native-list.");
   const executionOptions = gasLimit === undefined ? {} : { gasLimit };
+  if (command === "native-get") {
+    const allowed = new Set(["chain-id", "safe", "safe-tx-hash", "native-url", "native-token-env"]);
+    const seen = new Set<string>();
+    for (const token of tokens) {
+      if (token.kind !== "option") continue;
+      if (!allowed.has(token.name))
+        throw new Error(`Unsupported native-get option --${token.name}`);
+      if (seen.has(token.name)) throw new Error(`Repeated native-get option --${token.name}`);
+      seen.add(token.name);
+    }
+    const chainId = required(values, "chain-id");
+    if (!/^[1-9][0-9]{0,15}$/.test(chainId)) throw new Error("Invalid --chain-id");
+    const record = await getNativeProposal(
+      { chainId: Number(chainId), safe: required(values, "safe") },
+      required(values, "safe-tx-hash"),
+      required(values, "native-url"),
+      required(values, "native-token-env"),
+    );
+    process.stdout.write(JSON.stringify(record) + "\n");
+    return;
+  }
   if (command === "native-list") {
     const allowed = new Set([
       "chain-id",

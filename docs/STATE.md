@@ -10,12 +10,28 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #273](https://github.com/paulbalaji/safu.biz/pull/273), source `1fd95ca06d1b76b7d0ab11d3fc0102db8dea47ec`, main `8d1a36cf18ccdda8e2005107fd45e7849df23c01`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #273](https://github.com/paulbalaji/safu.biz/pull/273), main `8d1a36cf18ccdda8e2005107fd45e7849df23c01`, tree `87f7929bb927809dbc17e651a4f66fc2dada9c6c`, Worker `ca138176-87dc-4781-bc0d-89bfbe3b310e` at 100% traffic. |
+| CI baseline | [PR #274](https://github.com/paulbalaji/safu.biz/pull/274), source `ae9add7500443d14b97583908d3b8b961801621f`, main `095f5a9823fb83a99b0a878835bb22e81139114d`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #274](https://github.com/paulbalaji/safu.biz/pull/274), main `095f5a9823fb83a99b0a878835bb22e81139114d`, tree `882c2c961ccc500f0f88efc89d766afa615c9fd8`, Worker `fbf6394f-c211-4771-90ac-0aef0a824343` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### Saved transactions inbox
+### Native retained-record recovery
+
+The experimental CLI `native-get` reads one complete retained record from an
+explicit owned loopback service. Shared Core validates its canonical identity,
+all signed fields and historical metadata; the command adds no RPC, signing or
+automatic retry. A new optional real Worker/SQLite/CLI profile checks recovery
+around owner removal and restart. The local run passed twelve HTTP calls,
+82 Worker RPCs, three SQL checkpoints, four transactions and six direct children.
+Three CLI reads emitted 2,898 bytes total, matched the exact SQL records and added
+zero RPCs. The original list and pagination profiles separately passed. Required
+checks, 5,225 Vitest tests, thirteen Node checks and a forced build passed. All
+24 CLI output files were verified, including eighteen unchanged existing files;
+App and Marketing outputs remain byte-identical to #274. Independent actual
+review, CI and release delivery remain separate gates. Production Native/API
+routes and publishers stay off.
+
+### Closed release #274: saved transactions inbox
 
 The Home inbox describes saved transactions without claiming current pending
 status. Historical coverage and execution qualifications remain in its existing
@@ -24,6 +40,19 @@ addresses remain accessible and in titles. Safes with the same display name on
 the same chain show full, wrapping addresses to distinguish them. Names are
 compared after whitespace and case normalization. Conflict and source warnings,
 search, links and import dates retain their behavior.
+
+Required checks, 5,190 Vitest tests, thirteen Node checks and forced builds
+passed. The original inbox campaign passed both engines at 320, 390 and 1280 px;
+independent review personally inspected all six frames. Three component cases
+separately cover normalized-name/address collisions; collision geometry was not
+browser-qualified. All sixteen source and sixteen distinct main checks passed.
+Separate snapshots and the merged build matched all 729 source and 300 runtime
+entries. One App deployment and no Marketing deployment followed. All 158 live
+GETs passed, including 140 exact assets across four origins. Independent source
+and operational reviews passed, including eighteen saved process identities and
+same-number groups freshly absent. Protected settings and production gates remain
+preserved. Fixed-expiry unavailability is not physical deletion or renewed
+retention; full Safe parity and physical wallets remain separate gates.
 
 ### Closed release #273: quieter inbox and account selection
 
