@@ -10,12 +10,27 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #256](https://github.com/paulbalaji/safu.biz/pull/256), source `dfd94d08914010fe9475a1bbdafd85be8e622ce9`, main `fee6b6c807f5a94d4fcb8da2dee7875149679ff1`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #257](https://github.com/paulbalaji/safu.biz/pull/257), source `84226c16452d2e67e20aa236d84fcf78ddef958c`, main `66b47f308a42179b02e88117264ba42218809a64`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #255](https://github.com/paulbalaji/safu.biz/pull/255), main `cad470bda85f9246f389b1057bc932829dee0dde`, tree `650cf450de0dd571263a1a928deeebd7d96fb348`, Worker `14f5c8ec-c83e-4485-b1bd-ae657da9c595` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
 
-### SafeL2 1.3 current-info checks under qualification
+### Transaction chooser hierarchy under qualification
+
+The chooser groups Send, Contract interaction and Batch under Create, and places
+Import Safe JSON and Open transaction under Open existing with quieter borders.
+Descriptions, action order, callbacks, first focus and dismissal behavior remain
+in place. Hover changes the border without changing the row background.
+
+A local pinned upstream Default story and the released Safu counterpart now have
+1280 by 900 light captures. The upstream fixture uses a locally fulfilled pinned
+official network image; it is separate from hosted UI and never invokes the
+Send journey. Safu's retargeted whole AccountWorkspace baseline passed eight
+contexts and 56 images across both browsers. Candidate visual, behavior and
+release checks remain separate gates; no Swap feature or authority equivalence
+is implied.
+
+### Closed release #257: SafeL2 1.3 current-info checks
 
 The owned Anvil profile passed with official SafeL2 1.3.0, unmodified API Kit
 5.0.4 and real Worker/SQLite. Actual owner removal advanced the nonce; ordinary
@@ -23,9 +38,13 @@ SafeInfo reflected the changed owners before and after Worker restart. The exact
 removed-owner signature refused with 422, and `getNextNonce` still refused at the
 dependent pending-list 501. Nine functional HTTP requests, 82 Worker RPC calls,
 three checkpoints and four local transactions stayed within the existing bounds.
-The original Safe 1.5 current-info profile passed separately. Independent actual
-review and final source/main CI remain gates. Production Native/API routes and
-publishers remain disabled; this is separate from Geth historical entry proof.
+The original Safe 1.5 current-info profile passed separately. Independent source
+and saved-result review passed. Required checks, all 5,148 unit tests and forced
+builds passed, followed by sixteen source and sixteen distinct main checks. All
+296 runtime output roles match #256 and the deployed #255 release, so no
+deployment or fresh production readback was performed. Production Native/API
+routes and publishers remain disabled; this is separate from Geth historical
+entry proof.
 
 ### Closed release #256: header text regression checks
 

@@ -34,6 +34,7 @@ export function NewTransactionDialog({
   const choices = [
     {
       action: "send",
+      category: "create",
       icon: "arrowUpRight",
       title: "Send tokens",
       detail: "Send an asset to another address.",
@@ -41,6 +42,7 @@ export function NewTransactionDialog({
     },
     {
       action: "contract",
+      category: "create",
       icon: "device",
       title: "Contract interaction",
       detail: "Choose a function and enter its arguments.",
@@ -48,6 +50,7 @@ export function NewTransactionDialog({
     },
     {
       action: "batch",
+      category: "create",
       icon: "grid",
       title: "Batch transaction",
       detail: "Order payments and contract calls in one transaction.",
@@ -55,6 +58,7 @@ export function NewTransactionDialog({
     },
     {
       action: "builder",
+      category: "open",
       icon: "import",
       title: "Import Safe JSON",
       detail: "Open a Safe Transaction Builder file, or paste its JSON.",
@@ -62,18 +66,23 @@ export function NewTransactionDialog({
     },
     {
       action: "import",
+      category: "open",
       icon: "import",
       title: "Open transaction",
       detail: "Open a proposal file or recovery reference.",
       id: "import-proposal-action",
     },
   ] as const;
+  const groups = [
+    { id: "create", title: "Create" },
+    { id: "open", title: "Open existing" },
+  ] as const;
   const backdrop = useDialogBackdrop(close);
   return (
     <dialog
       {...backdrop}
       ref={dialog}
-      className="dialog"
+      className="dialog new-transaction-dialog"
       data-testid="new-transaction-dialog"
       aria-labelledby="new-transaction-heading"
       onCancel={(event) => {
@@ -96,28 +105,39 @@ export function NewTransactionDialog({
         </button>
       </div>
       <div className="dialog-body">
-        <ul className="option-list">
-          {choices.map((choice) => (
-            <li key={choice.action}>
-              <button
-                type="button"
-                className="option-row"
-                data-testid={choice.id}
-                ref={choice.action === "send" ? firstChoice : undefined}
-                onClick={() => onChoose(choice.action)}
-              >
-                <span className="option-icon">
-                  <Icon name={choice.icon} size={18} />
-                </span>
-                <span>
-                  <strong>{choice.title}</strong>
-                  <small>{choice.detail}</small>
-                </span>
-                <Icon name="arrowRight" />
-              </button>
-            </li>
-          ))}
-        </ul>
+        {groups.map((group) => (
+          <section
+            key={group.id}
+            className={`transaction-choices transaction-choices-${group.id}`}
+            aria-labelledby={`transaction-choices-${group.id}`}
+          >
+            <h3 id={`transaction-choices-${group.id}`}>{group.title}</h3>
+            <ul className="option-list">
+              {choices
+                .filter((choice) => choice.category === group.id)
+                .map((choice) => (
+                  <li key={choice.action}>
+                    <button
+                      type="button"
+                      className="option-row"
+                      data-testid={choice.id}
+                      ref={choice.action === "send" ? firstChoice : undefined}
+                      onClick={() => onChoose(choice.action)}
+                    >
+                      <span className="option-icon">
+                        <Icon name={choice.icon} size={18} />
+                      </span>
+                      <span>
+                        <strong>{choice.title}</strong>
+                        <small>{choice.detail}</small>
+                      </span>
+                      <Icon name="arrowRight" />
+                    </button>
+                  </li>
+                ))}
+            </ul>
+          </section>
+        ))}
       </div>
     </dialog>
   );
