@@ -90,11 +90,13 @@ export function SendAssetPicker(props: Props) {
         aria-controls={open && !props.disabled ? `${id}-dialog` : undefined}
         onClick={() => setOpen(true)}
       >
-        <span id={`${id}-value`} className="send-asset-current">
+        <span
+          id={`${id}-value`}
+          className="send-asset-current"
+          data-testid={selected?.token ? "send-token-context" : undefined}
+        >
           <strong>{selected?.symbol ?? "Asset unavailable"}</strong>
-          {selected?.token && (
-            <code>{`${selected.token.slice(0, 6)}…${selected.token.slice(-4)}`}</code>
-          )}
+          {selected?.token && <code>{selected.token}</code>}
         </span>
         <Icon name="chevronDown" size={16} />
       </button>

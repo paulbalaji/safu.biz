@@ -6697,13 +6697,6 @@ export function App() {
                     }}
                   />
                 )}
-                {sendToken && (
-                  <div className="token-send-asset" data-testid="send-token-context">
-                    <span className="eyebrow">TOKEN</span>
-                    <strong>{sendToken.symbol ?? "Token transfer"}</strong>
-                    <code>{sendToken.token}</code>
-                  </div>
-                )}
                 {sendAgainPrefill && (
                   <>
                     <p className="field-note" data-testid="send-again-provenance">
