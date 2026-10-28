@@ -121,6 +121,7 @@
 .review-page .review-actions .owner-approval-disclosure > summary {
   min-height: var(--target);
   padding: var(--space-3) var(--space-4);
+  border: 0;
 }
 .review-page .review-actions .approval-success {
   margin: 0;

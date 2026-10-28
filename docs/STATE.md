@@ -1,6 +1,6 @@
 # Implementation state
 
-Updated 27 October 2026. This page describes supported behavior, the deployed
+Updated 28 October 2026. This page describes supported behavior, the deployed
 release and remaining gates. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
@@ -10,10 +10,31 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #278](https://github.com/paulbalaji/safu.biz/pull/278), source `3ceba61323844808adaa584625e6b20892150a26`, main `d02d120422523dd4fe726f75043ef24cb0cfdf88`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #278](https://github.com/paulbalaji/safu.biz/pull/278), main `d02d120422523dd4fe726f75043ef24cb0cfdf88`, tree `265389a0a2006989a26e0b0116fe1aedb56764b8`, Worker `4dfd43eb-fa4e-4f1e-bf79-ce6679e1f03a` at 100% traffic. |
+| CI baseline | [PR #279](https://github.com/paulbalaji/safu.biz/pull/279), source `6cbddf6dbbe26eb133cabecb72a720ee6fa47e11`, main `9ba9639146dd1fcac4ad1294491f2b10a10e2d4e`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #279](https://github.com/paulbalaji/safu.biz/pull/279), main `9ba9639146dd1fcac4ad1294491f2b10a10e2d4e`, tree `f43ff8c4664a5a5b904284a1ed64cc6cdf13cd7f`, Worker `0321e208-3e25-4501-9c7e-d489457e7bc8` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #279: readable exact owner addresses
+
+On wide displays, compact Review owner disclosures wrap exact addresses into
+balanced lines. Narrow layouts and standalone approval collections retain their
+existing presentation. Identity labels, copy interactions and approval checks
+retain their behavior.
+
+Required checks and forced builds passed. Both original quorum campaigns and
+both optional identity profiles passed in Chromium and WebKit, with all 82 image
+pins verified. Independent paired visual review passed; three narrow WebKit
+frames differed in outline or selection paint without changing text or geometry.
+The captures do not establish the cause of those transient paint differences.
+
+All sixteen source and sixteen distinct main checks passed. The forced merged
+build matched all 731 source and 302 runtime entries. One App deployment and no
+Marketing deployment followed; all 158 recorded GETs passed, including 140 exact
+assets across four origins. Protected settings, fixed-expiry behavior and disabled
+Native/API/publisher routes were preserved. Independent operational review passed;
+eighteen saved process identities and same-number groups were freshly absent.
+Physical devices, complete Safe parity and current authority remain separate.
 
 ### Closed release #278: compact approval-owner identities
 

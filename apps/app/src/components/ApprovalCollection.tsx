@@ -56,7 +56,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   const [rosterExpanded, setRosterExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [message, setMessage] = useState<string>();
+  const [message, setMessage] = useState<{ text: string; quiet: boolean }>();
   const [dragging, setDragging] = useState(false);
   const mounted = useRef(false);
   const revision = useRef(0);
@@ -94,8 +94,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   function tellError(value: string) {
     setError(value);
   }
-  function tellMessage(value: string) {
-    setMessage(value);
+  function tellMessage(value: string, quiet = false) {
+    setMessage({ text: value, quiet });
   }
 
   useLayoutEffect(() => {
@@ -135,6 +135,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       live.current.onEntriesChange(merged);
       tellMessage(
         `${verified.length} ${verified.length === 1 ? "owner approval checked" : "owner approvals checked"}. Each owner counts once.`,
+        true,
       );
     } catch (failure) {
       if (isCurrent())
@@ -503,8 +504,12 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
         </p>
       )}
       {message && (
-        <p className="message" role="status" data-testid="approval-message">
-          {message}
+        <p
+          className={message.quiet ? "field-note" : "message"}
+          role="status"
+          data-testid="approval-message"
+        >
+          {message.text}
         </p>
       )}
       {(!props.compact || included.length > 0) && exportControls}

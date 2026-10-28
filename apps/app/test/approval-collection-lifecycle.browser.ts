@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -79,11 +79,24 @@ export async function runApprovalLifecycleChecks(options: {
   output: string;
   // Standalone source-review control only; ordinary CI never enables this option.
   baseline?: boolean;
+  // Optional styled standalone captures; original nine cases and defaults remain unchanged.
+  camera?: boolean;
 }) {
   assert(isAbsolute(options.output) && relative(project, options.output).startsWith(".."));
   assert(options.engines.length >= 1 && options.engines.length <= 2);
   assert.equal(new Set(options.engines).size, options.engines.length);
+  const camera = options.camera === true;
+  if (camera) {
+    assert(!options.baseline, "Camera and historical source baseline are separate controls");
+    assert(/^\/tmp\/safu-approval-lifecycle-camera-[A-Za-z0-9_-]{1,48}$/.test(options.output));
+  }
   await mkdir(options.output, { mode: 0o700 });
+  const cameraOwner = camera ? await lstat(options.output) : undefined;
+  if (cameraOwner) {
+    assert(cameraOwner.isDirectory() && !cameraOwner.isSymbolicLink());
+    assert.equal(cameraOwner.uid, process.getuid?.());
+    assert.equal(cameraOwner.mode & 0o777, 0o700);
+  }
   const directory = await mkdtemp(join(tmpdir(), "safu-approval-lifecycle-"));
   const source = await readFile(component, "utf8");
   let usedSource = source;
@@ -93,6 +106,230 @@ export async function runApprovalLifecycleChecks(options: {
   const artifacts: { path: string; bytes: number; sha256: string }[] = [];
   const results: unknown[] = [];
   const failures: string[] = [];
+  type CameraResponse = { path: string; status: number; resource: string; contentType: string };
+  async function fontWitness(page: Page, mode: "normal" | "wrong-proposal") {
+    return bounded(
+      page.evaluate(
+        async (statusId) => {
+          await document.fonts.ready;
+          const faces: FontFace[] = [];
+          document.fonts.forEach((face) => faces.push(face));
+          if (faces.length === 0 || faces.length > 8)
+            throw new Error("Bounded declared app faces required");
+          const fontHelpers = {
+            family(name: string) {
+              return name.replaceAll('"', "").replaceAll("'", "").trim();
+            },
+            describe(face: FontFace) {
+              return {
+                family: face.family,
+                style: face.style,
+                weight: face.weight,
+                status: face.status,
+                unicodeRange: face.unicodeRange,
+              };
+            },
+          };
+          return [
+            { selector: `[data-testid=${statusId}]`, expected: "Manrope" },
+            { selector: ".collection-heading h2", expected: "Space Grotesk" },
+            { selector: "[data-testid=approval-count]", expected: "Space Grotesk" },
+          ].reduce<
+            Promise<
+              {
+                selector: string;
+                expected: string;
+                fontFamily: string;
+                font: string;
+                text: string;
+                declared: ReturnType<typeof fontHelpers.describe>[];
+                loaded: ReturnType<typeof fontHelpers.describe>[];
+                checked: boolean;
+              }[]
+            >
+          >(async (previous, target) => {
+            const result = await previous;
+            const element = document.querySelector(target.selector);
+            if (!(element instanceof HTMLElement) || element.getClientRects().length === 0)
+              throw new Error("Actual rendered font target missing");
+            const style = getComputedStyle(element);
+            if (
+              style.fontFamily.length > 256 ||
+              fontHelpers.family(style.fontFamily.split(",")[0] ?? "") !== target.expected
+            )
+              throw new Error("Captured target must use the expected primary app family");
+            const text = element.textContent?.trim() ?? "";
+            if (!text || text.length > 256) throw new Error("Bounded actual font sample required");
+            const declared = faces.filter(
+              (face) => fontHelpers.family(face.family) === target.expected,
+            );
+            if (declared.length === 0 || declared.length > 2)
+              throw new Error("Expected declared faces missing");
+            const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} "${target.expected}"`;
+            if (font.length > 128) throw new Error("Bounded computed font query required");
+            const loaded = await document.fonts.load(font, text);
+            if (
+              loaded.length === 0 ||
+              loaded.length > 2 ||
+              loaded.some(
+                (face) =>
+                  !declared.includes(face) ||
+                  fontHelpers.family(face.family) !== target.expected ||
+                  face.status !== "loaded",
+              )
+            )
+              throw new Error("Positive matching loaded app faces required");
+            if (!document.fonts.check(font, text))
+              throw new Error("Actual target font load unavailable");
+            const summaries = [...declared, ...loaded].map(fontHelpers.describe);
+            if (
+              summaries.some(
+                (face) =>
+                  face.family.length > 64 ||
+                  face.style.length > 48 ||
+                  face.weight.length > 48 ||
+                  face.unicodeRange.length > 1024,
+              )
+            )
+              throw new Error("Font metadata bound");
+            result.push({
+              ...target,
+              fontFamily: style.fontFamily,
+              font,
+              text,
+              declared: declared.map(fontHelpers.describe),
+              loaded: loaded.map(fontHelpers.describe),
+              checked: true,
+            });
+            return result;
+          }, Promise.resolve([]));
+        },
+        mode === "normal" ? "approval-message" : "approval-error",
+      ),
+      1500,
+      "Positive captured font witness within existing case deadline",
+    );
+  }
+  const cameraImages: {
+    engine: string;
+    mode: string;
+    width: number;
+    height: number;
+    path: string;
+    bytes: number;
+    sha256: string;
+    statusText: string;
+    statusRole: string | null;
+    statusClass: string | null;
+    fontWitness: Awaited<ReturnType<typeof fontWitness>>;
+    assetResponses: CameraResponse[];
+  }[] = [];
+  const cameraFonts: { path: string; bytes: number; sha256: string }[] = [];
+  let cameraBytes = 0;
+  let cameraStyleBody: Buffer | undefined;
+  let cameraStyle: { path: string; bytes: number; sha256: string } | undefined;
+  const cameraIO: {
+    engine: string;
+    mode: string;
+    requests: number;
+    localGETs: number;
+    fontGETs: number;
+    APIRequests: number;
+    otherRequests: number;
+    assetResponses: CameraResponse[];
+    responseOverflow: boolean;
+  }[] = [];
+  async function capturePair(
+    page: Page,
+    engine: string,
+    mode: "normal" | "wrong-proposal",
+    responses: readonly CameraResponse[],
+    responseOverflow: () => boolean,
+  ) {
+    assert(camera && cameraOwner);
+    function assets() {
+      assert.equal(responseOverflow(), false, "Bounded font/style response ledger");
+      assert(responses.length > 0 && responses.length <= 16);
+      assert(
+        responses.every((row) => row.status === 200),
+        "Captured app font/style responses must succeed",
+      );
+      assert(
+        responses.some(
+          (row) => row.resource === "stylesheet" && row.contentType.startsWith("text/css"),
+        ),
+      );
+      for (const path of ["/fonts/manrope-latin.woff2", "/fonts/space-grotesk-latin.woff2"])
+        assert(
+          responses.some(
+            (row) =>
+              row.path === path &&
+              row.resource === "font" &&
+              row.contentType.startsWith("font/woff2"),
+          ),
+        );
+      return responses.map((row) => ({ ...row }));
+    }
+    const originalViewport = page.viewportSize();
+    assert(originalViewport);
+    const originalScroll = await page.evaluate(() => ({ x: scrollX, y: scrollY }));
+    try {
+      await [
+        { width: 1280, height: 960 },
+        { width: 390, height: 1200 },
+      ].reduce<Promise<void>>(async (previous, viewport) => {
+        await previous;
+        assert(cameraImages.length < options.engines.length * 4 && cameraImages.length < 8);
+        const owner = await lstat(options.output);
+        assert(owner.isDirectory() && !owner.isSymbolicLink());
+        assert.equal(owner.dev, cameraOwner.dev);
+        assert.equal(owner.ino, cameraOwner.ino);
+        assert.equal(owner.uid, cameraOwner.uid);
+        assert.equal(owner.mode & 0o777, 0o700);
+        await page.setViewportSize(viewport);
+        const status = page.getByTestId(mode === "normal" ? "approval-message" : "approval-error");
+        await status.scrollIntoViewIfNeeded({ timeout: 500 });
+        assert.equal(await status.isVisible(), true);
+        const text = (await status.textContent()) ?? "";
+        assert(text.length > 0 && text.length <= 256);
+        assert.equal(await status.getAttribute("role"), mode === "normal" ? "status" : "alert");
+        const typefaces = await fontWitness(page, mode);
+        assets();
+        const bytes = await page.screenshot({
+          type: "png",
+          fullPage: false,
+          animations: "disabled",
+          timeout: 1500,
+        });
+        assert(bytes.length > 24 && bytes.length <= 2 * 1024 * 1024);
+        assert(bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")));
+        assert.equal(bytes.readUInt32BE(8), 13);
+        assert.equal(bytes.toString("ascii", 12, 16), "IHDR");
+        assert.equal(bytes.readUInt32BE(16), viewport.width);
+        assert.equal(bytes.readUInt32BE(20), viewport.height);
+        cameraBytes += bytes.length;
+        assert(cameraBytes <= 8 * 1024 * 1024, "All optional lifecycle PNGs <=8MiB");
+        const path = join(options.output, `${engine}-${mode}-${viewport.width}.png`);
+        await writeFile(path, bytes, { flag: "wx", mode: 0o600 });
+        cameraImages.push({
+          engine,
+          mode,
+          ...viewport,
+          path,
+          bytes: bytes.length,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          statusText: text,
+          statusRole: await status.getAttribute("role"),
+          statusClass: await status.getAttribute("class"),
+          fontWitness: typefaces,
+          assetResponses: assets(),
+        });
+      }, Promise.resolve());
+    } finally {
+      await page.setViewportSize(originalViewport);
+      await page.evaluate((position) => scrollTo(position.x, position.y), originalScroll);
+    }
+  }
   try {
     if (options.baseline) {
       assert.equal(source.match(/useLayoutEffect/g)?.length, 3);
@@ -122,15 +359,43 @@ export async function runApprovalLifecycleChecks(options: {
         mode: 0o600,
       });
     }
+    if (camera) {
+      const path = join(project, "apps/app/src/styles.css");
+      const before = await lstat(path);
+      assert(
+        before.isFile() &&
+          !before.isSymbolicLink() &&
+          before.nlink === 1 &&
+          before.size <= 512 * 1024,
+      );
+      cameraStyleBody = await bounded(readFile(path), 2000, "Optional style source read");
+      const after = await lstat(path);
+      assert.equal(cameraStyleBody.length, before.size);
+      assert.equal(after.dev, before.dev);
+      assert.equal(after.ino, before.ino);
+      assert.equal(after.size, before.size);
+      assert.equal(after.mtimeMs, before.mtimeMs);
+      assert.equal(after.ctimeMs, before.ctimeMs);
+      cameraStyle = {
+        path,
+        bytes: cameraStyleBody.length,
+        sha256: createHash("sha256").update(cameraStyleBody).digest("hex"),
+      };
+    }
     await writeFile(
       join(directory, "index.html"),
       `<!doctype html><html><body><div id="root"></div><script type="module" src="/entry.tsx"></script></body></html>`,
       { flag: "wx", mode: 0o600 },
     );
-    await writeFile(join(directory, "entry.tsx"), `import ${JSON.stringify(fixture)};\n`, {
-      flag: "wx",
-      mode: 0o600,
-    });
+    await writeFile(
+      join(directory, "entry.tsx"),
+      (camera ? `import ${JSON.stringify(join(project, "apps/app/src/styles.css"))};\n` : "") +
+        `import ${JSON.stringify(fixture)};\n`,
+      {
+        flag: "wx",
+        mode: 0o600,
+      },
+    );
     // Compile actual production React/component bytes; no Vite dev client is served.
     await bounded(
       build({
@@ -191,10 +456,54 @@ export async function runApprovalLifecycleChecks(options: {
         }),
       ),
     );
+    if (camera) {
+      const names = [
+        "manrope-latin-ext.woff2",
+        "manrope-latin.woff2",
+        "space-grotesk-latin-ext.woff2",
+        "space-grotesk-latin.woff2",
+        "geist-mono.woff2",
+      ];
+      const fonts = await bounded(
+        Promise.all(
+          names.map(async (name) => {
+            const path = join(project, "apps/app/public/fonts", name);
+            const before = await lstat(path);
+            assert(
+              before.isFile() &&
+                !before.isSymbolicLink() &&
+                before.nlink === 1 &&
+                before.size <= 256 * 1024,
+            );
+            const bytes = await readFile(path);
+            const after = await lstat(path);
+            assert.equal(bytes.length, before.size);
+            assert.equal(after.dev, before.dev);
+            assert.equal(after.ino, before.ino);
+            assert.equal(after.size, before.size);
+            assert.equal(after.mtimeMs, before.mtimeMs);
+            assert.equal(after.ctimeMs, before.ctimeMs);
+            return { name, path, bytes };
+          }),
+        ),
+        2000,
+        "Bounded optional local font reads",
+      );
+      assert(fonts.reduce((total, font) => total + font.bytes.length, 0) <= 1024 * 1024);
+      for (const font of fonts) {
+        content.set(`/fonts/${font.name}`, font.bytes);
+        cameraFonts.push({
+          path: font.path,
+          bytes: font.bytes.length,
+          sha256: createHash("sha256").update(font.bytes).digest("hex"),
+        });
+      }
+    }
     const mime: Readonly<Record<string, string>> = {
       ".html": "text/html",
       ".js": "text/javascript",
       ".css": "text/css",
+      ...(camera ? { ".woff2": "font/woff2" } : {}),
     };
     server = createServer((request, response) => {
       const raw = request.url ?? "/";
@@ -286,12 +595,26 @@ export async function runApprovalLifecycleChecks(options: {
           const errors: string[] = [];
           const unexpected: string[] = [];
           let requests = 0;
+          const staticIO = { localGETs: 0, fontGETs: 0, APIRequests: 0, otherRequests: 0 };
+          const cameraResponses: CameraResponse[] = [];
+          let cameraResponseOverflow = false;
           const before = failures.length;
           let casePage: Page | undefined;
           try {
             await context.route("**/*", async (route) => {
               requests += 1;
               const url = new URL(route.request().url());
+              if (camera) {
+                if (url.pathname.startsWith("/api/")) staticIO.APIRequests += 1;
+                if (
+                  route.request().method() === "GET" &&
+                  url.origin === origin &&
+                  !url.pathname.startsWith("/api/")
+                ) {
+                  staticIO.localGETs += 1;
+                  if (url.pathname.startsWith("/fonts/")) staticIO.fontGETs += 1;
+                } else staticIO.otherRequests += 1;
+              }
               if (
                 requests > 128 ||
                 route.request().method() !== "GET" ||
@@ -323,6 +646,27 @@ export async function runApprovalLifecycleChecks(options: {
             const page = await context.newPage();
             casePage = page;
             page.setDefaultTimeout(5_000);
+            if (camera)
+              page.on("response", (response) => {
+                const url = new URL(response.url());
+                const resource = response.request().resourceType();
+                if (url.origin !== origin || !["stylesheet", "font"].includes(resource)) return;
+                const contentType = response.headers()["content-type"] ?? "";
+                if (
+                  cameraResponses.length >= 16 ||
+                  url.pathname.length > 512 ||
+                  contentType.length > 128
+                ) {
+                  cameraResponseOverflow = true;
+                  return;
+                }
+                cameraResponses.push({
+                  path: url.pathname,
+                  status: response.status(),
+                  resource,
+                  contentType,
+                });
+              });
             page.on("pageerror", (error) => {
               if (errors.length < 8) errors.push(error.message.slice(0, 256));
             });
@@ -400,6 +744,27 @@ export async function runApprovalLifecycleChecks(options: {
                     state.error ?? "",
                     /invalid, duplicate, wrong-proposal or non-owner/,
                   );
+                if (camera && (mode === "normal" || mode === "wrong-proposal")) {
+                  await fontWitness(page, mode);
+                  const requestCount = requests;
+                  await capturePair(
+                    page,
+                    engine,
+                    mode,
+                    cameraResponses,
+                    () => cameraResponseOverflow,
+                  );
+                  assert.equal(
+                    requests,
+                    requestCount,
+                    "Camera adds no further static requests after fonts settle",
+                  );
+                  assert.deepEqual(
+                    await readState(page),
+                    state,
+                    "Camera does not mutate lifecycle state",
+                  );
+                }
                 assert.equal(
                   await page.evaluate(() => Reflect.get(window, "approvalLifecycleWalletCalls")),
                   0,
@@ -431,6 +796,17 @@ export async function runApprovalLifecycleChecks(options: {
               results.push({ engine, mode, requests, errors, unexpected, state, failed: true });
             }
           } finally {
+            if (camera) {
+              assert(cameraIO.length < 18);
+              cameraIO.push({
+                engine,
+                mode,
+                requests,
+                ...staticIO,
+                assetResponses: cameraResponses,
+                responseOverflow: cameraResponseOverflow,
+              });
+            }
             await bounded(context.close(), 5_000, "Lifecycle context close");
           }
         }, Promise.resolve());
@@ -474,6 +850,79 @@ export async function runApprovalLifecycleChecks(options: {
         ) + "\n",
         { flag: "wx", mode: 0o600 },
       );
+      if (camera) {
+        assert(cameraStyleBody && cameraStyle);
+        const finalStyle = await lstat(cameraStyle.path);
+        assert(
+          finalStyle.isFile() &&
+            !finalStyle.isSymbolicLink() &&
+            finalStyle.nlink === 1 &&
+            finalStyle.size === cameraStyle.bytes,
+        );
+        assert(
+          (await bounded(readFile(cameraStyle.path), 2000, "Final optional style fence")).equals(
+            cameraStyleBody,
+          ),
+        );
+        const complete =
+          failures.length === 0 &&
+          cameraImages.length === options.engines.length * 4 &&
+          cameraIO.length === options.engines.length * 9;
+        const bytes = Buffer.from(
+          JSON.stringify(
+            {
+              schemaVersion: 1,
+              complete,
+              engines: options.engines,
+              originalCasesPerEngine: modes.length,
+              states: ["normal", "wrong-proposal"],
+              images: cameraImages,
+              PNGBytes: cameraBytes,
+              fonts: cameraFonts,
+              globalStyle: cameraStyle,
+              localStaticIO: cameraIO,
+              additionalStaticFontIORecorded: true,
+              totalIOIsZeroClaimed: false,
+              sourceSha256: createHash("sha256").update(source).digest("hex"),
+              limits: {
+                PNGsPerEngine: 4,
+                PNGsTotal: 8,
+                PNGBytesEach: 2097152,
+                PNGAggregateBytes: 8388608,
+                maximumWidth: 1280,
+                maximumHeight: 1200,
+                reportBytes: 131072,
+                existingCaseMs: 8000,
+                screenshotMs: 1500,
+                fontWitnessMs: 1500,
+                assetResponseRowsPerCase: 16,
+                fontReadMs: 2000,
+                fontSources: 5,
+                fontBytesEach: 262144,
+                fontAggregateBytes: 1048576,
+                styleBytes: 524288,
+                outputLeaves: 10,
+              },
+              scope:
+                "Styled standalone synthetic fixture success and wrong-proposal refusal only. Viewport PNGs keep feedback visible. Declared/loaded faces, computed families and successful asset responses qualify status/heading/count fonts only; not per-glyph attribution, all unused faces, native file-control typography, full-page, stopped-Remove, real-account, authority or trusted-user timing proof. No added contexts/cases/API/wallet actions.",
+            },
+            null,
+            2,
+          ) + "\n",
+        );
+        assert(bytes.length <= 128 * 1024);
+        await writeFile(join(options.output, "camera.json"), bytes, { flag: "wx", mode: 0o600 });
+        assert.deepEqual(
+          (await readdir(options.output)).sort(),
+          [
+            "camera.json",
+            "results.json",
+            ...cameraImages.map((image) => image.path.slice(options.output.length + 1)),
+          ].sort(),
+        );
+        assert(cameraImages.length + 2 <= 10, "Finite optional output leaf count");
+        assert(complete, "Both existing camera states captured at both widths per engine");
+      }
       // Keep the bounded scratch source/dist and failed evidence outside Git.
     }
   }
@@ -482,12 +931,15 @@ export async function runApprovalLifecycleChecks(options: {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
-  assert(args.length === 1 || (args.length === 2 && args[1] === "--baseline"));
+  assert(
+    args.length === 1 || (args.length === 2 && ["--baseline", "--camera"].includes(args[1] ?? "")),
+  );
   const output = args[0];
   assert(output, "Pass a fresh absolute output directory outside the repository");
   await runApprovalLifecycleChecks({
     engines: ["chromium", "webkit"],
     output,
     baseline: args[1] === "--baseline",
+    ...(args[1] === "--camera" ? { camera: true } : {}),
   });
 }
