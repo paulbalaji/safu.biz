@@ -16,7 +16,7 @@ on `PATH`). Use the exact pnpm version in `package.json`.
 git clone git@github.com:paulbalaji/safu.biz.git
 cd safu.biz
 nvm use
-npm install --global pnpm@12.15.0
+npm install --global pnpm@12.16.1
 pnpm install --frozen-lockfile
 pnpm build
 pnpm check

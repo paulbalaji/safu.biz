@@ -10,10 +10,38 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #283](https://github.com/paulbalaji/safu.biz/pull/283), source `1a5be82ba4973d2ddaaff96207e181bfa4509592`, main `c11db577ac46221250c22ecab02de1824ecfc3b4`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`, tree `507ecb75a99da236ad053153f810c4f76c1d0fe0`, Worker `f79a26da-ff8c-454b-997c-c67531e3d386` at 100% traffic. |
+| CI baseline | [PR #284](https://github.com/paulbalaji/safu.biz/pull/284), source `c54079e7c8464dc72b21bb011de42de0757c433c`, main `edb7b6d9a924b36644dfb77d07c782fc868afa41`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #284](https://github.com/paulbalaji/safu.biz/pull/284), main `edb7b6d9a924b36644dfb77d07c782fc868afa41`, tree `c60ed8991dd97e8213fbf14d2f0527494bbca30f`, Worker `46669a6c-f939-4241-9ec9-9fe657861033` at 100% traffic. |
 | Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #284: stable Receive feedback
+
+Receive keeps the visible Copied label and checkmark without adding duplicate
+success text or recentering the dialog. Mobile addresses wrap into balanced
+lines. The live status stays available to assistive technology; copy-error
+instructions remain visible.
+
+The original twelve-context and optional twenty-eight-image Receive campaigns
+passed in Chromium and WebKit across desktop/mobile and light/dark states.
+All six copied cases preserved eight measured geometries exactly. Independent
+source and paired visual review passed. Required checks, workspace tests and
+forced builds passed, followed by sixteen source and sixteen distinct main CI
+checks. All 731 source and 306 runtime entries matched the qualified build after
+rollout.
+
+One App deployment and no Marketing deployment followed. All 163 recorded GETs
+passed: 144 exact asset responses across four origins and nineteen provider/API
+checks. Marketing stayed at its recorded #282 version. CPU limit 250 ms, the three
+namespace identities, secret presence, original fixed-expiry behavior and disabled
+Native/API/publisher routes were preserved. Effective observability, logs and
+traces stayed off; configured invocation logging remained true. Independent
+operational and named-process closure review passed. The recorded rollback version
+is `f79a26da-ff8c-454b-997c-c67531e3d386`; no rollback was exercised.
+
+Controlled copy APIs do not establish physical clipboard behavior, screen-reader
+speech, independent QR decoding or device acceptance. Safe signing/execution
+authority and full Safe parity remain separate gates.
 
 ### Closed release #283: recovery after a lost REST response
 
