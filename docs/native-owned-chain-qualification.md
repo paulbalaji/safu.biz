@@ -605,3 +605,62 @@ SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
 This owned profile does not qualify production transport, current authority,
 execution or complete Transaction Service compatibility. Production Native/API
 routes and publishers remain disabled.
+
+## Owned post-commit response-loss qualification
+
+The separate 28 October 2026 local profile passed with unmodified API Kit 5.0.4,
+its normal Node HTTP transport, the actual local Worker and SQLite, and official
+Safe 1.5.0 on owned Anvil 31337. It qualifies an ambiguous REST write followed by
+explicit SDK recovery; it does not qualify SDK caller cancellation.
+
+After admitting a queued nonce-one proposal, an owned REST client posts a second
+owner's genuine confirmation. A test-only Worker hold starts only after the real
+gateway returns 201. Before resetting the owned client socket, the fixture reads
+the committed Native record and physical SQL row: both confirmations are present,
+revision is two, and the proposal, original confirmation, timestamps, fixed expiry,
+indexes and alarm are preserved. The complete request upload precedes the reset;
+the client sees ECONNRESET without an HTTP status or body. The finite hold is
+explicitly released before its two-second safety deadline.
+
+Exactly one explicit API Kit confirmation retry returns the same signature. An
+independent REST retry returns 201 and the exact 148-byte compact signature body,
+with application/json, no-store and nosniff headers and no redirect, alternate
+signature or deadline headers. Restarting the Worker preserves the committed
+1,340-byte Native record, two historical confirmations and revision two. Normal
+API Kit confirmation history agrees with that retained record. Retry/read attempts
+consume their ordinary charges without duplicating confirmations or extending
+retention; historical approvals do not establish current execution authority.
+
+The fixture completed in 2,716 ms and its bounded parent in 4,117 ms. It used eight
+functional HTTP attempts, 28 Worker RPC reads in four seven-read waves, three SQL
+checkpoints and three owned children. Readiness and test-control requests are
+counted separately. Observed RPC concurrency peaked at four and settled at zero.
+The original default profile separately passed four functional HTTP requests,
+fourteen Worker RPC reads and three SQL checkpoints with the same qualified test
+sources. Required local checks passed after test-only lint corrections; the
+initial failed check remains separate from the corrected pass. Both runs retained
+their source pins and reported no cleanup failures. Fresh named settlement checks
+found each fixture leader and its three recorded child leaders/groups absent;
+this is not a global process-absence claim.
+
+Run after the pinned workspace build with a fresh external report path:
+
+```sh
+SAFU_NATIVE_OWNED_CHAIN_REPORT=/absolute/fresh/report.json \
+  node apps/service/test/native-coordination-owned-chain.fixture.mjs --post-commit-response-loss
+```
+
+The opt-in profile retains eight functional attempts, 28 Worker RPCs, three SQL
+checkpoints, three children and the 120-second fixture deadline. Its one response
+hold is bounded to two seconds, state probes to four and explicit release to one;
+all readiness, control, checkpoint and functional requests share a forty-request
+inbound ceiling. Raw REST response bodies are streamed with 4 KiB per response
+and 8 KiB aggregate bounds; the final report is capped at 1 MiB. Decoded SDK
+outputs do not establish a separate cap on all SDK wire bytes. Other profiles,
+production routes and activation settings retain their behavior.
+
+This is owned local REST response-loss and explicit SDK recovery evidence. It
+does not establish Request.signal propagation, an aborted SDK caller, public
+transport, physical-wallet behavior, execution authority or complete Transaction
+Service semantics. CI, release and activation remain separate gates. Production
+Native/API routes and publishers remain disabled.
