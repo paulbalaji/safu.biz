@@ -6,6 +6,7 @@ import {
   type NativeWorkerBindings,
 } from "../src/native-coordination-worker.js";
 import { NATIVE_COORDINATION_NAME } from "../src/native-coordination-http.js";
+import { nativeCoordinationScopeSchema } from "@safu/core/native-coordination";
 
 // Local-only entrypoint. No fixture route is exported by the production Worker.
 interface FixtureBindings extends NativeWorkerBindings {
@@ -17,11 +18,40 @@ interface FixtureBindings extends NativeWorkerBindings {
   FIXTURE_MAX_ADMISSION?: string;
   FIXTURE_OWNER_CHAIN_QUALIFICATION?: string;
   FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION?: string;
+  FIXTURE_POST_COMMIT_RESPONSE_LOSS?: string;
 }
 let offset = 0;
 const workerSignals = { started: 0, aborted: 0 };
 const ownerChainHttp: { method: string; path: string; status: number }[] = [];
 let ownerChainHttpOverflow = false;
+// One finite test-only response hold, after the real gateway has completed.
+const postCommit = {
+  armed: false,
+  holding: false,
+  released: false,
+  timedOut: false,
+  startedAt: 0,
+  completedAt: 0,
+  path: "",
+  status: 0,
+};
+let releasePostCommit: (() => void) | undefined;
+function postCommitScope(env: FixtureBindings) {
+  if (
+    env.FIXTURE_POST_COMMIT_RESPONSE_LOSS !== "1" ||
+    env.FIXTURE_OWNER_CHAIN_QUALIFICATION !== "1"
+  )
+    throw new Error("Response-loss fixture is disabled");
+  return z
+    .array(nativeCoordinationScopeSchema)
+    .length(1)
+    .parse(JSON.parse(env.SAFU_NATIVE_COORDINATION_SCOPES_JSON ?? "null"))[0];
+}
+function postCommitAuthorized(request: Request, env: FixtureBindings) {
+  postCommitScope(env);
+  if (request.headers.get("authorization") !== `Bearer ${env.NATIVE_COORDINATION_API_KEY}`)
+    throw new Error("Response-loss fixture credential refused");
+}
 type Upload = "A" | "B" | "C";
 interface BodyEvent {
   upload: Upload;
@@ -261,6 +291,55 @@ export default {
   async fetch(request: Request, env: FixtureBindings) {
     offset = Number(env.FIXTURE_OFFSET);
     const path = new URL(request.url).pathname;
+    if (
+      env.FIXTURE_POST_COMMIT_RESPONSE_LOSS === "1" &&
+      (path === "/fixture/post-commit-state" || path === "/fixture/post-commit-release")
+    ) {
+      postCommitAuthorized(request, env);
+      if (
+        new URL(request.url).search ||
+        ![null, "0"].includes(request.headers.get("content-length")) ||
+        request.headers.has("transfer-encoding")
+      )
+        throw new Error("Response-loss fixture control shape refused");
+      const headers = {
+        "Cache-Control": "no-store",
+        "x-fixture-owner-chain-http": JSON.stringify({
+          requests: ownerChainHttp,
+          overflow: ownerChainHttpOverflow,
+        }),
+      };
+      if (path === "/fixture/post-commit-state" && request.method === "GET")
+        return Response.json(postCommit, { headers });
+      if (
+        path !== "/fixture/post-commit-release" ||
+        request.method !== "POST" ||
+        !postCommit.holding ||
+        !releasePostCommit
+      )
+        throw new Error("Response-loss fixture release refused");
+      releasePostCommit();
+      return Response.json(postCommit, { headers });
+    }
+    const holdResponse =
+      env.FIXTURE_POST_COMMIT_RESPONSE_LOSS === "1" &&
+      request.headers.get("x-fixture-post-commit-hold") === "1";
+    if (holdResponse) {
+      postCommitAuthorized(request, env);
+      const selected = postCommitScope(env);
+      if (!selected) throw new Error("Response-loss fixture scope missing");
+      const base = `/api/native/compat/v1/chains/${selected.chainId}/safes/${selected.safe}/api/v1/multisig-transactions/`;
+      if (
+        postCommit.armed ||
+        request.method !== "POST" ||
+        new URL(request.url).search ||
+        !path.startsWith(base) ||
+        !/^0x[0-9a-f]{64}\/confirmations\/$/.test(path.slice(base.length))
+      )
+        throw new Error("Response-loss fixture hold shape refused");
+      // Reserve before awaiting the real gateway, so a second marker cannot queue.
+      postCommit.armed = true;
+    }
     if (env.FIXTURE_INGRESS_DIAGNOSTIC === "1") {
       const status =
         path === "/fixture/immediate-400"
@@ -404,6 +483,34 @@ export default {
       if (env.FIXTURE_OWNER_CHAIN_QUALIFICATION === "1") {
         if (ownerChainHttp.length >= 8) ownerChainHttpOverflow = true;
         else ownerChainHttp.push({ method: request.method, path, status: response.status });
+      }
+      if (holdResponse) {
+        if (response.status !== 201) throw new Error("Response-loss fixture expected genuine201");
+        Object.assign(postCommit, {
+          armed: true,
+          holding: true,
+          startedAt: Date.now(),
+          path,
+          status: response.status,
+        });
+        await new Promise<void>((resolve) => {
+          const holdTimer = setTimeout(() => {
+            postCommit.holding = false;
+            postCommit.timedOut = true;
+            postCommit.completedAt = Date.now();
+            releasePostCommit = undefined;
+            resolve();
+          }, 2000);
+          releasePostCommit = () => {
+            clearTimeout(holdTimer);
+            postCommit.holding = false;
+            postCommit.released = true;
+            postCommit.completedAt = Date.now();
+            releasePostCommit = undefined;
+            resolve();
+          };
+        });
+        if (postCommit.timedOut) throw new Error("Response-loss fixture safety deadline elapsed");
       }
       if (upload) workerTrace.add(upload, "worker-return", { status: response.status });
       return response;

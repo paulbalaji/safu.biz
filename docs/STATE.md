@@ -10,10 +10,34 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), source `393d57d963e6c6831b336f748f96a3020f919b78`, main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), source `6cf2839981d3931eaf6aecd67b8f70a32792d18d`, main `35a7a5ad49fe89593e66c8854e476c8814a746e0`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`, tree `507ecb75a99da236ad053153f810c4f76c1d0fe0`, Worker `f79a26da-ff8c-454b-997c-c67531e3d386` at 100% traffic. |
-| Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
+| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #282: Marketing handoff and font alignment
+
+The Marketing Review example follows the app's proposal-sharing and checked
+approval-download sequence, with quieter approval labels and the same licensed
+Geist Mono font. Site builds clean stale generated output and cache both Astro
+output and the assets staged for deployment.
+
+All sixteen source and sixteen distinct main checks passed. The forced merged
+build matched all 731 source and 306 runtime entries. A real cache hit removed
+injected stale output and restored the exact sixteen-file Site and staged asset
+inventories. Sixteen local scenes across Overview, Architecture, Security and
+Roadmap passed at 1280 and 390 pixels in Chromium and WebKit. Independent visual
+review passed; the existing full-page skip-link stitching artifact and attributed
+WebKit capture-style diagnostics remain capture limitations.
+
+One Marketing deployment and no App deployment followed. All fifty live GETs
+passed, including thirty exact asset responses across both Marketing origins
+(471,568 bytes). App #281, protected settings, original expiry behavior and disabled
+Native/API/publisher routes were preserved. Independent operational review passed;
+nineteen recorded process identities and their groups were absent. The recorded
+rollback version is `26ec66a8-a780-48d7-b5fd-0ac003515dfb`; no rollback was exercised.
+Earlier capture and tooling failures remain distinct. Full Safe parity, physical
+devices and current Safe authorization remain separate gates.
 
 ### Closed release #281: grouped transaction sharing
 

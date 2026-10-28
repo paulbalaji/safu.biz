@@ -14,7 +14,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { createServer } from "node:http";
+import { createServer, request as openRequest } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
@@ -48,6 +48,7 @@ import {
 import {
   nativeCoordinationListSchema,
   nativeCoordinationRecordSchema,
+  nativeCoordinationSubmissionSchema,
 } from "@safu/core/native-coordination";
 import { z } from "zod";
 
@@ -55,6 +56,7 @@ assert.equal(process.versions.node, "26.12.1");
 const retainedListPaginationProfile = process.argv[2] === "--retained-list-pagination-safe130l2";
 const concurrentConfirmationsProfile = process.argv[2] === "--concurrent-confirmations-safe130l2";
 const confirmationHistoryProfile = process.argv[2] === "--confirmations-history";
+const responseLossProfile = process.argv[2] === "--post-commit-response-loss";
 const nativeListProfile = process.argv[2] === "--safe-info-safe130l2-native-list";
 const nativeGetProfile = process.argv[2] === "--safe-info-safe130l2-native-get";
 const safe130L2InfoProfile =
@@ -77,29 +79,34 @@ assert.equal(
   process.argv.length,
   safeInfoProfile ||
     confirmationHistoryProfile ||
+    responseLossProfile ||
     concurrentConfirmationsProfile ||
     retainedListPaginationProfile
     ? 3
     : 2,
 );
-const maximumFunctional = retainedListPaginationProfile
-  ? 13
-  : concurrentConfirmationsProfile
+const maximumFunctional = responseLossProfile
+  ? 8
+  : retainedListPaginationProfile
     ? 13
-    : nativeListProfile || nativeGetProfile
-      ? 12
-      : safeInfoProfile
-        ? 9
-        : confirmationHistoryProfile
-          ? 7
-          : 4;
-const maximumWorkerRpc = retainedListPaginationProfile
+    : concurrentConfirmationsProfile
+      ? 13
+      : nativeListProfile || nativeGetProfile
+        ? 12
+        : safeInfoProfile
+          ? 9
+          : confirmationHistoryProfile
+            ? 7
+            : 4;
+const maximumWorkerRpc = responseLossProfile
   ? 28
-  : concurrentConfirmationsProfile
-    ? 49
-    : safeInfoProfile
-      ? 82
-      : 14;
+  : retainedListPaginationProfile
+    ? 28
+    : concurrentConfirmationsProfile
+      ? 49
+      : safeInfoProfile
+        ? 82
+        : 14;
 const maximumRpcRequestBytes =
   safeInfoProfile || concurrentConfirmationsProfile ? 128 * 1024 : 65536;
 const maximumRpcResponseBytes =
@@ -242,15 +249,22 @@ let readyCalls = 0,
 let worker, bridge, failure, report, failurePhase;
 const cleanupFailures = [];
 let phase = "setup";
+const responseLossEvidence = { stateCalls: [], rawCalls: [], reset: {} };
+let responseLossControlCalls = 0;
+function responseLossInboundBound() {
+  if (responseLossProfile)
+    assert(functional.length + readyCalls + checkpointCalls + responseLossControlCalls <= 40);
+}
 function mark(value) {
   phase = value;
   console.log(
     JSON.stringify({ phase, functionalCalls: functional.length, workerRpcCalls: rpc.length }),
   );
 }
+if (responseLossProfile) assert(process.env.HOME && isAbsolute(process.env.HOME));
 const environment = {
   PATH: process.env.PATH,
-  HOME: directory,
+  HOME: responseLossProfile ? process.env.HOME : directory,
   XDG_CONFIG_HOME: join(directory, "config"),
   XDG_CACHE_HOME: join(directory, "cache"),
   CI: "true",
@@ -262,6 +276,10 @@ const environment = {
 const anvilPath = join(process.env.HOME, ".foundry/bin/anvil");
 function launch(command, args, childEnvironment = environment) {
   assert(!stop.signal.aborted);
+  if (responseLossProfile) {
+    assert.equal(childEnvironment.HOME, process.env.HOME, "Response loss preserves actual HOME");
+    assert(children.length < 3, "Response loss: Anvil and two Worker starts");
+  }
   if (nativeListProfile)
     assert(children.length < 6, "Anvil + two Worker starts + three CLI children only");
   if (nativeGetProfile)
@@ -365,6 +383,12 @@ async function packet(origin, path, kind) {
   if (kind === "ready") assert(++readyCalls <= 20);
   else if (kind === "checkpoint") assert(++checkpointCalls <= 3);
   else assert(functional.length < maximumFunctional);
+  let attempted;
+  if (responseLossProfile && kind === "native") {
+    attempted = { method: "GET", path, status: null };
+    functional.push(attempted);
+  }
+  responseLossInboundBound();
   const response = await fetch(origin + path, {
     headers: { Authorization: `Bearer ${key}` },
     redirect: "error",
@@ -375,7 +399,13 @@ async function packet(origin, path, kind) {
   responseBytes += bytes.length;
   assert(responseBytes <= 4 * 1024 * 1024);
   assert.equal(response.status, 200);
-  if (kind === "native")
+  if (attempted)
+    Object.assign(attempted, {
+      status: response.status,
+      sha256: digest(bytes),
+      bytes: bytes.length,
+    });
+  else if (kind === "native")
     functional.push({
       method: "GET",
       path,
@@ -529,7 +559,12 @@ try {
   bridge = createServer(async (request, response) => {
     let counted = false;
     try {
-      if (safeInfoProfile || concurrentConfirmationsProfile || retainedListPaginationProfile) {
+      if (
+        safeInfoProfile ||
+        concurrentConfirmationsProfile ||
+        retainedListPaginationProfile ||
+        responseLossProfile
+      ) {
         rpcActive++;
         counted = true;
         rpcPeak = Math.max(rpcPeak, rpcActive);
@@ -631,6 +666,7 @@ try {
       vars: {
         FIXTURE_OFFSET: "0",
         FIXTURE_OWNER_CHAIN_QUALIFICATION: "1",
+        ...(responseLossProfile ? { FIXTURE_POST_COMMIT_RESPONSE_LOSS: "1" } : {}),
         ...(retainedListPaginationProfile
           ? { FIXTURE_OWNER_CHAIN_PAGINATION_QUALIFICATION: "1" }
           : {}),
@@ -1725,8 +1761,434 @@ try {
         "responseBytes is existing packet() native/checkpoint/readiness bodies, not everySDK HTTP wire byte. CLI stdout/stderr and28 RPC raw response bodies/bytes/SHA separately retained under newmode bounds; HTTPjournal records method/path/status only, not rawquery or errorbody. CLI stderr+actualjournal prove409, not an invented independent raw409body capture.",
     };
   }
+  async function qualifyResponseLoss(originalRecord, originalResponse) {
+    assert(responseLossProfile && functional.length === 2 && rpc.length === 7);
+    const confirmationPath = `/api/native/compat/v1/chains/31337/safes/${safe}/api/v1/multisig-transactions/${proposal.safeTxHash}/confirmations/`;
+    const owner = owners[1];
+    assert(owner);
+    const exactSignature = await owner.signTypedData(safeTypedData(proposal));
+    const signatureSchema = nativeCoordinationSubmissionSchema.shape.confirmation.shape.signature;
+    const confirmationSchema = z.strictObject({ signature: signatureSchema });
+    const historySchema = z.strictObject({
+      count: z.number().int().nonnegative().max(256),
+      results: z
+        .array(
+          z.strictObject({
+            owner: nativeCoordinationSubmissionSchema.shape.confirmation.shape.owner,
+            signature: signatureSchema,
+            submissionDate: z.string().datetime(),
+            signatureType: z.enum(["EOA", "ETH_SIGN"]),
+          }),
+        )
+        .max(256),
+    });
+    const expectedBody = JSON.stringify(confirmationSchema.parse({ signature: exactSignature }));
+    assert(Buffer.byteLength(expectedBody) <= 256);
+    const holdSchema = z.strictObject({
+      armed: z.boolean(),
+      holding: z.boolean(),
+      released: z.boolean(),
+      timedOut: z.boolean(),
+      startedAt: z.number().int().nonnegative(),
+      completedAt: z.number().int().nonnegative(),
+      path: z.string().max(512),
+      status: z.number().int().nonnegative(),
+    });
+    let stateProbes = 0,
+      rawResponseBytes = 0;
+    async function control(release = false) {
+      if (release) assert(responseLossControlCalls - stateProbes === 0);
+      else assert(++stateProbes <= 4);
+      responseLossControlCalls++;
+      responseLossInboundBound();
+      const path = release ? "/fixture/post-commit-release" : "/fixture/post-commit-state";
+      const response = await fetch(origin + path, {
+        method: release ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${key}` },
+        redirect: "error",
+        signal: signal(),
+      });
+      assert.equal(response.status, 200);
+      assert(response.body);
+      const reader = response.body.getReader(),
+        chunks = [];
+      let bytes = 0;
+      async function readNext() {
+        const part = await reader.read();
+        if (part.done) return;
+        bytes += part.value.byteLength;
+        assert(bytes <= 1024, "Response-loss control body <=1KiB");
+        chunks.push(Buffer.from(part.value));
+        return readNext();
+      }
+      try {
+        await readNext();
+      } finally {
+        await reader.cancel();
+        reader.releaseLock();
+      }
+      const value = holdSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      const httpAudit = z
+        .strictObject({
+          requests: z
+            .array(
+              z.strictObject({
+                method: z.enum(["GET", "POST"]),
+                path: z.string().max(512),
+                status: z.number().int().min(100).max(599),
+              }),
+            )
+            .max(8),
+          overflow: z.literal(false),
+        })
+        .parse(JSON.parse(response.headers.get("x-fixture-owner-chain-http")));
+      responseLossEvidence.stateCalls.push({ path, value, bytes, http: httpAudit });
+      return value;
+    }
+    function rawPost(held) {
+      assert(functional.length < maximumFunctional);
+      const attempt = {
+        method: "POST",
+        path: confirmationPath,
+        status: null,
+        transport: held ? "lost-rest" : "rest-exact-retry",
+      };
+      functional.push(attempt);
+      responseLossInboundBound();
+      const row = { held, responseSeen: false, resetAt: null, startedAt: Date.now() };
+      responseLossEvidence.rawCalls.push(row);
+      const request = openRequest(origin + confirmationPath, {
+        method: "POST",
+        agent: false,
+        headers: {
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          "Content-Length": String(Buffer.byteLength(expectedBody)),
+          ...(held ? { "x-fixture-post-commit-hold": "1" } : {}),
+        },
+      });
+      let socket, finishReady, connectReady, finishClose, finishResponse;
+      const finished = new Promise((done) => {
+        finishReady = done;
+      });
+      const connected = new Promise((done) => {
+        connectReady = done;
+      });
+      const closed = new Promise((done) => {
+        finishClose = done;
+      });
+      const responseDone = new Promise((done) => {
+        finishResponse = done;
+      });
+      const cancel = () => {
+        row.error ??= "actor_aborted";
+        request.destroy();
+      };
+      stop.signal.addEventListener("abort", cancel, { once: true });
+      const requestTimer = setTimeout(() => {
+        row.error ??= "raw_request_deadline";
+        request.destroy();
+      }, 10000);
+      request.once("socket", (value) => {
+        socket = value;
+        value.once("connect", () => {
+          try {
+            assert.equal(value.remoteAddress, "127.0.0.1");
+            assert.equal(value.remotePort, Number(new URL(origin).port));
+            assert.equal(value.remoteFamily, "IPv4");
+            row.connectedAt = Date.now();
+          } catch {
+            row.error ??= "unowned_socket";
+            request.destroy();
+          }
+          connectReady();
+        });
+        value.once("close", () => {
+          row.socketClosedAt = Date.now();
+          finishClose();
+        });
+      });
+      request.once("finish", () => {
+        row.uploadFinishedAt = Date.now();
+        finishReady();
+      });
+      request.once("error", (error) => {
+        row.networkError = typeof error.code === "string" ? error.code : "unknown";
+        if (!held || row.resetAt === null) row.error ??= "unexpected_request_error";
+        connectReady();
+        finishReady();
+        finishResponse();
+      });
+      request.once("close", () => {
+        clearTimeout(requestTimer);
+        stop.signal.removeEventListener("abort", cancel);
+        connectReady();
+        finishReady();
+        finishResponse();
+      });
+      request.once("response", (response) => {
+        row.responseSeen = true;
+        row.status = response.statusCode;
+        row.headers = response.headers;
+        attempt.status = response.statusCode;
+        const chunks = [];
+        let bytes = 0;
+        response.on("data", (chunk) => {
+          bytes += chunk.length;
+          rawResponseBytes += chunk.length;
+          if (bytes > 4096 || rawResponseBytes > 8192) {
+            row.error ??= "raw_response_bound";
+            request.destroy();
+          } else chunks.push(chunk);
+        });
+        response.once("error", () => {
+          row.error ??= "raw_response_error";
+          finishResponse();
+        });
+        response.once("aborted", () => {
+          row.error ??= "raw_response_aborted";
+          finishResponse();
+        });
+        response.once("end", () => {
+          const body = Buffer.concat(chunks);
+          row.body = body.toString("utf8");
+          row.bytes = body.length;
+          row.sha256 = digest(body);
+          row.responseCompletedAt = Date.now();
+          finishResponse();
+        });
+      });
+      request.end(expectedBody);
+      return {
+        row,
+        request,
+        ready: Promise.all([connected, finished]),
+        closed,
+        responseDone,
+        socket: () => socket,
+      };
+    }
+    const baseline = await checkpoint("response-loss-before-confirmation");
+    assert.equal(baseline.ownerChain.meta[0].revision, 1);
+    assert.equal(baseline.ownerChain.proposals[0].record, originalResponse.text);
+    mark("response-loss-commit");
+    rpcPhase = "response-loss-commit";
+    const lost = rawPost(true);
+    let retry;
+    try {
+      await lost.ready;
+      assert.equal(lost.row.error, undefined);
+      let held;
+      // Reserve the fourth state probe for the pre-restart actual HTTP journal.
+      await Array.from({ length: 3 }).reduce(async (previous) => {
+        await previous;
+        if (held) return;
+        const value = await control();
+        if (value.holding) held = value;
+        else await delay(50, undefined, { signal: stop.signal });
+      }, Promise.resolve());
+      assert(held && held.armed && !held.released && !held.timedOut);
+      assert.equal(held.status, 201);
+      assert.equal(held.path, confirmationPath);
+      assert(Date.now() - lost.row.startedAt < 1000);
+      assert.equal(lost.row.responseSeen, false);
+      inspectWave("response-loss-commit", initial);
+      const committedResponse = await packet(
+        origin,
+        `${nativeBase}/${proposal.safeTxHash}`,
+        "native",
+      );
+      const committed = nativeCoordinationRecordSchema.parse(committedResponse.value);
+      assert.deepEqual(committed.proposal, originalRecord.proposal);
+      assert.equal(committed.createdAt, originalRecord.createdAt);
+      assert.equal(committed.expiresAt, originalRecord.expiresAt);
+      assert.equal(committed.confirmations.length, 2);
+      assert.deepEqual(
+        committed.confirmations.find((entry) => entry.owner === removed.address),
+        originalRecord.confirmations[0],
+      );
+      assert.equal(
+        committed.confirmations.find((entry) => entry.owner === owner.address)?.signature,
+        exactSignature,
+      );
+      const witness = await checkpoint("response-loss-committed-before-reset");
+      assert.equal(witness.ownerChain.meta[0].revision, 2);
+      assert.equal(witness.ownerChain.proposals[0].record, committedResponse.text);
+      assert.equal(witness.ownerChain.proposals[0].confirmations, 2);
+      assert.equal(witness.alarm, baseline.alarm);
+      assert.deepEqual(witness.ownerChain.indexes, baseline.ownerChain.indexes);
+      assert.equal(lost.row.responseSeen, false);
+      assert.equal(lost.row.socketClosedAt, undefined);
+      assert.equal(lost.row.error, undefined);
+      assert(Date.now() < held.startedAt + 2000);
+      const socket = lost.socket();
+      assert(socket && !socket.destroyed && typeof socket.resetAndDestroy === "function");
+      lost.row.resetAt = Date.now();
+      responseLossEvidence.reset = {
+        operation: "socket.resetAndDestroy",
+        at: lost.row.resetAt,
+        commitWitness: "response-loss-committed-before-reset",
+      };
+      socket.resetAndDestroy();
+      await Promise.race([lost.closed, delay(500, undefined, { signal: stop.signal })]);
+      assert(lost.row.socketClosedAt !== undefined);
+      assert.equal(lost.row.responseSeen, false);
+      assert.equal(lost.row.error, undefined);
+      const released = await control(true);
+      assert(released.released && !released.holding && !released.timedOut);
+      assert(released.completedAt < released.startedAt + 2000);
+      responseLossEvidence.committedRecordSha256 = digest(committedResponse.text);
+      mark("response-loss-sdk-retry");
+      rpcPhase = "response-loss-sdk-retry";
+      functional.push({
+        method: "POST",
+        path: confirmationPath,
+        status: null,
+        transport: "SDK exact retry",
+      });
+      responseLossInboundBound();
+      const sdkRetry = confirmationSchema.parse(
+        await sdk.confirmTransaction(proposal.safeTxHash, exactSignature),
+      );
+      assert.deepEqual(sdkRetry, { signature: exactSignature });
+      functional.at(-1).status = 201;
+      inspectWave("response-loss-sdk-retry", initial);
+      mark("response-loss-rest-retry");
+      rpcPhase = "response-loss-rest-retry";
+      retry = rawPost(false);
+      await retry.responseDone;
+      assert.equal(retry.row.error, undefined);
+      assert.equal(retry.row.status, 201);
+      assert.equal(retry.row.body, expectedBody);
+      assert.deepEqual(confirmationSchema.parse(JSON.parse(retry.row.body)), sdkRetry);
+      assert.equal(retry.row.headers["content-type"], "application/json");
+      assert.equal(retry.row.headers["cache-control"], "no-store");
+      assert.equal(retry.row.headers["x-content-type-options"], "nosniff");
+      for (const name of ["location", "x-safu-native-owner-signature", "x-safu-native-deadline"])
+        assert.equal(retry.row.headers[name], undefined);
+      inspectWave("response-loss-rest-retry", initial);
+      const afterRetries = await control();
+      assert(afterRetries.released && !afterRetries.timedOut && !afterRetries.holding);
+      assert.deepEqual(responseLossEvidence.stateCalls.at(-1).http.requests, [
+        {
+          method: "POST",
+          path: `/api/native/compat/v1/chains/31337/safes/${safe}/api/v2/safes/${safe}/multisig-transactions/`,
+          status: 201,
+        },
+        { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+        { method: "POST", path: confirmationPath, status: 201 },
+        { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+        { method: "POST", path: confirmationPath, status: 201 },
+        { method: "POST", path: confirmationPath, status: 201 },
+      ]);
+      await terminate(worker);
+      mark("response-loss-restart");
+      await startWorker();
+      const recovered = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
+      nativeCoordinationRecordSchema.parse(recovered.value);
+      assert.equal(recovered.text, committedResponse.text);
+      functional.push({
+        method: "GET",
+        path: confirmationGet.path,
+        status: null,
+        transport: "SDK retained history",
+      });
+      responseLossInboundBound();
+      const history = historySchema.parse(
+        await sdk.getTransactionConfirmations(proposal.safeTxHash),
+      );
+      assert(Buffer.byteLength(JSON.stringify(history)) <= 4096);
+      assert.deepEqual(history, historyFromRecord(committed));
+      functional.at(-1).status = 200;
+      const restarted = await checkpoint("response-loss-after-retry-restart");
+      assert.deepEqual(storedState(restarted), storedState(witness));
+      assert.equal(restarted.ownerChain.rate[0].count, witness.ownerChain.rate[0].count + 4);
+      assert.equal(restarted.ownerChain.rate[0].start, witness.ownerChain.rate[0].start);
+      assert.deepEqual(restarted.http.requests, [
+        { method: "GET", path: `${nativeBase}/${proposal.safeTxHash}`, status: 200 },
+        confirmationGet,
+      ]);
+      assert.equal(functional.length, 8);
+      assert.equal(rpc.length, 28);
+      assert.equal(checkpoints.length, 3);
+      assert.equal(checkpointCalls, 3);
+      assert.equal(transactions.length, 3);
+      assert.equal(children.length, 3);
+      assert.equal(processes.length, 3);
+      assert.equal(rpcActive, 0);
+      assert(rpcPeak >= 1 && rpcPeak <= 4);
+      assert.deepEqual(
+        Object.fromEntries(
+          ["eth_chainId", "eth_blockNumber", "eth_call"].map((method) => [
+            method,
+            rpc.filter((row) => row.method === method).length,
+          ]),
+        ),
+        { eth_chainId: 4, eth_blockNumber: 4, eth_call: 20 },
+      );
+      responseLossInboundBound();
+      return {
+        passed: true,
+        profile: "post-commit-response-loss",
+        sdkPins,
+        functional,
+        rpc,
+        readyCalls,
+        checkpointCalls,
+        responseLossControlCalls,
+        responseLossEvidence,
+        checkpoints,
+        transactions,
+        rpcRequestBytes,
+        rpcResponseBytes,
+        responseBytes,
+        rawResponseBytes,
+        rpcActive,
+        rpcPeak,
+        initial,
+        originalRecord,
+        committedRecord: committed,
+        history,
+        qualification:
+          "Owned-loopback REST confirmation socket reset after Core+SQL commit witness; unmodified APIKit5.0.4 normal HTTP explicit exact retry, independent REST201 bytes and retained history across restart. Not SDK caller cancellation, public transport, execution authority or production activation.",
+        assertions: {
+          functionalHttp: 8,
+          workerRpcCalls: 28,
+          readOnlyCheckpoints: 3,
+          noAutomaticRetry: true,
+          fixedExpiryAndCanonicalBytes: true,
+        },
+        limits: {
+          functionalHttp: 8,
+          workerRpcCalls: 28,
+          checkpoints: 3,
+          totalInbound: 40,
+          stateProbes: 4,
+          releaseCalls: 1,
+          holdMs: 2000,
+          rawResponseBytes: 8192,
+          rawResponseCellBytes: 4096,
+          children: 3,
+          deadlineMs: 120000,
+          reportBytes: 1048576,
+        },
+        responseCounterScope:
+          "New REST response bytes are streamed/capped separately. Existing packet bytes are post-read readiness/native/checkpoint bodies; SDK outputs are decoded objects, not independent all-SDK raw-byte caps. Lost response has no HTTP status/body; no cancellation-propagation credit.",
+      };
+    } finally {
+      await Promise.all(
+        [lost, retry].filter(Boolean).map(async (raw) => {
+          raw.request.destroy();
+          await Promise.race([raw.closed, delay(1000)]);
+          assert(raw.row.socketClosedAt !== undefined, "Owned raw socket cleanup must settle");
+        }),
+      );
+    }
+  }
   mark("worker-admission");
   await startWorker();
+  if (responseLossProfile)
+    functional.push({ method: "POST", path: "SDK proposeTransaction", status: null });
   await sdk.proposeTransaction({
     safeAddress: safe,
     safeTransactionData: { ...proposal.transaction, nonce: 1 },
@@ -1734,7 +2196,8 @@ try {
     senderAddress: removed.address,
     senderSignature: signature,
   });
-  functional.push({ method: "POST", path: "SDK proposeTransaction", status: 201 });
+  if (responseLossProfile) functional.at(-1).status = 201;
+  else functional.push({ method: "POST", path: "SDK proposeTransaction", status: 201 });
   assert.equal(rpc.length, 7);
   const original = await packet(origin, `${nativeBase}/${proposal.safeTxHash}`, "native");
   const originalRecord = nativeCoordinationRecordSchema.parse(original.value);
@@ -1744,7 +2207,9 @@ try {
   assert.equal(originalRecord.confirmations[0].observation.nonceRelation, "queued");
   assert.equal(originalRecord.confirmations[0].observation.nonce, "0");
   inspectWave("queued-admission", initial);
-  if (retainedListPaginationProfile) {
+  if (responseLossProfile) {
+    report = await qualifyResponseLoss(originalRecord, original);
+  } else if (retainedListPaginationProfile) {
     report = await qualifyRetainedPagination(originalRecord, original);
   } else {
     const expectedHistory = {
@@ -2473,6 +2938,7 @@ const reportText =
   JSON.stringify(
     {
       ...(report ?? { passed: false, phase, functional, rpc }),
+      ...(responseLossProfile ? { responseLossEvidence, responseLossControlCalls } : {}),
       passed: failure === undefined,
       ...(failure
         ? {
@@ -2512,6 +2978,8 @@ if (concurrentConfirmationsProfile)
     Buffer.byteLength(reportText) <= 1024 * 1024,
     "Concurrent profile final report <=1MiB including raw RPC responses",
   );
+if (responseLossProfile)
+  assert(Buffer.byteLength(reportText) <= 1024 * 1024, "Response-loss report <=1MiB");
 await writeFile(reportPath, reportText, { flag: "wx", mode: 0o600 });
 if (failure) throw failure;
 console.log(
