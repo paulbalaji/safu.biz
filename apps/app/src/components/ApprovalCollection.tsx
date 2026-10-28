@@ -347,18 +347,13 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           Proposal only <Icon name="arrowDown" />
         </button>
       )}
-      <p>
-        {props.onExportProposal && included.length === 0 ? (
-          "Proposal only contains no approvals."
-        ) : (
-          <>
-            {current
-              ? `Includes the transaction and approvals checked at block ${current.blockNumber}. Download before leaving; ownership can change.`
-              : "Saved approvals remain in this tab. Current ownership is unknown."}
-            {props.onExportProposal && " Proposal only contains no approvals."}
-          </>
-        )}
-      </p>
+      {(!props.onExportProposal || included.length > 0) && (
+        <p>
+          {current
+            ? `Includes the transaction and approvals checked at block ${current.blockNumber}. Download before leaving; ownership can change.`
+            : "Saved approvals remain in this tab. Current ownership is unknown."}
+        </p>
+      )}
     </div>
   );
   return (

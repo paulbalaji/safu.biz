@@ -432,7 +432,11 @@ describe("Review sharing actions", () => {
       expect(markup).not.toContain('data-testid="export-handoff"');
       expect(markup).not.toContain('data-testid="export-signature"');
       expect(markup).not.toMatch(/<button[^>]*data-testid="export-proposal"[^>]*disabled/);
-      expect(markup).toContain("Proposal only contains no approvals.");
+      const sharing = markup.match(
+        /<div class="collection-actions collection-sharing"[^>]*>([\s\S]*?)<\/div>/,
+      )?.[1];
+      expect(sharing).toBeDefined();
+      expect(sharing).not.toMatch(/<p(?:\s|>)/);
       expect(markup).not.toContain("Includes the transaction and approvals checked at block");
       if (state !== "zero") {
         expect(markup).toContain('data-testid="export-saved-approvals"');
@@ -455,6 +459,9 @@ describe("Review sharing actions", () => {
         },
       });
       expect(markup).toContain("Proposal + approvals");
+      expect(markup).toContain(
+        "<p>Includes the transaction and approvals checked at block 123. Download before leaving; ownership can change.</p>",
+      );
       for (const testId of ["export-handoff", "export-signature"]) {
         const button = markup.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`))?.[0];
         expect(button).toBeDefined();

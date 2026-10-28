@@ -684,7 +684,15 @@ async function geometry(page: Page, complete: boolean) {
       collection?.querySelectorAll('[data-testid=collected-approval][data-current-owner="true"]')
         .length ?? 0;
     const downloadNote = collection?.querySelector(".collection-actions p");
-    if (!execution || !collection || !owner || !hash || !bareDownload || !sharing || !downloadNote)
+    if (
+      !execution ||
+      !collection ||
+      !owner ||
+      !hash ||
+      !bareDownload ||
+      !sharing ||
+      (checkedApprovals > 0 && !downloadNote)
+    )
       throw new Error("Review regions missing");
     const action = execution.querySelector("button:not(:disabled)") ?? execution;
     const collectionRect = collection.getBoundingClientRect();
@@ -693,8 +701,8 @@ async function geometry(page: Page, complete: boolean) {
     const controlRects = [bareDownload, primaryDownload, secondaryDownload]
       .filter((control): control is Element => control instanceof Element)
       .map((control) => control.getBoundingClientRect());
-    const noteRect = downloadNote.getBoundingClientRect();
-    const allRects = [...controlRects, noteRect];
+    const noteRect = downloadNote?.getBoundingClientRect();
+    const allRects = [...controlRects, ...(noteRect ? [noteRect] : [])];
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -749,7 +757,10 @@ async function geometry(page: Page, complete: boolean) {
           ),
       ),
       bareWidth: bareRect.width,
-      downloadNoteWidth: noteRect.width,
+      downloadNoteMounting:
+        Boolean(downloadNote) === checkedApprovals > 0 &&
+        sharing.querySelectorAll(":scope > p").length === (checkedApprovals > 0 ? 1 : 0),
+      downloadNoteWidth: noteRect?.width ?? null,
     };
   });
   measurements.push({ complete, ...result });
@@ -782,7 +793,9 @@ async function geometry(page: Page, complete: boolean) {
   assert.ok(result.bareWidth > 0);
   assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
   assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
-  assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
+  assert.equal(result.downloadNoteMounting, true, "Only checked sharing has an explanation row");
+  if (result.downloadNoteWidth !== null)
+    assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
   assert.equal(
     result.executionFirst,
     complete,
