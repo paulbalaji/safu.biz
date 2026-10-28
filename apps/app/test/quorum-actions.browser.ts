@@ -436,6 +436,22 @@ async function downloadHandoff(page: Page) {
   const text = await readFile(path, "utf8");
   return { text, handoff: parseProposalApprovalHandoff(JSON.parse(text)) };
 }
+async function downloadProposal(page: Page) {
+  const pending = page.waitForEvent("download", { timeout: 5000 });
+  await page.getByTestId("export-proposal").click();
+  const download = await pending;
+  assert.equal(
+    download.suggestedFilename(),
+    `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
+  );
+  const path = await download.path();
+  assert.ok(path);
+  const size = await stat(path);
+  assert(size.isFile() && size.size <= 16 * 1024);
+  const bytes = await readFile(path);
+  assert.equal(bytes.length, size.size);
+  assert.equal(bytes.toString("utf8"), `${JSON.stringify(proposal, null, 2)}\n`);
+}
 async function imports(page: Page, count: 1 | 2) {
   const entries = signatures.slice(0, count);
   return importApprovalPayload(page, entries, entries);
@@ -648,7 +664,7 @@ async function details(page: Page, connected: boolean) {
 }
 async function geometry(page: Page, complete: boolean) {
   const manage = page.getByTestId("collection-manage");
-  const openedForGeometry = !(await page.getByTestId("export-handoff").isVisible());
+  const openedForGeometry = !(await page.getByTestId("export-proposal").isVisible());
   const beforeDisclosure = { api: ledger.length, wallet: walletCalls.length };
   if (openedForGeometry) {
     assert.equal(await manage.getAttribute("open"), null);
@@ -662,22 +678,23 @@ async function geometry(page: Page, complete: boolean) {
     const hash = document.querySelector("[data-testid=proposal-hash]");
     const primaryDownload = collection?.querySelector("[data-testid=export-handoff]");
     const secondaryDownload = collection?.querySelector("[data-testid=export-signature]");
+    const bareDownload = collection?.querySelector("[data-testid=export-proposal]");
+    const sharing = collection?.querySelector(".collection-sharing");
+    const checkedApprovals =
+      collection?.querySelectorAll('[data-testid=collected-approval][data-current-owner="true"]')
+        .length ?? 0;
     const downloadNote = collection?.querySelector(".collection-actions p");
-    if (
-      !execution ||
-      !collection ||
-      !owner ||
-      !hash ||
-      !primaryDownload ||
-      !secondaryDownload ||
-      !downloadNote
-    )
+    if (!execution || !collection || !owner || !hash || !bareDownload || !sharing || !downloadNote)
       throw new Error("Review regions missing");
     const action = execution.querySelector("button:not(:disabled)") ?? execution;
     const collectionRect = collection.getBoundingClientRect();
-    const primaryRect = primaryDownload.getBoundingClientRect();
-    const secondaryRect = secondaryDownload.getBoundingClientRect();
+    const bareRect = bareDownload.getBoundingClientRect();
+    const sharingRect = sharing.getBoundingClientRect();
+    const controlRects = [bareDownload, primaryDownload, secondaryDownload]
+      .filter((control): control is Element => control instanceof Element)
+      .map((control) => control.getBoundingClientRect());
     const noteRect = downloadNote.getBoundingClientRect();
+    const allRects = [...controlRects, noteRect];
     return {
       width: innerWidth,
       overflow: document.documentElement.scrollWidth > innerWidth,
@@ -701,24 +718,37 @@ async function geometry(page: Page, complete: boolean) {
         Boolean(hash.compareDocumentPosition(execution) & Node.DOCUMENT_POSITION_FOLLOWING) &&
         Boolean(hash.compareDocumentPosition(owner) & Node.DOCUMENT_POSITION_FOLLOWING),
       hashToAction: action.getBoundingClientRect().top - hash.getBoundingClientRect().bottom,
-      downloadControlsInside:
-        primaryRect.left >= collectionRect.left &&
-        primaryRect.right <= collectionRect.right &&
-        secondaryRect.left >= collectionRect.left &&
-        secondaryRect.right <= collectionRect.right,
-      downloadControlsSeparated:
-        (primaryRect.right <= secondaryRect.left ||
-          secondaryRect.right <= primaryRect.left ||
-          primaryRect.bottom <= secondaryRect.top ||
-          secondaryRect.bottom <= primaryRect.top) &&
-        (primaryRect.right <= noteRect.left ||
-          noteRect.right <= primaryRect.left ||
-          primaryRect.bottom <= noteRect.top ||
-          noteRect.bottom <= primaryRect.top) &&
-        (secondaryRect.right <= noteRect.left ||
-          noteRect.right <= secondaryRect.left ||
-          secondaryRect.bottom <= noteRect.top ||
-          noteRect.bottom <= secondaryRect.top),
+      checkedExportMounting:
+        collection.querySelectorAll("[data-testid=export-handoff]").length ===
+          (checkedApprovals > 0 ? 1 : 0) &&
+        collection.querySelectorAll("[data-testid=export-signature]").length ===
+          (checkedApprovals > 0 ? 1 : 0),
+      bareUnique: collection.querySelectorAll("[data-testid=export-proposal]").length === 1,
+      bareAlwaysEnabled: bareDownload instanceof HTMLButtonElement && !bareDownload.disabled,
+      bareOutsideManagement: bareDownload.closest("details") === null,
+      allDownloadTargets: controlRects.every((rect) => rect.width >= 44 && rect.height >= 44),
+      primaryFullWidth:
+        !primaryDownload ||
+        Math.abs(primaryDownload.getBoundingClientRect().width - sharingRect.width) <= 1,
+      downloadControlsInside: controlRects.every(
+        (rect) =>
+          rect.left >= collectionRect.left &&
+          rect.right <= collectionRect.right &&
+          rect.left >= sharingRect.left &&
+          rect.right <= sharingRect.right,
+      ),
+      downloadControlsSeparated: allRects.every((left, index) =>
+        allRects
+          .slice(index + 1)
+          .every(
+            (right) =>
+              left.right <= right.left ||
+              right.right <= left.left ||
+              left.bottom <= right.top ||
+              right.bottom <= left.top,
+          ),
+      ),
+      bareWidth: bareRect.width,
       downloadNoteWidth: noteRect.width,
     };
   });
@@ -731,6 +761,25 @@ async function geometry(page: Page, complete: boolean) {
     !complete,
     "Required owner action leads; an extra owner action is optional at quorum",
   );
+  assert.equal(
+    result.checkedExportMounting,
+    true,
+    "Checked pair is mounted only with current-owner entries",
+  );
+  assert.equal(result.bareUnique, true, "Exactly one bare proposal action remains");
+  assert.equal(result.bareAlwaysEnabled, true, "Bare proposal remains ungated");
+  assert.equal(result.bareOutsideManagement, true, "Bare proposal is never hidden by management");
+  assert.equal(
+    result.allDownloadTargets,
+    true,
+    "Every visible sharing control keeps a 44px target",
+  );
+  assert.equal(
+    result.primaryFullWidth,
+    true,
+    "Checked handoff remains the full-width primary sharing action",
+  );
+  assert.ok(result.bareWidth > 0);
   assert.equal(result.downloadControlsInside, true, "Download controls stay inside the collection");
   assert.equal(result.downloadControlsSeparated, true, "Download controls do not overlap");
   assert.ok(result.downloadNoteWidth >= 180, "Download explanation keeps a readable line width");
@@ -1253,7 +1302,7 @@ async function runOwnerIdentityChecks(activeBrowser: Browser) {
   }
   async function exported(
     page: Page,
-    testId: "export-handoff" | "export-signature" | "export-saved-approvals",
+    testId: "export-handoff" | "export-signature" | "export-saved-approvals" | "export-proposal",
   ) {
     assert(downloads < 24);
     const pending = page.waitForEvent("download", { timeout: 5000 });
@@ -1267,8 +1316,10 @@ async function runOwnerIdentityChecks(activeBrowser: Browser) {
     downloads += 1;
     downloadBytes += bytes.length;
     assert(downloadBytes <= 256 * 1024, "Owner profile download aggregate <=256KiB");
-    const unknown: unknown = JSON.parse(bytes.toString("utf8"));
+    const text = bytes.toString("utf8");
+    const unknown: unknown = JSON.parse(text);
     return {
+      text,
       unknown,
       bytes: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),
@@ -1515,6 +1566,7 @@ async function runOwnerIdentityChecks(activeBrowser: Browser) {
                   "export-handoff",
                   "export-signature",
                 ]),
+            "export-proposal",
             "View collected signature data",
           ];
           const first = retainedOwners.length
@@ -1542,11 +1594,16 @@ async function runOwnerIdentityChecks(activeBrowser: Browser) {
             );
           }, Promise.resolve());
           assert.deepEqual(actualFocus, expectedFocus);
-          assert.equal(await page.getByTestId("export-handoff").isDisabled(), state === "unknown");
-          assert.equal(
-            await page.getByTestId("export-signature").isDisabled(),
-            state === "unknown",
+          await ["export-handoff", "export-signature"].reduce<Promise<void>>(
+            async (previous, testId) => {
+              await previous;
+              assert.equal(await page.getByTestId(testId).count(), state === "unknown" ? 0 : 1);
+              if (state !== "unknown")
+                assert.equal(await page.getByTestId(testId).isDisabled(), false);
+            },
+            Promise.resolve(),
           );
+          assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
           assert.equal(await page.getByTestId("signature-output").inputValue(), originalRaw);
           assert.deepEqual(
             { api: ledger.length, wallet: walletCalls.length },
@@ -1555,6 +1612,18 @@ async function runOwnerIdentityChecks(activeBrowser: Browser) {
           );
           const downloadsHere: unknown[] = [];
           if (state === "unknown") {
+            const bare = await exported(page, "export-proposal");
+            assert.deepEqual(bare.unknown, proposal);
+            assert.equal(bare.text, `${JSON.stringify(proposal, null, 2)}\n`);
+            downloadsHere.push({ kind: "bare-proposal", bytes: bare.bytes, sha256: bare.sha256 });
+            await page.getByTestId("edit-transaction").click();
+            await page.getByTestId("review-exit-dialog").waitFor();
+            await page.getByTestId("stay-on-review").click();
+            assert.equal(
+              await page.getByTestId("signature-output").inputValue(),
+              originalRaw,
+              "Bare proposal download does not mark retained approvals as exported",
+            );
             const backup = await exported(page, "export-saved-approvals");
             const handoff = parseProposalApprovalHandoff(backup.unknown);
             assert.deepEqual(handoff.proposal, proposal);
@@ -1733,6 +1802,11 @@ async function runChecks() {
     assert.equal(await page.getByTestId("proposal-hash").isVisible(), true);
     await details(page, false);
     await geometry(page, false);
+    const beforeBareExport = { api: ledger.length, wallet: walletCalls.length };
+    await downloadProposal(page);
+    assert.deepEqual({ api: ledger.length, wallet: walletCalls.length }, beforeBareExport);
+    assert.equal(await page.getByTestId("export-handoff").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
     assert.equal(await page.getByTestId("sign-proposal").count(), 0);
     assert.equal(
       await page
@@ -1870,6 +1944,10 @@ async function runChecks() {
       assert.equal(await page.getByTestId("approval-files").isDisabled(), true);
       const busyStatus = page.getByRole("status").filter({ hasText: "Processing approval files…" });
       await busyStatus.waitFor();
+      assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
+      assert.equal(await page.getByTestId("export-handoff").isDisabled(), true);
+      assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+      await downloadProposal(page);
       await [false, true].reduce<Promise<void>>(async (previous, opened) => {
         await previous;
         await manageSummary.focus();
@@ -2081,7 +2159,6 @@ async function runChecks() {
       "review-account-refresh",
       "execution-connect-wallet",
       "execution-details-summary",
-      "export-proposal",
       "Add approval files or view owners",
       "approval-files",
       "Current owners (2)",
@@ -2092,6 +2169,7 @@ async function runChecks() {
       ]),
       "export-handoff",
       "export-signature",
+      "export-proposal",
       "View collected signature data",
       ...[alice.address, bob.address]
         .sort()

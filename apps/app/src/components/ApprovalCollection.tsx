@@ -30,6 +30,7 @@ export interface ApprovalCollectionProps {
   compact?: boolean | undefined;
   onBusyChange?: (busy: boolean) => void;
   onExport?: (entries: readonly OwnerSignature[]) => void;
+  onExportProposal?: (() => void) | undefined;
 }
 
 function snapshotFor(proposal: SafeProposal, inspection: ProposalInspectionSnapshot | undefined) {
@@ -307,31 +308,56 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
   }
 
   const exportControls = (
-    <div className="collection-actions">
-      <button
-        className="button button-light"
-        data-testid="export-handoff"
-        type="button"
-        disabled={disabled || busy || !available || included.length === 0}
-        onClick={() => void exportApprovals("handoff")}
-      >
-        Download transaction
-        <Icon name="arrowDown" />
-      </button>
-      <button
-        className="text-button"
-        data-testid="export-signature"
-        type="button"
-        disabled={disabled || busy || !available || included.length === 0}
-        onClick={() => void exportApprovals("approvals")}
-      >
-        Approval files only
-        <Icon name="arrowDown" />
-      </button>
+    <div
+      className={`collection-actions${props.onExportProposal ? " collection-sharing" : ""}`}
+      role={props.onExportProposal ? "group" : undefined}
+      aria-label={props.onExportProposal ? "Share transaction" : undefined}
+    >
+      {(!props.onExportProposal || included.length > 0) && (
+        <>
+          <button
+            className="button button-light"
+            data-testid="export-handoff"
+            type="button"
+            disabled={disabled || busy || !available || included.length === 0}
+            onClick={() => void exportApprovals("handoff")}
+          >
+            {props.onExportProposal ? "Proposal + approvals" : "Download transaction"}
+            <Icon name="arrowDown" />
+          </button>
+          <button
+            className="text-button"
+            data-testid="export-signature"
+            type="button"
+            disabled={disabled || busy || !available || included.length === 0}
+            onClick={() => void exportApprovals("approvals")}
+          >
+            Approval files only
+            <Icon name="arrowDown" />
+          </button>
+        </>
+      )}
+      {props.onExportProposal && (
+        <button
+          className="text-button"
+          data-testid="export-proposal"
+          type="button"
+          onClick={props.onExportProposal}
+        >
+          Proposal only <Icon name="arrowDown" />
+        </button>
+      )}
       <p>
-        {current
-          ? `Includes the transaction and approvals checked at block ${current.blockNumber}. Download before leaving; ownership can change.`
-          : "Saved approvals remain in this tab. Current ownership is unknown."}
+        {props.onExportProposal && included.length === 0 ? (
+          "Proposal only contains no approvals."
+        ) : (
+          <>
+            {current
+              ? `Includes the transaction and approvals checked at block ${current.blockNumber}. Download before leaving; ownership can change.`
+              : "Saved approvals remain in this tab. Current ownership is unknown."}
+            {props.onExportProposal && " Proposal only contains no approvals."}
+          </>
+        )}
       </p>
     </div>
   );
@@ -416,7 +442,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
       {combined.length > included.length && (
         <div className="collection-backup">
           <button
-            className="button button-light"
+            className={props.onExportProposal ? "text-button" : "button button-light"}
             data-testid="export-saved-approvals"
             type="button"
             disabled={disabled || busy}
@@ -496,7 +522,7 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
             </ul>
           </details>
         )}
-        {props.compact && included.length === 0 && exportControls}
+        {props.compact && included.length === 0 && !props.onExportProposal && exportControls}
       </details>
       {error && (
         <p className="message error-message" role="alert" data-testid="approval-error">
@@ -512,7 +538,8 @@ export function ApprovalCollection(props: ApprovalCollectionProps) {
           {message.text}
         </p>
       )}
-      {(!props.compact || included.length > 0) && exportControls}
+      {(!props.compact || included.length > 0 || props.onExportProposal !== undefined) &&
+        exportControls}
       {combined.length > 0 && (
         <details className="disclosure collection-raw" data-testid="collection-raw">
           <summary>View collected signature data</summary>

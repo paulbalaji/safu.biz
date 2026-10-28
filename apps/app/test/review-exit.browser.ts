@@ -2,7 +2,7 @@ import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
 import { openActivityCategory, openTransactionAction } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -953,6 +953,27 @@ try {
               buffer: Buffer.from(JSON.stringify([first])),
             });
             await fixture.page.getByTestId("approval-count").filter({ hasText: "1 / 2" }).waitFor();
+            const beforeBare = await reviewState(fixture.page);
+            const beforeBareIO = { api: requests.length, wallet: wallet.length };
+            const bareRequested = fixture.page.waitForEvent("download", { timeout: 5000 });
+            await fixture.page.getByTestId("export-proposal").click();
+            const bareDownload = await bareRequested;
+            assert.equal(
+              bareDownload.suggestedFilename(),
+              `safu-proposal-${fixture.current().safeTxHash.slice(2, 10)}.json`,
+            );
+            const barePath = await bareDownload.path();
+            assert.ok(barePath);
+            const bareSize = await stat(barePath);
+            assert(bareSize.isFile() && bareSize.size <= 16 * 1024);
+            const bareBytes = await readFile(barePath);
+            assert.equal(bareBytes.length, bareSize.size);
+            assert.equal(
+              bareBytes.toString("utf8"),
+              `${JSON.stringify(fixture.current(), null, 2)}\n`,
+            );
+            assert.deepEqual({ api: requests.length, wallet: wallet.length }, beforeBareIO);
+            await cancel(fixture, "pointer-stay", beforeBare);
             let requested = fixture.page.waitForEvent("download");
             await fixture.page.getByTestId("export-signature").click();
             await requested;
