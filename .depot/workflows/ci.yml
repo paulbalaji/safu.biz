@@ -16,8 +16,8 @@ env:
   TURBO_TEAM: ""
   TURBO_TEAMID: ""
   TURBO_TELEMETRY_DISABLED: "1"
-  # Reviewed Site Wrangler-pin migration: retain scanner, lint-tool pins, zero findings and complete owned-source coverage.
-  SAFU_QUALITY_POLICY_MIGRATION: "2d15abde6e3cf59ab9337e206c7d4ea8eeb2fdfd7f6b54f4467c200a3f5c8bce:47de168ae2577065f33190fd56f0b0d4f9ffd355ca7dfc3d95870dad14b7dc9d"
+  # Reviewed Site build-staging wiring migration: retain scanner, lint-tool pins, zero findings and complete owned-source coverage.
+  SAFU_QUALITY_POLICY_MIGRATION: "47de168ae2577065f33190fd56f0b0d4f9ffd355ca7dfc3d95870dad14b7dc9d:ebeb8cd5d05b8d3054929249be8800ac993bfbfab5506b46dc5e37a236d6b3ec"
 jobs:
   verify:
     name: verify
