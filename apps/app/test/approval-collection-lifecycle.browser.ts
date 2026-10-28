@@ -116,14 +116,20 @@ export async function runApprovalLifecycleChecks(options: {
           document.fonts.forEach((face) => faces.push(face));
           if (faces.length === 0 || faces.length > 8)
             throw new Error("Bounded declared app faces required");
-          const family = (name: string) => name.replaceAll('"', "").replaceAll("'", "").trim();
-          const describe = (face: FontFace) => ({
-            family: face.family,
-            style: face.style,
-            weight: face.weight,
-            status: face.status,
-            unicodeRange: face.unicodeRange,
-          });
+          const fontHelpers = {
+            family(name: string) {
+              return name.replaceAll('"', "").replaceAll("'", "").trim();
+            },
+            describe(face: FontFace) {
+              return {
+                family: face.family,
+                style: face.style,
+                weight: face.weight,
+                status: face.status,
+                unicodeRange: face.unicodeRange,
+              };
+            },
+          };
           return [
             { selector: `[data-testid=${statusId}]`, expected: "Manrope" },
             { selector: ".collection-heading h2", expected: "Space Grotesk" },
@@ -136,8 +142,8 @@ export async function runApprovalLifecycleChecks(options: {
                 fontFamily: string;
                 font: string;
                 text: string;
-                declared: ReturnType<typeof describe>[];
-                loaded: ReturnType<typeof describe>[];
+                declared: ReturnType<typeof fontHelpers.describe>[];
+                loaded: ReturnType<typeof fontHelpers.describe>[];
                 checked: boolean;
               }[]
             >
@@ -149,12 +155,14 @@ export async function runApprovalLifecycleChecks(options: {
             const style = getComputedStyle(element);
             if (
               style.fontFamily.length > 256 ||
-              family(style.fontFamily.split(",")[0] ?? "") !== target.expected
+              fontHelpers.family(style.fontFamily.split(",")[0] ?? "") !== target.expected
             )
               throw new Error("Captured target must use the expected primary app family");
             const text = element.textContent?.trim() ?? "";
             if (!text || text.length > 256) throw new Error("Bounded actual font sample required");
-            const declared = faces.filter((face) => family(face.family) === target.expected);
+            const declared = faces.filter(
+              (face) => fontHelpers.family(face.family) === target.expected,
+            );
             if (declared.length === 0 || declared.length > 2)
               throw new Error("Expected declared faces missing");
             const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} "${target.expected}"`;
@@ -166,14 +174,14 @@ export async function runApprovalLifecycleChecks(options: {
               loaded.some(
                 (face) =>
                   !declared.includes(face) ||
-                  family(face.family) !== target.expected ||
+                  fontHelpers.family(face.family) !== target.expected ||
                   face.status !== "loaded",
               )
             )
               throw new Error("Positive matching loaded app faces required");
             if (!document.fonts.check(font, text))
               throw new Error("Actual target font load unavailable");
-            const summaries = [...declared, ...loaded].map(describe);
+            const summaries = [...declared, ...loaded].map(fontHelpers.describe);
             if (
               summaries.some(
                 (face) =>
@@ -189,8 +197,8 @@ export async function runApprovalLifecycleChecks(options: {
               fontFamily: style.fontFamily,
               font,
               text,
-              declared: declared.map(describe),
-              loaded: loaded.map(describe),
+              declared: declared.map(fontHelpers.describe),
+              loaded: loaded.map(fontHelpers.describe),
               checked: true,
             });
             return result;
