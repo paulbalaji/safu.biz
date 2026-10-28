@@ -59,7 +59,7 @@ function fixture(t) {
     platform: "linux",
     arch: "x64",
     nodeVersion: "26.12.1",
-    pnpmVersion: "12.15.0",
+    pnpmVersion: "12.16.1",
     osRelease: 'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\n',
     head: sha,
     playwrightVersion: "1.63.0",

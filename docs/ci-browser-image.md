@@ -72,7 +72,7 @@ writable cache.
    publisher plus four consumers: fifty runner-minutes, excluding normal required
    CI. This is a work limit, not an account-wide dollar cap.
 
-Both comparison jobs retain setup-node, pnpm 12.15.0, frozen dependency install,
+Both comparison jobs retain setup-node, pnpm 12.16.1, frozen dependency install,
 the same App build and every workspace-2 fixture command. The baseline retains
 the ordinary browser install command. The snapshot replaces only that step with
 [a local inventory preflight](../scripts/ci-browser-image.mjs), which checks
