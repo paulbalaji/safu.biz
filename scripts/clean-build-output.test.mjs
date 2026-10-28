@@ -179,3 +179,103 @@ test("unknown targets refuse before touching any output", async () => {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("marketing cleanup removes only staged assets and preserves compilation, state and source", async () => {
+  const root = await fixture();
+  const output = join(
+    root,
+    "apps/site/deploy/marketing/.cloudflare/output/v0/workers/default/assets",
+  );
+  const protectedFiles = [
+    "apps/site/deploy/marketing/.cloudflare/output/v0/config.json",
+    "apps/site/deploy/marketing/.cloudflare/output/v0/workers/default/worker.config.json",
+    "apps/site/deploy/marketing/.cloudflare/local-state",
+    "apps/site/deploy/marketing/.cloudflare/state/preserve.json",
+    "apps/site/deploy/marketing/cloudflare.config.ts",
+    "apps/site/deploy/marketing/wrangler.config.ts",
+    "apps/site/src/pages/index.astro",
+    "apps/site/public/favicon.svg",
+    "apps/site/dist/_astro/current.css",
+    "apps/app/dist/assets/current.js",
+    "apps/service/.cloudflare/output/v0/workers/default/assets/current.js",
+  ];
+  try {
+    assert.deepEqual(await cleanBuildOutput(root, "marketing-assets"), { output, removed: false });
+    await mkdir(join(output, "_astro"), { recursive: true });
+    await writeFile(join(output, "index.html"), "current generated page");
+    const stale = join(output, "_astro/stale.css");
+    await writeFile(stale, "stale generated stylesheet");
+    await Promise.all(
+      protectedFiles.map(async (name) => {
+        await mkdir(join(root, name, ".."), { recursive: true });
+        await writeFile(join(root, name), `preserve ${name}`);
+      }),
+    );
+    assert.deepEqual(await cleanBuildOutput(root, "marketing-assets"), { output, removed: true });
+    await assert.rejects(() => readFile(stale), { code: "ENOENT" });
+    assert.deepEqual(await cleanBuildOutput(root, "marketing-assets"), { output, removed: false });
+    await Promise.all(
+      protectedFiles.map(async (name) =>
+        assert.equal(await readFile(join(root, name), "utf8"), `preserve ${name}`),
+      ),
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+for (const component of [
+  "deploy",
+  "deploy/marketing",
+  "deploy/marketing/.cloudflare",
+  "deploy/marketing/.cloudflare/output",
+  "deploy/marketing/.cloudflare/output/v0",
+  "deploy/marketing/.cloudflare/output/v0/workers",
+  "deploy/marketing/.cloudflare/output/v0/workers/default",
+  "deploy/marketing/.cloudflare/output/v0/workers/default/assets",
+]) {
+  test(`marketing cleanup refuses a file or symlink at ${component}`, async () => {
+    const root = await fixture();
+    const outside = await mkdtemp(join(tmpdir(), "safu-clean-marketing-output-outside-"));
+    const location = join(root, "apps/site", component);
+    try {
+      await mkdir(join(location, ".."), { recursive: true });
+      await writeFile(location, "not a generated directory");
+      await assert.rejects(
+        () => cleanBuildOutput(root, "marketing-assets"),
+        /must be a directory/u,
+      );
+      await rm(location);
+      await writeFile(join(outside, "marker"), "preserve outside");
+      await symlink(outside, location);
+      await assert.rejects(
+        () => cleanBuildOutput(root, "marketing-assets"),
+        /must be a directory/u,
+      );
+      assert.equal(await readFile(join(outside, "marker"), "utf8"), "preserve outside");
+    } finally {
+      await rm(root, { recursive: true, force: true });
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+}
+
+test("marketing cleanup refuses a missing or redirected Site workspace", async () => {
+  const root = await fixture();
+  const outside = await mkdtemp(join(tmpdir(), "safu-clean-marketing-workspace-outside-"));
+  const workspace = join(root, "apps/site");
+  try {
+    await rm(workspace, { recursive: true });
+    await assert.rejects(() => cleanBuildOutput(root, "marketing-assets"), { code: "ENOENT" });
+    await writeFile(join(outside, "marker"), "preserve outside");
+    await symlink(outside, workspace);
+    await assert.rejects(
+      () => cleanBuildOutput(root, "marketing-assets"),
+      /Workspace root must be a directory/u,
+    );
+    assert.equal(await readFile(join(outside, "marker"), "utf8"), "preserve outside");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+    await rm(outside, { recursive: true, force: true });
+  }
+});

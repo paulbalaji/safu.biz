@@ -10,13 +10,13 @@
     "lint": "oxlint --deny-warnings .",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
-    "clean-build-outputs": "node ../../scripts/clean-build-output.mjs site",
-    "build": "node ../../scripts/clean-build-output.mjs site && astro build",
+    "clean-build-outputs": "node ../../scripts/clean-build-output.mjs site && node ../../scripts/clean-build-output.mjs marketing-assets",
+    "build": "pnpm clean-build-outputs && astro build && pnpm --dir deploy/marketing exec cf build --mode prod",
     "preview": "pnpm build && cd deploy/marketing && cf dev --port 8789",
     "verify": "node scripts/verify-build.mjs",
     "typecheck": "astro check",
     "test": "node scripts/verify-build.mjs",
-    "deploy": "pnpm build && cd deploy/marketing && cf deploy --mode prod"
+    "deploy": "pnpm build && cd deploy/marketing && cf deploy --mode prod --prebuilt"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
