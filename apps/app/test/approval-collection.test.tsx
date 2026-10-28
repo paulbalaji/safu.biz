@@ -6,6 +6,7 @@ import {
   safeTypedData,
   type OwnerSignature,
   type ProposalInspectionSnapshot,
+  type SafeProposal,
 } from "@safu/core";
 import { getAddress, numberToHex, zeroAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
@@ -70,6 +71,9 @@ function detailsEnd(markup: string, testId: string): number {
   throw new Error("Unclosed named disclosure");
 }
 function render(options: {
+  proposal?: SafeProposal;
+  onExportProposal?: (() => void) | undefined;
+  disabled?: boolean;
   inspection?: ProposalInspectionSnapshot | undefined;
   ownSignature?: OwnerSignature | undefined;
   entries?: OwnerSignature[];
@@ -78,7 +82,9 @@ function render(options: {
 }) {
   return renderToStaticMarkup(
     <ApprovalCollection
-      proposal={proposal}
+      proposal={options.proposal ?? proposal}
+      onExportProposal={options.onExportProposal}
+      disabled={options.disabled}
       inspection={options.inspection}
       ownSignature={options.ownSignature}
       entries={options.entries ?? []}
@@ -394,5 +400,104 @@ describe("compact Review approval tools", () => {
     expect(markup.indexOf('data-testid="export-saved-approvals"')).toBeLessThan(manage);
     expect(markup).not.toContain('data-testid="export-saved-approvals" type="button" disabled');
     expect(markup).toContain("Current ownership is unverified.");
+  });
+});
+
+describe("Review sharing actions", () => {
+  it.each(["zero", "unknown", "wrong-safe", "wrong-chain", "wrong-hash", "excluded"])(
+    "keeps bare-only sharing outside management for %s",
+    (state) => {
+      const inspection =
+        state === "unknown"
+          ? undefined
+          : {
+              ...snapshot,
+              ...(state === "wrong-safe" ? { safe: outsider.address } : {}),
+              ...(state === "wrong-chain" ? { chainId: 1 } : {}),
+              ...(state === "wrong-hash" ? { contractHash: numberToHex(0, { size: 32 }) } : {}),
+              ...(state === "excluded" ? { owners: [first.address, third.address] } : {}),
+            };
+      const markup = render({
+        compact: true,
+        inspection,
+        entries: state === "zero" ? [] : [peer],
+        onExportProposal: () => {
+          throw new Error("Rendering must not download a proposal");
+        },
+      });
+      expect(markup.match(/data-testid="export-proposal"/g)).toHaveLength(1);
+      expect(markup.indexOf('data-testid="export-proposal"')).toBeGreaterThan(
+        detailsEnd(markup, "collection-manage"),
+      );
+      expect(markup).not.toContain('data-testid="export-handoff"');
+      expect(markup).not.toContain('data-testid="export-signature"');
+      expect(markup).not.toMatch(/<button[^>]*data-testid="export-proposal"[^>]*disabled/);
+      const sharing = markup.match(
+        /<div class="collection-actions collection-sharing"[^>]*>([\s\S]*?)<\/div>/,
+      )?.[1];
+      expect(sharing).toBeDefined();
+      expect(sharing).not.toMatch(/<p(?:\s|>)/);
+      expect(markup).not.toContain("Includes the transaction and approvals checked at block");
+      if (state !== "zero") {
+        expect(markup).toContain('data-testid="export-saved-approvals"');
+        expect(markup).toContain("Current ownership is unverified.");
+      }
+    },
+  );
+  it.each(["partial", "full", "consumed", "disabled"])(
+    "keeps checked exports and their original gates for %s",
+    (state) => {
+      const markup = render({
+        compact: true,
+        inspection:
+          state === "consumed" ? { ...snapshot, nonce: "1", nonceMatches: false } : snapshot,
+        ownSignature: own,
+        entries: state === "full" ? [peer] : [],
+        disabled: state === "disabled",
+        onExportProposal: () => {
+          throw new Error("Rendering must not download a proposal");
+        },
+      });
+      expect(markup).toContain("Proposal + approvals");
+      expect(markup).toContain(
+        "<p>Includes the transaction and approvals checked at block 123. Download before leaving; ownership can change.</p>",
+      );
+      for (const testId of ["export-handoff", "export-signature"]) {
+        const button = markup.match(new RegExp(`<button[^>]*data-testid="${testId}"[^>]*>`))?.[0];
+        expect(button).toBeDefined();
+        expect(button?.includes('disabled=""')).toBe(state === "disabled");
+        expect(markup.indexOf(`data-testid="${testId}"`)).toBeGreaterThan(
+          detailsEnd(markup, "collection-manage"),
+        );
+      }
+      expect(markup).not.toMatch(/<button[^>]*data-testid="export-proposal"[^>]*disabled/);
+      expect(markup.match(/data-testid="export-proposal"/g)).toHaveLength(1);
+      if (state === "consumed") expect(markup).toContain("consumed nonce");
+    },
+  );
+  it("keeps queued checked bytes exportable without implying execution", async () => {
+    const next = createProposal({
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      transaction: { ...proposal.transaction, nonce: "1" },
+    });
+    const approval = {
+      owner: first.address,
+      signature: await first.signTypedData(safeTypedData(next)),
+    };
+    const markup = render({
+      proposal: next,
+      compact: true,
+      inspection: { ...snapshot, contractHash: next.safeTxHash, nonceMatches: false },
+      entries: [approval],
+      onExportProposal: () => {
+        throw new Error("Rendering must not download a proposal");
+      },
+    });
+    expect(markup).toContain("Queued nonce 1");
+    expect(markup).toContain("Collected approvals do not establish executability.");
+    expect(markup).toContain('data-testid="export-handoff"');
+    expect(markup).not.toContain('data-testid="export-handoff" type="button" disabled=""');
+    expect(markup).not.toMatch(/<button[^>]*data-testid="export-proposal"[^>]*disabled/);
   });
 });

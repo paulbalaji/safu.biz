@@ -2410,7 +2410,9 @@ async function main() {
     await approvalCount("0 / 2");
     await releaseApprovalFile();
     assert.equal(await page.getByTestId("collected-approval").count(), 0);
-    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    assert.equal(await page.getByTestId("export-handoff").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
     await page.evaluate(() => {
       const original: unknown = Reflect.get(globalThis, "__safuOriginalFileText");
       if (typeof original !== "function") throw new Error("Missing original File.text");
@@ -2435,7 +2437,9 @@ async function main() {
     await page.getByTestId("compose-proposal").click();
     await page.getByTestId("transaction-review").waitFor({ state: "visible" });
     assert.notEqual(await page.getByTestId("proposal-hash").textContent(), proposal.safeTxHash);
-    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    assert.equal(await page.getByTestId("export-handoff").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
     await page.getByTestId("edit-transaction").click();
     await page.getByTestId("transaction-value").fill("0.01");
     await page.getByTestId("compose-proposal").click();
@@ -2528,7 +2532,9 @@ async function main() {
         .count(),
       3,
     );
-    assert.equal(await page.getByTestId("export-signature").isDisabled(), true);
+    assert.equal(await page.getByTestId("export-handoff").count(), 0);
+    assert.equal(await page.getByTestId("export-signature").count(), 0);
+    assert.equal(await page.getByTestId("export-proposal").isEnabled(), true);
     // Use a real authorized owner change, not a mocked membership response.
     // Older signatures stay inspectable but removed owners no longer count/export.
     await page.setExtraHTTPHeaders({ "CF-Connecting-IP": "192.0.2.7" });

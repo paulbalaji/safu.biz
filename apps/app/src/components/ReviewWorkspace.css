@@ -191,7 +191,6 @@
 .review-page .review-main > .review-source-note,
 .review-page .review-main > .review-risk-note,
 .review-page .review-main .review-transaction-data,
-.review-page .review-main .review-file-actions,
 .review-page .review-main .signed-fields > div {
   border-top: 0;
   border-bottom: 0;
@@ -324,14 +323,6 @@
   padding: 0;
   border: 0;
   background: transparent;
-}
-.review-page .review-approvals > .review-file-actions {
-  margin-top: var(--space-2);
-  padding: 0;
-  border: 0;
-}
-.review-page .review-approvals > .review-file-actions > .text-button {
-  min-height: var(--target);
 }
 .review-approvals-heading {
   display: flex;

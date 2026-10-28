@@ -1983,16 +1983,6 @@ summary {
   line-height: var(--leading-normal);
   display: block;
 }
-.review-file-actions {
-  display: flex;
-  gap: var(--space-3);
-  justify-content: space-between;
-  padding: var(--space-3) var(--space-5);
-  border-top: 1px solid var(--line);
-}
-.review-file-actions .text-button {
-  font-size: var(--text-sm);
-}
 .review-account-summary {
   border-radius: var(--radius-panel);
   grid-area: account;
@@ -2324,9 +2314,6 @@ summary {
   .account-meta {
     gap: 9px;
   }
-  .review-file-actions {
-    flex-wrap: wrap;
-  }
 }
 @media (max-width: 620px) {
   .app-header {
@@ -2497,9 +2484,6 @@ summary {
     min-height: 44px;
     min-width: 44px;
   }
-  .review-file-actions {
-    padding: 18px 21px;
-  }
   .review-account-summary {
     padding: 14px 16px;
     column-gap: 14px;
@@ -2627,11 +2611,6 @@ summary {
     align-items: start;
     flex-direction: column;
     gap: 6px;
-  }
-  .review-file-actions {
-    gap: 18px;
-    flex-direction: column;
-    align-items: start;
   }
   .review-data-label {
     flex-wrap: wrap;

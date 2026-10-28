@@ -10,10 +10,38 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #279](https://github.com/paulbalaji/safu.biz/pull/279), source `6cbddf6dbbe26eb133cabecb72a720ee6fa47e11`, main `9ba9639146dd1fcac4ad1294491f2b10a10e2d4e`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #279](https://github.com/paulbalaji/safu.biz/pull/279), main `9ba9639146dd1fcac4ad1294491f2b10a10e2d4e`, tree `f43ff8c4664a5a5b904284a1ed64cc6cdf13cd7f`, Worker `0321e208-3e25-4501-9c7e-d489457e7bc8` at 100% traffic. |
+| CI baseline | [PR #280](https://github.com/paulbalaji/safu.biz/pull/280), source `f57759e31658341b81a2a7eed333d8e09e21dea7`, main `b47224330f3a7f0ea7cabecc891e45557f0034f7`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #280](https://github.com/paulbalaji/safu.biz/pull/280), main `b47224330f3a7f0ea7cabecc891e45557f0034f7`, tree `1a8cc75aa19bd1460559f06a058abe02a1d17279`, Worker `69582788-41b7-42fd-a781-a05b8734de98` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #280: quieter approval feedback
+
+Successful checked approval imports use a quiet live status. Refusal and other
+progress or recovery notices retain their framed presentation. The optional
+owner-approval disclosure no longer adds a redundant divider below Audit log;
+open and closed states share the same border treatment.
+
+Required local checks, 5,227 Vitest tests, thirteen Node checks and forced builds
+passed. Eleven of sixteen test tasks were cached. The local check used the final
+product edits before the final commit; exact-head CI covers the final source.
+Both original quorum and owner-identity campaigns passed in Chromium and WebKit.
+The opt-in standalone camera passed all eighteen existing lifecycle cases and
+eight styled captures, with eight additional before captures. Independent review
+verified all ninety candidate image pins and personally inspected forty-four
+before/after frames. All four standalone refusal pairs were byte-identical;
+success text and live status roles were preserved. The first camera helper
+failure remains distinct from the corrected successful runs.
+
+All sixteen source and sixteen distinct main checks passed. The forced merged
+build matched all 731 source and 302 runtime entries. One App deployment and no
+Marketing deployment followed; all 158 recorded GETs passed, including 140 exact
+assets across four origins. Protected settings, original fixed-expiry behavior
+and disabled Native/API/publisher routes were preserved. Independent operational
+review passed; eighteen saved process identities and same-number groups were
+freshly absent. A pre-allocation release-entry metadata correction did not change
+target sources. Full Safe parity, physical devices and current authority remain
+separate gates.
 
 ### Closed release #279: readable exact owner addresses
 

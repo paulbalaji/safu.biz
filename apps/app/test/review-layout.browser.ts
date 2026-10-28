@@ -896,7 +896,6 @@ async function inspect(
                 locator: page.getByRole("button", { name: "Refresh account check", exact: true }),
               },
               { label: "owner signing", locator: page.getByTestId("sign-proposal") },
-              { label: "proposal export", locator: page.getByTestId("export-proposal") },
               {
                 label: "approval management disclosure",
                 locator: collectionManage.locator(":scope > summary"),
@@ -906,6 +905,7 @@ async function inspect(
                 label: "owner roster disclosure",
                 locator: page.getByTestId("owner-checklist").locator(":scope > summary"),
               },
+              { label: "proposal export", locator: page.getByTestId("export-proposal") },
               {
                 label: "execution disclosure",
                 locator: page.getByTestId("execution-details-summary"),

@@ -228,3 +228,30 @@
 .collection-manage > .collection-actions {
   margin-top: var(--space-2);
 }
+
+/* Review keeps proposal-only and checked exports in one visible sharing area. */
+.approval-collection-compact .collection-sharing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+}
+.approval-collection-compact .collection-sharing > .button,
+.approval-collection-compact .collection-sharing > p {
+  flex-basis: 100%;
+}
+.approval-collection-compact .collection-sharing > .button {
+  margin-bottom: var(--space-1);
+}
+.approval-collection-compact .collection-sharing > .text-button {
+  width: auto;
+  max-width: 100%;
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  justify-content: flex-start;
+  color: var(--muted);
+}
+.approval-collection-compact .collection-backup > .text-button {
+  min-height: var(--target);
+  justify-content: flex-start;
+}

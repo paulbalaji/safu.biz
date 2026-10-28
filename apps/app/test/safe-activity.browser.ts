@@ -2906,6 +2906,13 @@ async function runFullActivityCampaign(activeBrowser: Browser) {
       await page.keyboard.press(forwardTab);
       assert.equal(
         await approvalFiles
+          .getByTestId("export-proposal")
+          .evaluate((node) => node === document.activeElement),
+        true,
+      );
+      await page.keyboard.press(forwardTab);
+      assert.equal(
+        await approvalFiles
           .locator(".collection-raw > summary")
           .evaluate((node) => node === document.activeElement),
         true,

@@ -4818,6 +4818,9 @@ export function App() {
       disabled={pending !== undefined || walletBusy}
       onBusyChange={setCollectingApprovals}
       onExport={recordApprovalExport}
+      onExportProposal={() =>
+        downloadJson(`safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`, proposal)
+      }
       compact
     />
   ) : null;
@@ -7324,21 +7327,6 @@ export function App() {
                         {quorumCollected ? executionPanel : ownerPanel}
                       </>
                     )}
-                    <div className="review-file-actions">
-                      <button
-                        className="text-button"
-                        data-testid="export-proposal"
-                        type="button"
-                        onClick={() =>
-                          downloadJson(
-                            `safu-proposal-${proposal.safeTxHash.slice(2, 10)}.json`,
-                            proposal,
-                          )
-                        }
-                      >
-                        Download proposal <Icon name="arrowDown" />
-                      </button>
-                    </div>
                     {collectionPanel}
                   </section>
                   <TransactionTimeline

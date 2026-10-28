@@ -479,9 +479,10 @@ try {
   assert.ok(proposalPath);
   assert.deepEqual(JSON.parse(await readFile(proposalPath, "utf8")), proposal);
   await page.getByRole("button", { name: "Refresh account check" }).click();
-  await page.waitForFunction(
-    () => !document.querySelector('button[data-testid="export-signature"][disabled]'),
-  );
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-testid="export-signature"]');
+    return button instanceof HTMLButtonElement && !button.disabled;
+  });
   assert.equal(await page.getByTestId("recovery-evidence").count(), 1);
   assert.equal(await page.getByTestId("approval-count").innerText(), "2 / 2");
   async function measure(width: number) {
