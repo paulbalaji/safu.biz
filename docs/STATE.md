@@ -10,10 +10,33 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), source `6cf2839981d3931eaf6aecd67b8f70a32792d18d`, main `35a7a5ad49fe89593e66c8854e476c8814a746e0`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #283](https://github.com/paulbalaji/safu.biz/pull/283), source `1a5be82ba4973d2ddaaff96207e181bfa4509592`, main `c11db577ac46221250c22ecab02de1824ecfc3b4`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`, tree `507ecb75a99da236ad053153f810c4f76c1d0fe0`, Worker `f79a26da-ff8c-454b-997c-c67531e3d386` at 100% traffic. |
 | Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #283: recovery after a lost REST response
+
+An opt-in owned local fixture now checks recovery after a confirmation commits
+but the REST client loses the response. Native and physical SQLite evidence
+precede the socket reset. One explicit retry through unmodified API Kit 5.0.4
+returns the retained signature; an independent REST retry verifies the exact
+201 body and headers. Restart preserves both confirmations, revision two,
+timestamps and fixed expiry without duplicate approvals or renewed retention.
+
+The new profile passed eight functional HTTP attempts, 28 RPC reads and three
+SQL checkpoints; the original profile separately passed four, fourteen and three.
+Required checks, 5,238 Vitest tests, 208 Foundry tests and forced builds passed;
+two of sixteen test tasks were cached. All sixteen source and sixteen distinct
+main CI checks passed. The merged source matched 731 qualified entries at tree
+`b99e57bd09db4b8f563ed75aec431d6d544145ef`; all 306 runtime bodies matched
+closed #282. No deployment, fresh provider readback or Native/API/publisher
+activation was performed. Recorded fixture and child leaders/groups were absent.
+
+This qualifies owned local REST response loss and explicit SDK recovery, not
+SDK caller cancellation, public transport, physical wallets or Safe execution
+authority. The [owned-chain qualification](native-owned-chain-qualification.md#owned-post-commit-response-loss-qualification)
+records the bounded profile and its limits.
 
 ### Closed release #282: Marketing handoff and font alignment
 

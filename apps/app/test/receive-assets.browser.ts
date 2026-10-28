@@ -22,6 +22,11 @@ assert(
     relative(project, reportDirectory).startsWith(".."),
 );
 const output = reportDirectory;
+const feedbackCameraProfile = process.env.SAFU_RECEIVE_FEEDBACK_CAMERA === "1";
+assert(
+  process.env.SAFU_RECEIVE_FEEDBACK_CAMERA === undefined || feedbackCameraProfile,
+  "SAFU_RECEIVE_FEEDBACK_CAMERA must be1 when set",
+);
 await mkdir(output, { recursive: true });
 const dist = resolve(project, "apps/app/dist");
 const safe = "0x1111111111111111111111111111111111111111";
@@ -96,6 +101,190 @@ async function verifyDialog(page: Page, chainId = 31337, destination = safe) {
   );
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   return createHash("sha256").update(matrix).digest("hex");
+}
+type FeedbackState = "idle" | "copied" | "copy-refused";
+async function feedbackGeometry(page: Page, state: FeedbackState) {
+  return page.getByTestId("receive-dialog").evaluate((element, selectedState) => {
+    if (!(element instanceof HTMLDialogElement) || !element.open)
+      throw new Error("Receive camera requires the current open dialog");
+    const geometry = {
+      rect(node: Element) {
+        const bounds = node.getBoundingClientRect();
+        return {
+          x: bounds.x,
+          y: bounds.y,
+          width: bounds.width,
+          height: bounds.height,
+          right: bounds.right,
+          bottom: bounds.bottom,
+        };
+      },
+      required(selector: string) {
+        const node = element.querySelector(selector);
+        if (!node) throw new Error("Receive camera element missing");
+        const bounds = geometry.rect(node),
+          style = getComputedStyle(node);
+        return {
+          bounds,
+          visible:
+            bounds.width > 0 &&
+            bounds.height > 0 &&
+            style.visibility === "visible" &&
+            style.display !== "none",
+          withinViewport:
+            bounds.x >= 0 &&
+            bounds.y >= 0 &&
+            bounds.right <= innerWidth + 1 &&
+            bounds.bottom <= innerHeight + 1,
+        };
+      },
+      success() {
+        const node = element.querySelector('[data-testid="receive-copy-success"]');
+        if (!(node instanceof HTMLElement)) throw new Error("Receive live status missing");
+        const style = getComputedStyle(node);
+        return {
+          role: node.getAttribute("role"),
+          text: node.textContent,
+          hidden: node.hidden,
+          ariaHidden: node.getAttribute("aria-hidden"),
+          display: style.display,
+          visibility: style.visibility,
+          position: style.position,
+          width: style.width,
+          height: style.height,
+          overflow: style.overflow,
+          clipPath: style.clipPath,
+          whiteSpace: style.whiteSpace,
+          bounds: geometry.rect(node),
+        };
+      },
+    };
+    const focus = document.activeElement;
+    return {
+      state: selectedState,
+      viewport: { width: innerWidth, height: innerHeight },
+      visualViewport: window.visualViewport
+        ? {
+            width: window.visualViewport.width,
+            height: window.visualViewport.height,
+            offsetLeft: window.visualViewport.offsetLeft,
+            offsetTop: window.visualViewport.offsetTop,
+          }
+        : null,
+      dialog: geometry.rect(element),
+      scroll: { height: element.scrollHeight, clientHeight: element.clientHeight },
+      horizontalOverflow: document.documentElement.scrollWidth > innerWidth,
+      focus: {
+        tag: focus?.tagName ?? null,
+        id: focus?.id ?? null,
+        testId: focus?.getAttribute("data-testid") ?? null,
+      },
+      heading: geometry.required("h2"),
+      close: geometry.required('[data-testid="close-receive-dialog"]'),
+      network: geometry.required('[data-testid="receive-network"]'),
+      address: geometry.required('[data-testid="receive-address"]'),
+      qr: geometry.required('[data-testid="receive-qr"]'),
+      networkNote: geometry.required(".dialog-body > p[id]"),
+      copy: geometry.required('[data-testid="copy-receive-address"]'),
+      copiedButton:
+        selectedState === "copied"
+          ? {
+              text: element.querySelector('[data-testid="copy-receive-address"]')?.textContent,
+              icon: geometry.required('[data-testid="copy-receive-address"] svg.ui-icon'),
+              path: element
+                .querySelector('[data-testid="copy-receive-address"] svg.ui-icon path')
+                ?.getAttribute("d"),
+            }
+          : null,
+      success: selectedState === "copied" ? geometry.success() : null,
+      feedback:
+        selectedState === "idle"
+          ? null
+          : geometry.required(
+              selectedState === "copied"
+                ? '[data-testid="receive-copy-success"]'
+                : '[data-testid="receive-copy-error"]',
+            ),
+    };
+  }, state);
+}
+const cameraLimits = {
+  images: 28,
+  perImageBytes: 2 * 1024 * 1024,
+  aggregateBytes: 8 * 1024 * 1024,
+};
+const cameraReceipts: {
+  path: string;
+  role: "original" | "feedback";
+  state: FeedbackState;
+  bytes: number;
+  width: number;
+  height: number;
+  sha256: string;
+  written: boolean;
+  geometry?: Awaited<ReturnType<typeof feedbackGeometry>>;
+  idleGeometry?: Awaited<ReturnType<typeof feedbackGeometry>>;
+}[] = [];
+let cameraAttempts = 0,
+  cameraBytes = 0,
+  cameraCompleted = false;
+async function saveCameraReceipt() {
+  const text =
+    JSON.stringify({
+      profile: "receive-feedback-camera",
+      completed: cameraCompleted,
+      limits: cameraLimits,
+      attempts: cameraAttempts,
+      bytes: cameraBytes,
+      images: cameraReceipts,
+      scope:
+        "Controlled software clipboard and viewport camera evidence only; no device, QR decode, current authority or production activation claim.",
+    }) + "\n";
+  assert(Buffer.byteLength(text) <= 64 * 1024, "Receive camera receipt <=64KiB");
+  await writeFile(resolve(output, "feedback-camera.json"), text, { mode: 0o600 });
+}
+async function captureCamera(
+  page: Page,
+  path: string,
+  role: "original" | "feedback",
+  state: FeedbackState,
+  geometry?: Awaited<ReturnType<typeof feedbackGeometry>>,
+  idleGeometry?: Awaited<ReturnType<typeof feedbackGeometry>>,
+) {
+  assert(
+    feedbackCameraProfile && cameraAttempts < cameraLimits.images,
+    "Receive camera attempt cap28",
+  );
+  cameraAttempts++;
+  try {
+    const image = await page.screenshot({ fullPage: role === "original" });
+    assert(image.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")));
+    assert.equal(image.toString("ascii", 12, 16), "IHDR");
+    cameraBytes += image.byteLength;
+    const receipt = {
+      path,
+      role,
+      state,
+      bytes: image.byteLength,
+      width: image.readUInt32BE(16),
+      height: image.readUInt32BE(20),
+      sha256: createHash("sha256").update(image).digest("hex"),
+      written: false,
+      ...(geometry ? { geometry } : {}),
+      ...(idleGeometry ? { idleGeometry } : {}),
+    };
+    cameraReceipts.push(receipt);
+    if (geometry) {
+      assert.equal(image.readUInt32BE(16), geometry.viewport.width);
+      assert.equal(image.readUInt32BE(20), geometry.viewport.height);
+    }
+    assert(image.byteLength <= cameraLimits.perImageBytes, "Receive camera per-PNG cap2MiB");
+    assert(cameraBytes <= cameraLimits.aggregateBytes, "Receive camera aggregate cap8MiB");
+    await writeFile(path, image, { flag: "wx", mode: 0o600 });
+    receipt.written = true;
+  } finally {
+    await saveCameraReceipt();
+  }
 }
 try {
   await serial([chromium, webkit], async (engine) => {
@@ -267,6 +456,150 @@ try {
               });
             });
             const page = await context.newPage();
+            let idleGeometry: Awaited<ReturnType<typeof feedbackGeometry>> | undefined;
+            async function feedbackCamera(state: FeedbackState) {
+              const selected =
+                width === 390
+                  ? balanceMode === "loading" || balanceMode === "failed"
+                  : balanceMode === "failed" && state !== "idle";
+              if (!selected) {
+                if (width === 1280 && balanceMode === "failed" && state === "idle")
+                  idleGeometry = await feedbackGeometry(page, state);
+                return;
+              }
+              const viewport = page.viewportSize();
+              assert.deepEqual(viewport, { width, height: 960 });
+              const beforeCamera = {
+                api: calls.length,
+                copies: copies.length,
+                wallet: wallet.length,
+              };
+              const focusBefore = await page.evaluate(() => {
+                const focus = document.activeElement;
+                return {
+                  tag: focus?.tagName ?? null,
+                  id: focus?.id ?? null,
+                  testId: focus?.getAttribute("data-testid") ?? null,
+                };
+              });
+              try {
+                if (width === 390) await page.setViewportSize({ width: 320, height: 960 });
+                await page.evaluate(() => document.fonts.ready.then(() => undefined));
+                await frames(page);
+                assert.equal(await page.getByTestId("receive-address").innerText(), safe);
+                assert.equal(
+                  await page.getByTestId("receive-network").innerText(),
+                  "Local fixture · Chain 31337",
+                );
+                assert.equal(
+                  await page.getByTestId("receive-copy-success").count(),
+                  state === "copied" ? 1 : 0,
+                );
+                assert.equal(
+                  await page.getByTestId("receive-copy-error").count(),
+                  state === "copy-refused" ? 1 : 0,
+                );
+                const geometry = await feedbackGeometry(page, state);
+                if (state === "idle") idleGeometry = geometry;
+                const cameraWidth = width === 390 ? 320 : width;
+                const path = resolve(
+                  output,
+                  `${engine.name()}-${width}-${balanceMode}-${theme}-camera-${cameraWidth}-${state}.png`,
+                );
+                await captureCamera(
+                  page,
+                  path,
+                  "feedback",
+                  state,
+                  geometry,
+                  state === "copied" ? idleGeometry : undefined,
+                );
+                assert.equal(geometry.horizontalOverflow, false);
+                if (state === "copied") {
+                  assert(geometry.success && geometry.copiedButton && idleGeometry);
+                  assert.equal(geometry.copiedButton.text?.trim(), "Copied");
+                  assert.equal(geometry.copiedButton.path, "M5 12L10 17L19 7");
+                  assert(
+                    geometry.copiedButton.icon.visible && geometry.copiedButton.icon.withinViewport,
+                    "Receive copied check stays visible",
+                  );
+                  assert.equal(geometry.success.role, "status");
+                  assert.equal(geometry.success.text, "Address copied.");
+                  assert.equal(geometry.success.hidden, false);
+                  assert.notEqual(geometry.success.ariaHidden, "true");
+                  assert.notEqual(geometry.success.display, "none");
+                  assert.equal(geometry.success.visibility, "visible");
+                  assert.equal(geometry.success.position, "absolute");
+                  assert.equal(geometry.success.width, "1px");
+                  assert.equal(geometry.success.height, "1px");
+                  assert.equal(geometry.success.bounds.width, 1);
+                  assert.equal(geometry.success.bounds.height, 1);
+                  assert.equal(geometry.success.overflow, "hidden");
+                  assert.equal(geometry.success.clipPath, "inset(50%)");
+                  assert.equal(geometry.success.whiteSpace, "nowrap");
+                  assert.deepEqual(geometry.viewport, idleGeometry.viewport);
+                  assert.deepEqual(
+                    {
+                      dialog: geometry.dialog,
+                      heading: geometry.heading.bounds,
+                      close: geometry.close.bounds,
+                      network: geometry.network.bounds,
+                      address: geometry.address.bounds,
+                      qr: geometry.qr.bounds,
+                      networkNote: geometry.networkNote.bounds,
+                      copy: geometry.copy.bounds,
+                    },
+                    {
+                      dialog: idleGeometry.dialog,
+                      heading: idleGeometry.heading.bounds,
+                      close: idleGeometry.close.bounds,
+                      network: idleGeometry.network.bounds,
+                      address: idleGeometry.address.bounds,
+                      qr: idleGeometry.qr.bounds,
+                      networkNote: idleGeometry.networkNote.bounds,
+                      copy: idleGeometry.copy.bounds,
+                    },
+                    "Receive copied state preserves idle geometry",
+                  );
+                }
+                for (const observed of [
+                  geometry.heading,
+                  geometry.close,
+                  geometry.network,
+                  geometry.address,
+                  geometry.qr,
+                  geometry.networkNote,
+                  geometry.copy,
+                  ...(state === "copy-refused" && geometry.feedback ? [geometry.feedback] : []),
+                ])
+                  assert(
+                    observed.visible && observed.withinViewport,
+                    "Receive camera must show each required element within the viewport",
+                  );
+              } finally {
+                if (width === 390) {
+                  await page.setViewportSize({ width, height: 960 });
+                  await frames(page);
+                }
+              }
+              assert.deepEqual(
+                { api: calls.length, copies: copies.length, wallet: wallet.length },
+                beforeCamera,
+                "Receive cameras add no API/wallet/copy work",
+              );
+              assert.deepEqual(
+                await page.evaluate(() => {
+                  const focus = document.activeElement;
+                  return {
+                    tag: focus?.tagName ?? null,
+                    id: focus?.id ?? null,
+                    testId: focus?.getAttribute("data-testid") ?? null,
+                  };
+                }),
+                focusBefore,
+                "Receive camera resizing preserves focus",
+              );
+            }
             page.setDefaultTimeout(10000);
             page.on("pageerror", (error) => errors.push(error.message));
             await page.goto(origin + pathFor(31337, safe));
@@ -291,15 +624,26 @@ try {
             await trigger.click();
             const matrix = await verifyDialog(page);
             assert.equal(calls.length, before, "Receive opens without another API read");
-            await page.screenshot({
-              path: resolve(output, `${engine.name()}-${width}-${balanceMode}-${theme}.png`),
-              fullPage: true,
-            });
+            if (feedbackCameraProfile) {
+              await captureCamera(
+                page,
+                resolve(output, `${engine.name()}-${width}-${balanceMode}-${theme}.png`),
+                "original",
+                "idle",
+              );
+              await feedbackCamera("idle");
+            } else {
+              await page.screenshot({
+                path: resolve(output, `${engine.name()}-${width}-${balanceMode}-${theme}.png`),
+                fullPage: true,
+              });
+            }
             await page.getByTestId("copy-receive-address").click();
             await page.getByTestId("receive-copy-success").waitFor();
             assert.equal(copies.at(-1), safe);
             assert.equal(await page.locator(".copy-notice").count(), 0);
             assert.equal(await page.getByTestId("app-error").count(), 0);
+            if (feedbackCameraProfile) await feedbackCamera("copied");
             await page.keyboard.press("Escape");
             assert.equal(await trigger.evaluate((node) => node === document.activeElement), true);
             await trigger.click();
@@ -309,6 +653,7 @@ try {
             await page.getByTestId("receive-copy-error").waitFor();
             assert.equal(await page.getByTestId("app-error").count(), 0);
             assert.match(await page.getByTestId("receive-copy-error").innerText(), /copy manually/);
+            if (feedbackCameraProfile) await feedbackCamera("copy-refused");
             await page.getByTestId("close-receive-dialog").click();
             assert.equal(await trigger.evaluate((node) => node === document.activeElement), true);
             // Both completion outcomes must stay local to the dialog lifetime.
@@ -476,6 +821,15 @@ try {
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   assert.deepEqual(wallet, []);
+  if (feedbackCameraProfile) {
+    assert.equal(cameraAttempts, 28);
+    assert.equal(cameraReceipts.length, 28);
+    assert(cameraReceipts.every((image) => image.written));
+    assert.equal(cameraReceipts.filter((image) => image.role === "original").length, 12);
+    assert.equal(cameraReceipts.filter((image) => image.role === "feedback").length, 16);
+    cameraCompleted = true;
+    await saveCameraReceipt();
+  }
   await writeFile(
     resolve(output, "results.json"),
     JSON.stringify({ results, errors, external, wallet }, null, 2) + "\n",
