@@ -12,6 +12,13 @@
   font-display: swap;
   src: url("../../../app/public/fonts/space-grotesk-latin.woff2") format("woff2");
 }
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../../../app/public/fonts/geist-mono.woff2") format("woff2");
+}
 :root {
   --paper: #f6f5ed;
   --surface: #fbfaf5;
@@ -31,7 +38,7 @@
   --section-space: 56px;
   --column-gap: 48px;
   --card-gap: 20px;
-  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --mono: "Geist Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   font-family: "Manrope", Arial, Helvetica, sans-serif;
   color: var(--ink);
   background: var(--paper);
@@ -337,30 +344,13 @@ h1 {
 .approval-heading > span {
   font-family: var(--mono);
 }
-.approval-track {
-  display: flex;
-  gap: 4px;
-  margin-inline: 20px;
-}
-.approval-track span {
-  height: 4px;
-  width: 50%;
-  background: #e6e8dc;
-}
 .tx-foot {
   padding: 17px 20px 20px;
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--muted);
-}
-.tx-foot svg {
-  margin-left: auto;
-}
-.tx-foot .status-dot {
-  height: 5px;
-  width: 5px;
 }
 .authority-note {
   display: flex;

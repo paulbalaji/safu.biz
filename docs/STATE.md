@@ -10,10 +10,35 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #280](https://github.com/paulbalaji/safu.biz/pull/280), source `f57759e31658341b81a2a7eed333d8e09e21dea7`, main `b47224330f3a7f0ea7cabecc891e45557f0034f7`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #280](https://github.com/paulbalaji/safu.biz/pull/280), main `b47224330f3a7f0ea7cabecc891e45557f0034f7`, tree `1a8cc75aa19bd1460559f06a058abe02a1d17279`, Worker `69582788-41b7-42fd-a781-a05b8734de98` at 100% traffic. |
+| CI baseline | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), source `393d57d963e6c6831b336f748f96a3020f919b78`, main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #281](https://github.com/paulbalaji/safu.biz/pull/281), main `a04eb6b2dbd54b02e78680347cb39fc5caddc1f9`, tree `507ecb75a99da236ad053153f810c4f76c1d0fe0`, Worker `f79a26da-ff8c-454b-997c-c67531e3d386` at 100% traffic. |
 | Marketing   | [PR #253](https://github.com/paulbalaji/safu.biz/pull/253), main `88295b9812819f2979ccef4ab617849f6273565b`, tree `d74d88bf8162d59e9a1bd5db4575be547c3c62c8`, Worker `26ec66a8-a780-48d7-b5fd-0ac003515dfb` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.15.0, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #281: grouped transaction sharing
+
+Review keeps proposal-only downloads beside checked approval exports. Zero-approval
+and unavailable-owner states show the bare proposal action; checked exports appear
+when included approvals exist. Retained-evidence backup stays beside its ownership
+warning. Bare proposal downloads do not mark collected approvals as exported or
+bypass the unsaved-review exit guard.
+
+Required checks, 5,238 Vitest tests, thirteen Node checks and forced builds passed.
+Ten of sixteen test tasks were cached. Three browser-consumer corrections followed
+the unit run; product and unit-test sources stayed identical. Original and affected
+full browser campaigns passed. Independent review verified 377 image pins and
+viewed 54 representative frames. The 210 earlier captures retain their source
+attribution; all product sources and 302 runtime entries match the final source.
+The other 167 frames were captured with the corrected consumers. Initial CI
+failures and their fixes remain distinct.
+
+All sixteen source and sixteen distinct main checks passed. The merged forced
+build matched all 731 source and 302 runtime entries. One App deployment and no
+Marketing deployment followed. All 158 recorded readbacks passed, including 140
+exact assets across four origins. Protected settings, original expiry and disabled
+Native/API/publisher routes were preserved. Independent operational review passed;
+eighteen named process identities and their groups were absent. Full Safe parity,
+physical devices and current authorization remain separate gates.
 
 ### Closed release #280: quieter approval feedback
 
@@ -2137,6 +2162,20 @@ history, a reaction to a new transaction or signature, or current signing author
 An earlier failed measurement and its unconfirmed remote cleanup remain separate.
 
 ## Coordination and compatibility boundaries
+
+A separate owned-chain reference prerequisite passed with unmodified Protocol Kit
+8.0.7: one signerless Node instance and one unsigned zero-value CALL model
+against the official Safe 1.5.0 runtime. Core, SDK and the owned Safe oracle agreed
+on the hash of the exact ten fields and the domain. The frozen head, three owners, threshold
+two and nonce zero were preserved. Five synthetic-key setup transactions preceded
+31 read requests; nine SDK reads and twelve expected local refusals stayed within
+the existing request and work limits. No Safe approvals or execution occurred.
+Independent saved-data arithmetic and operational review passed; all six named
+process identities/groups were absent and three used copies were disabled. This
+qualifies the local Node prerequisite only. Genuine browser SafeScope/hash/media
+captures, broader compatibility and production activation remain separate. Earlier
+startup failures remain failed; a measured Anvil-targeted listener delay supports
+the clamped per-probe correction without establishing its cause.
 
 The coordinator has no Safe owner or module authority. Shared-core validation,
 exact fields, current chain/account/nonce/quorum/runtime checks, simulation and
