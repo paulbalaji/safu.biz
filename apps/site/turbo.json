@@ -1,6 +1,6 @@
 {
   "extends": ["//"],
   "tasks": {
-    "build": { "outputs": ["dist/**"] }
+    "build": { "outputs": ["dist/**", "deploy/marketing/.cloudflare/output/**"] }
   }
 }

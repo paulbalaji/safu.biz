@@ -22,7 +22,7 @@
     },
     "@safu/site#build": {
       "dependsOn": ["^build", "clean-build-outputs"],
-      "outputs": ["dist/**", "deploy/marketing/.cloudflare/output/**"]
+      "outputs": ["dist/**"]
     },
     "@safu/app#clean-build-outputs": {
       "cache": false,
