@@ -1,8 +1,116 @@
 # Product worklist
 
-Updated 2026-10-23. This is the working backlog, not a list of shipped promises.
+Updated 2026-10-30. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
+
+## Next milestone and execution order
+
+Make the complete transaction journey consistent and current, then qualify real
+wallet approval, execution, the Safe outcome and destination receipt, and recovery
+without the Safu domain. The device/public-chain portion is a separate acceptance
+gate; owned-chain fixtures do not complete it.
+
+The starting implementation baseline is merged PR #285 (`80d526e`). It pins
+pnpm 12.16.1 and passed sixteen source and sixteen distinct main checks. Its runtime
+bytes match #284, so it required no deployment. Last verified deployed releases
+remain App #284 and Marketing #282; refresh mutable provider state before a new
+rollout. The #281 sharing hierarchy, #282 marketing alignment, #283 committed
+response-loss qualification and #284 Receive correction are completed work, not
+new backlog items.
+
+Run the following three tracks with disjoint write ownership and one integration
+and independent-review owner. Start with the Settings observation slice while the
+other tracks investigate freshness and the normal SDK flow.
+
+### 1. UX continuity
+
+- [ ] Complete the Settings observation review first: ordinary, partial, unavailable
+      and expanded module-list states, followed by owner/threshold authoring and
+      the return from Review. Reuse `pnpm app:safe-extensions`,
+      `pnpm app:safe-governance` and `pnpm app:account-workspace`. The extensions
+      consumer currently has 56 contexts across fourteen modes, two engines and
+      390/1280 px; missing expanded-partial and unavailable captures are the first
+      camera gaps. Preserve existing actions, request limits, focus and refusal
+      behavior when adding observations. Proposed extra captures are not yet
+      integrated or qualified.
+- [ ] Continue Queue/History/detail continuity: closed and expanded transaction
+      headers, incoming rows, long recipients/amounts, audit/raw disclosures and
+      execution/rejection outcomes. Reuse the activity, activity-details,
+      incoming-transfer, review-layout and automatic-execution consumers. Check
+      narrow 320/390 px and desktop, light/dark appearance, both engines and
+      keyboard interaction. Preserve independent expansion, Back/Forward filters,
+      pagination, source coverage and reported-versus-checked outcomes.
+- [ ] Compare matching-source Safe/Safu views, inspect fresh built screenshots and
+      fix demonstrated issues together. Keep the slightly rounded square shape,
+      app typography, centered controls/badges, border-only row hover, stable
+      closed/open geometry, understated filters and restrained dividers. Use
+      progressive disclosure for technical evidence without hiding material
+      errors or signing facts. The retained atlas includes failed, gated and
+      partial captures; image counts are not workflow completion.
+
+Acceptance: a reviewed journey with populated desktop/mobile states, recorded
+interaction results, no unintended row/disclosure shifts and no added API or wallet
+work for presentation-only changes. Update the
+[route acceptance record](safe-route-parity/next-acceptance.md) with actual source
+and capture scope, then deliver coherent fixes through the release gates.
+
+### 2. Queue and History freshness
+
+- [ ] Compare an explicitly selected live account's Pending and History with Safe,
+      accounting for each differing hash, nonce, outcome and observation time.
+      Record source omissions and bounded-window gaps separately from App bugs;
+      do not put private account data in source fixtures or public docs.
+- [ ] Exercise execution followed by refresh, background-tab return, reconnect,
+      account switching, competing tabs, failed refresh and a burst beyond the
+      current window. Reuse `pnpm app:visible-queue-refresh`,
+      `pnpm app:incoming-transfers`, `pnpm app:activity-preflight` and the owned
+      history fixture where relevant. Fix a reproduced discrepancy before
+      changing cadence, retry or capacity policy.
+
+Acceptance: stale imports never acquire a fresh/current label after a failed or
+incomplete read; known visible pending rows and consumed nonces reconcile within
+the documented window, and uncovered history stays explicitly partial. Preserve
+the settled sixty-second cadence, freshness fences, cancellation, cross-tab lock,
+request bounds and current-authorization checks in
+[selected-account synchronization](visible-queue-refresh.md). This track is not a
+request to add polling blindly or promise complete indexed history.
+
+### 3. Genuine SDK and REST compatibility
+
+- [ ] Qualify the upstream ordinary Send path, including SDK transaction creation
+      and complete Review/footer behavior, against an owned Safe. Unmodified
+      browser SDK initialization and selected Review/Data/Hashes evidence do not
+      complete this gate. Include mobile after the normal desktop path works.
+- [ ] Extend API Kit/REST behavior only for an actual consumer contract: serialized
+      fields, statuses/refusals, restart, retries and supported reads. The owned
+      post-commit response-loss case already passed in #283. Pending/history,
+      filters, pagination and next-nonce behavior still need honest completeness
+      semantics; unsupported operations must refuse rather than invent results.
+
+Acceptance: exact identity/hash/fields agree across shared Core, the unmodified SDK
+and pinned Safe oracle; current-owner/nonce and malformed-input refusals remain
+intact, and HTTP/SQL/RPC work stays bounded. Update the
+[compatibility contract](safe-transaction-service-compatibility.md) and
+[owned-chain qualification](native-owned-chain-qualification.md) with earned
+evidence. Native/API/publisher production activation remains off pending its own
+privacy, cost, transport, App-integration and rollback qualification.
+
+### Integration and resource discipline
+
+Use existing checkouts and ordinary branches; do not create auxiliary worktrees
+for routine parallel tasks. Keep shared manifests/lockfiles under one owner and
+serialize heavy browser/build campaigns on a constrained machine. Remove owned,
+released generated caches after a run closes; preserve source, failures, current
+dependency inputs and recovery evidence. Archive edits, untracked/ignored files and
+branch tips before removing an inactive checkout. Other projects and global stores
+are outside a Safu-only cleanup.
+
+Keep local tests, independent review, source CI, merged-main CI, deployment,
+provider readback, activation and physical-wallet acceptance distinct. Use the
+repository-pinned tools, preserve existing quality scope/budgets and keep public
+documentation self-contained; private temporary proposals are optional evidence,
+not a prerequisite to continuing this plan.
 
 ## Route parity and current presentation work
 
