@@ -27,7 +27,7 @@ owner lists, threshold, Setup, Security and Contacts. Some references retain
 loaders, blocked artwork or provider errors. The upstream Remove owner fixture
 renders Add owners even in a fresh context, so it remains a failed reference.
 Capturing a header, gate or skeleton never closes the corresponding workflow.
-The current private reference atlas contains 501 captures, preserving failed,
+The 21 October private reference atlas recorded 501 captures, including failed,
 gated, blank and visually rejected states alongside useful references. Coverage
 remains incomplete: 42 of 68 page cards have any reference and 29 have meaningful
 or partial state references; 54 of 67 workflow cards have any reference and 49 have
@@ -38,6 +38,13 @@ interaction references; provider, wallet and fixture gates remain explicit.
 Full-page capture, remaining dialogs, mobile/themes and paired Safu improvements
 remain active work. Reference images and upstream implementation stay outside
 this MIT repository; no Safe implementation or assets are incorporated.
+
+During 30 October workspace cleanup, superseded raw media and the reproducible
+upstream checkout were retired. Useful source/provenance and selected frames were
+retained in compact local recovery data. The dated counts above describe the
+original campaign, not a promise that all images remain locally available.
+Capture missing current-source references again when needed for visual acceptance;
+do not recreate every historical run or keep a permanent second dependency tree.
 
 The [current-source follow-up](current-comparison.md) compares the primary
 surfaces against Safu `7b9336e`, rechecks the upstream release, and records seven

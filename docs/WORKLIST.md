@@ -46,8 +46,9 @@ other tracks investigate freshness and the normal SDK flow.
       app typography, centered controls/badges, border-only row hover, stable
       closed/open geometry, understated filters and restrained dividers. Use
       progressive disclosure for technical evidence without hiding material
-      errors or signing facts. The retained atlas includes failed, gated and
-      partial captures; image counts are not workflow completion.
+      errors or signing facts. The historical atlas inventory includes failed,
+      gated and partial captures; image counts are not workflow completion or a
+      promise that superseded raw media is still retained locally.
 
 Acceptance: a reviewed journey with populated desktop/mobile states, recorded
 interaction results, no unintended row/disclosure shifts and no added API or wallet
@@ -98,13 +99,22 @@ privacy, cost, transport, App-integration and rollback qualification.
 
 ### Integration and resource discipline
 
-Use existing checkouts and ordinary branches; do not create auxiliary worktrees
-for routine parallel tasks. Keep shared manifests/lockfiles under one owner and
-serialize heavy browser/build campaigns on a constrained machine. Remove owned,
-released generated caches after a run closes; preserve source, failures, current
-dependency inputs and recovery evidence. Archive edits, untracked/ignored files and
-branch tips before removing an inactive checkout. Other projects and global stores
-are outside a Safu-only cleanup.
+Work in `~/work/safu` using ordinary branches and the existing dependency install.
+Parallel agents share that checkout with disjoint write sets; routine tasks do not
+need sibling checkouts or worktrees. Keep shared manifests/lockfiles under one
+owner and serialize heavy browser/build campaigns on a constrained machine.
+
+Keep task-owned scratch and temporary upstream fixtures in one ignored `tmp/`
+campaign directory with teardown on success and failure. Consumers that require
+reports outside the repository instead use one owned OS-temp campaign with the
+same teardown; preserve their output-boundary guards. Remove an exceptional
+worktree as soon as it is merged, abandoned or no longer needed; preserve edits,
+untracked/ignored files and branch tips before Git removes it. Before every
+handoff, recheck the registration list and delete task-owned artifacts that no
+consumer still needs. Retain useful evidence and compact recovery data instead of
+every raw historical run, screenshot, log or duplicate installation. Source,
+active dependencies and shared tools remain protected. Other projects and global
+stores are outside a Safu-only cleanup.
 
 Keep local tests, independent review, source CI, merged-main CI, deployment,
 provider readback, activation and physical-wallet acceptance distinct. Use the

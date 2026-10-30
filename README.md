@@ -12,9 +12,14 @@ development and prepared for public release. First-party code is MIT licensed.
 Install Git, Node from `.nvmrc`, and Foundry **1.5.0** (`forge` and `anvil` must be
 on `PATH`). Use the exact pnpm version in `package.json`.
 
+Use `~/work/safu` as the working checkout. Clone only for initial setup; routine
+work and parallel agents reuse this directory. Temporary worktrees and generated
+campaign artifacts must be cleaned up when their task ends; see
+[workspace and cleanup rules](AGENTS.md#workspace-and-cleanup).
+
 ```sh
-git clone git@github.com:paulbalaji/safu.biz.git
-cd safu.biz
+git clone git@github.com:paulbalaji/safu.biz.git ~/work/safu
+cd ~/work/safu
 nvm use
 npm install --global pnpm@12.16.1
 pnpm install --frozen-lockfile

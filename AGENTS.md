@@ -7,6 +7,27 @@ infrastructure, credentials, and operational data, except the explicitly authori
 Safu Alchemy project for EVM RPC. Keep that project’s API key in a server-side
 Cloudflare secret; Cloudflare and Depot remain on personal accounts.
 
+## Workspace and cleanup
+
+- Work in `~/work/safu`. Reuse this checkout and its installed dependencies; do not
+  create sibling checkouts or worktrees for routine parallel tasks. Give agents
+  disjoint write sets and keep Git operations and shared manifests under one owner.
+- If isolation genuinely requires a temporary worktree, record its path, branch
+  and owner. Remove it when merged, abandoned or no longer needed, before handing
+  off the task. Preserve uncommitted, untracked and ignored work and recovery refs
+  before removal; use Git worktree commands and verify the final registration list.
+- Put task-owned scratch, upstream references and temporary installs in one ignored
+  `tmp/` campaign directory with explicit teardown. Clean them after their consumers
+  stop, including on failure. Do not accumulate sibling folders, old browser homes,
+  duplicate dependency installs or every historical screenshot/log.
+- If an existing consumer requires report output outside the repository, use one
+  owned OS-temp campaign with the same success/failure teardown. Preserve that
+  consumer's output-boundary guard; do not weaken it to fit the workspace layout.
+- Before every handoff, check worktrees and task-owned artifacts and remove the
+  ones no longer required. Keep only useful active evidence and compact recovery
+  data; preserve source and shared tools/stores. Do not expand a Safu cleanup into
+  unrelated projects. Cleanup is part of completion, not a separate future task.
+
 ## Scope and authority
 
 - First-party code is MIT licensed. Preserve third-party licenses and provenance.

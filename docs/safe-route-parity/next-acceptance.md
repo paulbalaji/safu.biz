@@ -9,7 +9,10 @@ comparison baseline is released commit `63aeaf323259644a7548f6594705d1f144bbccee
 The next integration may change independently; its future screenshots must bind
 its actual source and build.
 
-The frozen atlas contains 501 images. Its pinned Safe web-v1.103.0 Storybook
+The frozen atlas inventory records 501 historical images. Superseded raw media
+was selectively retired during 30 October workspace cleanup; the historical
+counts are not a statement that every image is still available locally. Obtain
+fresh matching-source captures for new visual acceptance. Its pinned Safe web-v1.103.0 Storybook
 references use upstream commit `f201c8b220990eaa9a390a27baeb6006f37df1a8`
 and original synthetic fixtures. They remain distinct from genuine hosted Safe
 observations, whose upstream commit is unknown. The original local upstream
