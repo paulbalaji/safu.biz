@@ -12,6 +12,9 @@ Cloudflare secret; Cloudflare and Depot remain on personal accounts.
 - Work in `~/work/safu`. Reuse this checkout and its installed dependencies; do not
   create sibling checkouts or worktrees for routine parallel tasks. Give agents
   disjoint write sets and keep Git operations and shared manifests under one owner.
+- In an explicitly authorized cloud development session, use its provided Safu
+  checkout as the canonical workspace instead of requiring the local home path.
+  Apply the same single-checkout, ownership and cleanup rules there.
 - If isolation genuinely requires a temporary worktree, record its path, branch
   and owner. Remove it when merged, abandoned or no longer needed, before handing
   off the task. Preserve uncommitted, untracked and ignored work and recovery refs

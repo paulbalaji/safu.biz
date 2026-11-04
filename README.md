@@ -16,6 +16,8 @@ Use `~/work/safu` as the working checkout. Clone only for initial setup; routine
 work and parallel agents reuse this directory. Temporary worktrees and generated
 campaign artifacts must be cleaned up when their task ends; see
 [workspace and cleanup rules](AGENTS.md#workspace-and-cleanup).
+An authorized cloud session uses its provided repository checkout instead of this
+local path; see [cloud continuation](docs/WORKLIST.md#fresh-cloud-session).
 
 ```sh
 git clone git@github.com:paulbalaji/safu.biz.git ~/work/safu

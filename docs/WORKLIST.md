@@ -1,10 +1,29 @@
 # Product worklist
 
-Updated 2026-10-30. This is the working backlog, not a list of shipped promises.
+Updated 2026-11-04. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
 ## Next milestone and execution order
+
+### Fresh cloud session
+
+Start from the latest `origin/main` of `paulbalaji/safu.biz`, read `AGENTS.md`,
+`README.md` and `docs/STATE.md`, then follow the three tracks below. The continuation
+plan is in these tracked documents; no local branch, private handoff, archived
+draft, `.git/maintenance` file or historical screenshot collection is required.
+The earlier instruction to preserve two unpushed documentation commits describes
+the pre-handoff state, not work to repeat after this plan reaches main.
+
+Use the cloud session's provided checkout as its canonical workspace. Install the
+pinned tools and dependencies using the README commands; an existing local install
+or prior local checks do not establish cloud readiness. Recreate current-source
+references only as their consumers need them. Explicitly identify unavailable
+provider/account context, deployment access or physical-device participation and
+continue independent owned-chain work. Do not substitute Hyperlane credentials,
+private operational data or another account for missing personal-project access.
+
+### Milestone
 
 Make the complete transaction journey consistent and current, then qualify real
 wallet approval, execution, the Safe outcome and destination receipt, and recovery
