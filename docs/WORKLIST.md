@@ -49,10 +49,12 @@ other tracks investigate freshness and the normal SDK flow.
       the return from Review. Reuse `pnpm app:safe-extensions`,
       `pnpm app:safe-governance` and `pnpm app:account-workspace`. The extensions
       consumer currently has 56 contexts across fourteen modes, two engines and
-      390/1280 px; missing expanded-partial and unavailable captures are the first
-      camera gaps. Preserve existing actions, request limits, focus and refusal
-      behavior when adding observations. Proposed extra captures are not yet
-      integrated or qualified.
+      390/1280 px. Expanded-partial and unavailable captures now have fresh
+      dark/light coverage, and independent review qualified the editor Cancel
+      focus correction and return from Review; see the dated route acceptance
+      record. Preserve existing actions, request limits, focus and refusal
+      behavior. Complete the release gates before closing this item; separately
+      qualify WebKit focus after the extensions Refresh action.
 - [ ] Continue Queue/History/detail continuity: closed and expanded transaction
       headers, incoming rows, long recipients/amounts, audit/raw disclosures and
       execution/rejection outcomes. Reuse the activity, activity-details,
@@ -101,7 +103,11 @@ request to add polling blindly or promise complete indexed history.
 - [ ] Qualify the upstream ordinary Send path, including SDK transaction creation
       and complete Review/footer behavior, against an owned Safe. Unmodified
       browser SDK initialization and selected Review/Data/Hashes evidence do not
-      complete this gate. Include mobile after the normal desktop path works.
+      complete this gate. The 4 November client campaign reached genuine desktop
+      creation and Review/footer with an owned oracle and controlled gateway;
+      narrow Review was inspected after desktop. A full mobile creation journey,
+      clean-console coverage and genuine gateway/security services remain open;
+      see [scope and findings](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026).
 - [ ] Extend API Kit/REST behavior only for an actual consumer contract: serialized
       fields, statuses/refusals, restart, retries and supported reads. The owned
       post-commit response-loss case already passed in #283. Pending/history,

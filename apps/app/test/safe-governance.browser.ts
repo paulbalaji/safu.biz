@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium, webkit, type BrowserContext, type Page } from "playwright";
+import { chromium, webkit, type BrowserContext, type Locator, type Page } from "playwright";
 import {
   browserSimulationRequestSchema,
   createSafeGovernancePlan,
@@ -361,6 +361,21 @@ async function selectRemoval(page: Page) {
   assert.equal(await page.getByTestId("governance-threshold").inputValue(), "2");
 }
 
+async function assertCancelRestoresTriggerFocus(page: Page, trigger: Locator) {
+  await trigger.focus();
+  await trigger.press("Enter");
+  assert.equal(
+    await page.locator(".owner-policy-editor h4").evaluate((element) => element.matches(":focus")),
+    true,
+  );
+  await page.keyboard.press("Tab");
+  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+  assert.equal(await cancel.evaluate((element) => element.matches(":focus")), true);
+  await cancel.press("Enter");
+  assert.equal(await page.locator(".owner-policy-editor").count(), 0);
+  assert.equal(await trigger.evaluate((element) => element.matches(":focus")), true);
+}
+
 async function reviewCurrent(page: Page) {
   await selectRemoval(page);
   await page.getByTestId("review-governance").click();
@@ -524,12 +539,34 @@ try {
       const { page, control } = await start(context, alice.address);
       assert.deepEqual(control.walletCalls, [], "Passive Settings makes no wallet request");
       const passive = legacyCallCount(control);
+      const passiveCounts = { ...control.counts };
+      const ownerRow = page.locator(".owners-list > li").filter({ hasText: carol.address });
+      await assertCancelRestoresTriggerFocus(
+        page,
+        page.getByRole("button", { name: "Add owner", exact: true }),
+      );
+      await assertCancelRestoresTriggerFocus(
+        page,
+        ownerRow.getByRole("button", { name: "Replace", exact: true }),
+      );
+      await assertCancelRestoresTriggerFocus(
+        page,
+        ownerRow.getByRole("button", { name: "Remove", exact: true }),
+      );
+      await assertCancelRestoresTriggerFocus(
+        page,
+        page.getByRole("button", { name: "Change threshold", exact: true }),
+      );
+      assert.equal(legacyCallCount(control), passive, "Editor cancellation adds no network reads");
+      assert.deepEqual(control.counts, passiveCounts, "Editor cancellation adds no API requests");
+      assert.deepEqual(control.walletCalls, [], "Editor cancellation makes no wallet request");
       await page.getByRole("button", { name: "Add owner", exact: true }).click();
       await page.getByTestId("governance-contact-picker").click();
       await page.getByTestId("contact-picker-option").filter({ hasText: "Dora" }).click();
       assert.equal(await page.getByTestId("governance-owner-address").inputValue(), dora.address);
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
       assert.equal(legacyCallCount(control), passive, "Editing and contacts add no network reads");
+      assert.deepEqual(control.counts, passiveCounts, "Editing and contacts add no API requests");
 
       await selectRemoval(page);
       const gate = deferredGate("/api/proposal/inspect", 1);

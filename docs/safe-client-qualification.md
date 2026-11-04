@@ -18,6 +18,58 @@ disabled Native/API gates after source/main CI and immutable qualification. Its
 dated local results are recorded separately at the end. Earlier 501 observations
 retain their original scope; the current scoped info contract returns 200.
 
+## Owned ordinary Send client — 4 November 2026
+
+The pristine upstream web app at
+`6d27e4e97135b4012933af5c442c15720025cb27`, Node 24.14.0, Yarn 4.14.1 and its
+unmodified Protocol Kit 8.0.7 completed the normal URL-Safe desktop journey:
+New transaction → Send tokens → native recipient/amount → Next → confirmation →
+Continue → Review details. Actual SDK creation supplied the transaction; neither
+the SDK nor Review/footer components were replaced. Data, JSON, domain/message
+hashes and the Back/Sign footer were inspected. A subsequent 390 px resize
+qualified the settled Review layout, not a fresh mobile creation journey.
+
+This is **client behavior with controlled loopback gateway transport**, not a
+genuine CGW or Safu REST compatibility claim. Gateway Safe state, balances and
+nonce came from the owned chain. Its native preview decoded the actual four-field
+SDK POST, refused other shapes, and supplied no simulation/security success.
+Checks visibly remained unavailable and required the real UI acknowledgment.
+Sign was not activated. No signing or submission wallet method occurred.
+
+Anvil chain 31337 hosted official Safe 1.5.0 at
+`0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512`, three public local test owners,
+threshold 2, nonce 0 and 1 ETH. Safe/proxy runtime hashes matched the pinned
+artifacts. The official chain-specific singleton factory transaction and genuine
+zero-salt CREATE2 deployments supplied canonical MultiSend/MultiSendCallOnly;
+their runtime hashes matched the upstream deployment metadata. No bytecode or
+storage overrides, alternative SDK addresses or public fork were used.
+
+An independent comparison passed all ten captured SDK fields against displayed
+JSON and Safu Core, then called the deployed Safe's `getTransactionHash` at block 8. The native CALL sends `10000000000000000` wei to
+`0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65`, with empty calldata, nonce 0 and
+zero gas/refund fields. Core, displayed SDK and contract hash agree:
+`0xcb05c81c167b01c76c008fef3b04bcf2125a7afc82d1073acecde34f976684dd`.
+Domain and message hashes also agree independently. Current owners, threshold,
+nonce, balance and official runtimes were rechecked; no Safe execution occurred.
+
+Limits and retained findings:
+
+- Desktop Data clips the long recipient; full JSON and confirmation show it.
+- Twenty-four captured 404s were controlled gateway discovery, relay and analysis
+  routes. Follow-up responses explicitly reported unavailable fixture endpoints.
+- Twenty-nine malformed resource failures named the literal truncated URL
+  `data:image/svg+xml;base64,P...`; they did not reproduce on reload. Later DOM
+  images had complete, loaded data URIs, so the truncation's origin is unresolved.
+- A Base UI button warning, caught `masterCopies.map` fixture-shape error and
+  development HMR warnings remain recorded. No uncaught page exception occurred;
+  this is not clean-console or full upstream-app qualification.
+- No genuine gateway completeness, security analysis, simulation, signatures,
+  execution, public network, physical wallet or device acceptance is established.
+
+Initial schema/route and missing-auxiliary failures are distinct from the eventual
+successful client journey. Native/API/publisher activation remains disabled; this
+evidence does not warrant expanding REST endpoints or supported operations.
+
 ## Consumer contract matrix
 
 This table describes the implementation deployed in #234. Both Native/API gates

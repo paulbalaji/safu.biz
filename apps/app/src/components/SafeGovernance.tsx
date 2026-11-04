@@ -30,12 +30,14 @@ export function SafeGovernance({
   const [error, setError] = useState<string>();
   const [reviewing, setReviewing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (editor) heading.current?.focus();
   }, [editor]);
 
-  function open(next: Editor) {
+  function open(next: Editor, button: HTMLButtonElement) {
+    trigger.current = button;
     setEditor(next);
     setAddress("");
     setThreshold(
@@ -103,7 +105,7 @@ export function SafeGovernance({
                 type="button"
                 className="text-button"
                 disabled={disabled}
-                onClick={() => open({ kind: "replace_owner", owner })}
+                onClick={(event) => open({ kind: "replace_owner", owner }, event.currentTarget)}
               >
                 Replace
               </button>
@@ -111,7 +113,7 @@ export function SafeGovernance({
                 type="button"
                 className="text-button"
                 disabled={disabled || state.owners.length === 1}
-                onClick={() => open({ kind: "remove_owner", owner })}
+                onClick={(event) => open({ kind: "remove_owner", owner }, event.currentTarget)}
               >
                 Remove
               </button>
@@ -124,7 +126,7 @@ export function SafeGovernance({
           type="button"
           className="button button-light"
           disabled={disabled}
-          onClick={() => open({ kind: "add_owner" })}
+          onClick={(event) => open({ kind: "add_owner" }, event.currentTarget)}
         >
           Add owner
         </button>
@@ -132,7 +134,7 @@ export function SafeGovernance({
           type="button"
           className="text-button"
           disabled={disabled}
-          onClick={() => open({ kind: "change_threshold" })}
+          onClick={(event) => open({ kind: "change_threshold" }, event.currentTarget)}
         >
           Change threshold
         </button>
@@ -153,7 +155,10 @@ export function SafeGovernance({
               type="button"
               className="text-button"
               disabled={reviewing}
-              onClick={() => setEditor(undefined)}
+              onClick={() => {
+                setEditor(undefined);
+                trigger.current?.focus();
+              }}
             >
               Cancel
             </button>

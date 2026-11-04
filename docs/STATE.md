@@ -1,12 +1,18 @@
 # Implementation state
 
-Updated 30 October 2026. This page describes supported behavior, the deployed
+Updated 4 November 2026. This page describes supported behavior, the deployed
 release and remaining gates. The current release table records observations from
 28 October; this documentation update is not a fresh deployment or provider
 readback. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
 for supported commands.
+
+The latest local Settings and owned upstream Send evidence is recorded in the
+[route acceptance record](safe-route-parity/next-acceptance.md#settings-observation-and-editor-return--4-november-2026)
+and [client qualification](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026).
+Those observations do not update the release table or establish deployment,
+live-account comparison, signing or public-chain outcome evidence.
 
 ## Release and evidence
 
@@ -2277,9 +2283,12 @@ A separate owned-chain browser qualification initialized unmodified Protocol Kit
 8.0.7 inside the upstream SafeScope and selected Review component. Core, the
 browser SDK and the official Safe 1.5.0 oracle agreed on the unsigned transaction
 hash. Two desktop light-theme captures covered the Data and Hashes views, with
-independent review. This is selected-component evidence: SDK transaction creation
-and the ordinary Send flow remain unqualified, as do mobile layout, the full
-footer/Continue area and physical wallets. The captures are partial; three
+independent review. This was selected-component evidence: SDK transaction creation
+and ordinary Send were not qualified by that campaign. The later
+[4 November client campaign](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026)
+adds genuine desktop SDK creation and complete Review/footer with controlled
+gateway transport; it does not qualify a full mobile journey or physical wallets.
+The original two selected-component captures remain partial; three
 non-required console errors remain recorded separately from the successful
 required checks. No approval or execution occurred.
 

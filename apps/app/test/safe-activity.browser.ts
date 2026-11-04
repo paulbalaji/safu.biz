@@ -571,33 +571,42 @@ async function frames(page: Page) {
   );
 }
 async function importFeedbackPresentation(control: Locator, quiet: boolean) {
-  if (quiet) {
-    await control
-      .getByText("Transaction import checks finished. Each category shows what was available.", {
-        exact: true,
-      })
-      .waitFor({ timeout: 10_000 });
-    await control
-      .locator('[data-testid="cancel-activity-import"], [data-testid="continue-activity-import"]')
-      .waitFor({ state: "detached", timeout: 10_000 });
-    await frames(control.page());
-  }
-  const state = await control.evaluate((node) => {
-    const style = getComputedStyle(node),
-      box = node.getBoundingClientRect();
-    return {
-      text: node.textContent?.trim(),
-      role: node.getAttribute("role"),
-      hidden: node.closest('[hidden],[aria-hidden="true"]') !== null,
-      position: style.position,
-      width: box.width,
-      height: box.height,
-      overflow: style.overflow,
-      clipPath: style.clipPath,
-      display: style.display,
-      visibility: style.visibility,
-    };
-  });
+  const testId = await control.getAttribute("data-testid");
+  assert.ok(testId);
+  const snapshot = await control.page().waitForFunction(
+    ({ testId: locatorTestId, quiet: expectQuiet }) => {
+      const node = document.querySelector(`[data-testid="${locatorTestId}"]`);
+      if (!node) return false;
+      const text = node.textContent?.trim();
+      if (
+        expectQuiet &&
+        (text !== "Transaction import checks finished. Each category shows what was available." ||
+          node.querySelector(
+            '[data-testid="cancel-activity-import"], [data-testid="continue-activity-import"]',
+          ))
+      )
+        return false;
+      const style = getComputedStyle(node),
+        box = node.getBoundingClientRect();
+      return {
+        text,
+        role: node.getAttribute("role"),
+        hidden: node.closest('[hidden],[aria-hidden="true"]') !== null,
+        position: style.position,
+        width: box.width,
+        height: box.height,
+        overflow: style.overflow,
+        clipPath: style.clipPath,
+        display: style.display,
+        visibility: style.visibility,
+      };
+    },
+    { testId, quiet },
+    { timeout: 10_000 },
+  );
+  const state = await snapshot.jsonValue();
+  await snapshot.dispose();
+  assert.ok(state);
   assert.ok(state.role === "status" || state.role === "alert");
   assert.equal(state.hidden, false);
   assert.notEqual(state.display, "none");
