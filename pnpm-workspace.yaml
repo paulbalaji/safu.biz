@@ -21,8 +21,12 @@ allowBuilds:
   esbuild: true
   workerd: true
 
-# Preserve the official compiler while fixing its temporary-file dependency.
+# Preserve the official compiler while fixing its support dependencies.
 overrides:
   solc@0.7.6>tmp: 0.2.7
+  solc@0.7.6>follow-redirects: 1.16.2
+  # The compiler CLI uses APIs retained by fs-extra 11. Remove its old glob chain
+  # rather than forcing an incompatible minimatch major beneath glob 7.
+  solc@0.7.6>fs-extra: 11.4.1
   # AJV permits this patched URI parser within its existing dependency range.
   ajv@8.20.0>fast-uri: 3.1.9

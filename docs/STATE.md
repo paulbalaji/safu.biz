@@ -1,7 +1,9 @@
 # Implementation state
 
-Updated 28 October 2026. This page describes supported behavior, the deployed
-release and remaining gates. The [implementation history](STATE-HISTORY.md)
+Updated 30 October 2026. This page describes supported behavior, the deployed
+release and remaining gates. The current release table records observations from
+28 October; this documentation update is not a fresh deployment or provider
+readback. The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
 for supported commands.
@@ -10,10 +12,30 @@ for supported commands.
 
 | Surface     | Current verified state                                                                                                                                                                                                       |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #284](https://github.com/paulbalaji/safu.biz/pull/284), source `c54079e7c8464dc72b21bb011de42de0757c433c`, main `edb7b6d9a924b36644dfb77d07c782fc868afa41`; all sixteen PR and sixteen distinct main checks passed.      |
+| CI baseline | [PR #285](https://github.com/paulbalaji/safu.biz/pull/285), source `ee33a425f835868a4cd8806fbdc0ca1d98d28347`, main `80d526e2661cd53a2c708549d8a5143ac7505e01`; all sixteen PR and sixteen distinct main checks passed.      |
 | App         | [PR #284](https://github.com/paulbalaji/safu.biz/pull/284), main `edb7b6d9a924b36644dfb77d07c782fc868afa41`, tree `c60ed8991dd97e8213fbf14d2f0527494bbca30f`, Worker `46669a6c-f939-4241-9ec9-9fe657861033` at 100% traffic. |
 | Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
 | Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #285: pnpm security refresh
+
+pnpm 12.16.1 is pinned consistently across local development, CI and browser-image
+verification. Only the package-manager lock document changed; the ordinary
+workspace dependency document is byte-for-byte unchanged. The strict twenty-four-hour
+release-age policy remains in force.
+
+Required checks, 5,238 Vitest tests, 208 Foundry tests and all ten build tasks
+passed without cached test or build tasks. Browser-image verification tests, the
+owned local Core/CLI demo, package archives and automatic manager selection passed.
+The npm audit reported zero advisories in its 591-package graph; this does not
+establish a Cargo audit or provenance attestation. Earlier cached tests and the
+temporary runner flag conflict remain separate evidence.
+
+All sixteen source and sixteen distinct main CI checks passed. The forced merged
+build matched all 731 qualified source entries and all 306 runtime bodies.
+Runtime bodies remain byte-for-byte equal closed #284. No App or Marketing
+deployment, fresh provider readback or activation was performed. Existing browser,
+device and Safe-authority limits remain unchanged.
 
 ### Closed release #284: stable Receive feedback
 
@@ -2247,10 +2269,19 @@ two and nonce zero were preserved. Five synthetic-key setup transactions precede
 the existing request and work limits. No Safe approvals or execution occurred.
 Independent saved-data arithmetic and operational review passed; all six named
 process identities/groups were absent and three used copies were disabled. This
-qualifies the local Node prerequisite only. Genuine browser SafeScope/hash/media
-captures, broader compatibility and production activation remain separate. Earlier
-startup failures remain failed; a measured Anvil-targeted listener delay supports
-the clamped per-probe correction without establishing its cause.
+qualifies the local Node prerequisite only. Earlier startup failures remain failed;
+a measured Anvil-targeted listener delay supports the clamped per-probe correction
+without establishing its cause.
+
+A separate owned-chain browser qualification initialized unmodified Protocol Kit
+8.0.7 inside the upstream SafeScope and selected Review component. Core, the
+browser SDK and the official Safe 1.5.0 oracle agreed on the unsigned transaction
+hash. Two desktop light-theme captures covered the Data and Hashes views, with
+independent review. This is selected-component evidence: SDK transaction creation
+and the ordinary Send flow remain unqualified, as do mobile layout, the full
+footer/Continue area and physical wallets. The captures are partial; three
+non-required console errors remain recorded separately from the successful
+required checks. No approval or execution occurred.
 
 The coordinator has no Safe owner or module authority. Shared-core validation,
 exact fields, current chain/account/nonce/quorum/runtime checks, simulation and
@@ -2329,6 +2360,12 @@ functional evidence alone does not qualify native writes, publication or diagnos
 activation.
 
 ## Remaining gates
+
+The next milestone is a complete, current transaction journey: discover and review
+the proposal, approve with a real wallet, execute, verify the Safe outcome and
+destination receipt, and recover without the Safu domain. The ordered
+[three-track worklist](WORKLIST.md#next-milestone-and-execution-order) separates
+product work from the later device and public-chain acceptance gates.
 
 - Continue paired Safe/Safu screenshot and interaction review across remaining
   routes, dialogs, widths, themes and failures. The
