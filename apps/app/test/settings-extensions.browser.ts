@@ -9,6 +9,10 @@ import { unsupportedTokenDiscoveryFixture } from "./safe-import-fixture.js";
 
 const dist = resolve(import.meta.dirname, "../dist");
 const output = process.env.SAFU_SETTINGS_REPORT ?? "/tmp/safu-settings-extensions-browser";
+const requestedTheme = process.env.SAFU_SETTINGS_THEME;
+if (requestedTheme !== undefined && requestedTheme !== "light")
+  throw new Error("SAFU_SETTINGS_THEME must be light when set");
+const theme = requestedTheme ?? "dark";
 const now = Date.parse("2026-10-18T05:00:00Z");
 const scope = { chainId: 1, safe: "0x1111111111111111111111111111111111111111" } as const;
 const secondScope = { chainId: 1, safe: "0x3333333333333333333333333333333333333333" } as const;
@@ -210,8 +214,9 @@ try {
               ),
             );
             await context.addInitScript(
-              ({ fixtureOrigin, accounts: saved, activity, hidden }) => {
+              ({ fixtureOrigin, accounts: saved, activity, hidden, theme: seededTheme }) => {
                 if (location.origin !== fixtureOrigin) return;
+                localStorage.setItem("safu.theme", seededTheme);
                 localStorage.setItem(
                   "safu.saved-safes.v1",
                   JSON.stringify({
@@ -246,7 +251,7 @@ try {
                   },
                 });
               },
-              { fixtureOrigin: origin, accounts, activity: pages, hidden: false },
+              { fixtureOrigin: origin, accounts, activity: pages, hidden: false, theme },
             );
             const page = await context.newPage();
             page.setDefaultTimeout(8000);
@@ -371,6 +376,7 @@ try {
               (request) => new URL(request.url()).pathname === "/api/safe-extensions",
             );
             await page.goto(origin + (mode === "overview" ? base : `${base}/settings`));
+            assert.equal(await page.locator("html").getAttribute("data-theme"), theme);
             await page.getByTestId("safe-context").waitFor();
             await settle(page);
             assert.equal(
@@ -491,7 +497,14 @@ try {
                 await summary.focus();
                 await summary.press("Enter");
                 assert.equal(await panel.locator("li").count(), 16);
+                await page.evaluate(() => document.fonts.ready.then(() => undefined));
+                await settle(page);
+                await page.screenshot({
+                  path: resolve(output, `${engine.name()}-${width}-${mode}-expanded.png`),
+                  fullPage: true,
+                });
                 await summary.press("Enter");
+                assert.equal(await summary.evaluate((element) => element.matches(":focus")), true);
                 assert.equal(await panel.getByText("Unavailable", { exact: true }).count(), 1);
               }
               if (mode === "complete") {
@@ -536,10 +549,14 @@ try {
               () => document.documentElement.scrollWidth > innerWidth,
             );
             assert.equal(overflow, false);
-            if (mode === "complete" || mode === "partial")
+            if (mode === "complete" || mode === "partial" || mode === "unavailable") {
+              await page.evaluate(() => document.fonts.ready.then(() => undefined));
+              await settle(page);
               await page.screenshot({
                 path: resolve(output, `${engine.name()}-${width}-${mode}.png`),
+                fullPage: true,
               });
+            }
             assert.equal(extensionReads, mode.startsWith("held-") || mode === "complete" ? 2 : 1);
             assert.deepEqual(wallet, []);
             assert.deepEqual(external, []);
@@ -586,7 +603,7 @@ try {
   }, Promise.resolve());
   await writeFile(
     resolve(output, "report.json"),
-    JSON.stringify({ contexts: reports.length, reports }, null, 2) + "\n",
+    JSON.stringify({ theme, contexts: reports.length, reports }, null, 2) + "\n",
   );
   console.log(
     JSON.stringify({

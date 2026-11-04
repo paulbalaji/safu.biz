@@ -431,3 +431,71 @@ and Cancel actions. It does not qualify physical-device fit, accessibility,
 actual CSV import or a complete workflow. Safe CSV and Safu browser-data JSON
 remain different formats. The frozen 501-image atlas and its 26-page /
 13-workflow gaps remain unchanged.
+
+## Settings observation and editor return — 4 November 2026
+
+Fresh cloud captures extend the existing Settings consumer with expanded partial
+modules and unavailable observations. Each dark/light campaign keeps the original
+56 contexts: fourteen modes, Chromium/WebKit and 390/1280 px. Fonts and layout
+settle before capture; the report records the selected theme. Run
+`SAFU_SETTINGS_REPORT=<absolute-output-directory> pnpm app:safe-extensions`, adding
+`SAFU_SETTINGS_THEME=light` for the light campaign. Existing request budgets,
+stale-response refusals and wallet absence remain asserted.
+
+Independent keyboard review reproduced lost focus on Cancel in all four owner
+policy editors. Cancel now returns focus to the exact originating Add, Replace,
+Remove or Change threshold button. The existing governance consumer covers that
+keyboard path and checks that opening/cancelling editors adds no API or wallet
+requests. Authoring, fresh admission, signing and execution remain separate.
+
+The post-fix built app passed independent interaction review in twelve contexts:
+both engines, both themes and 1280/390/320 px. All 48 Cancel cases restored the
+exact opener, visible keyboard focus and subsequent Tab order, without API or
+wallet work. A representative Review return reached Settings, focused its H1,
+closed the editor and retained threshold 2/3 and nonce 7. Actual narrow scrolling
+in Chromium and WebKit reached the last of sixteen observed module addresses
+above the fixed navigation; a full-page screenshot's fixed navigation position
+alone is not evidence of occlusion. No module-list layout change was necessary.
+
+Source/build provenance: base `61d0a826fc1cac6892049d246fb7cbd62617cb1d` plus this
+Settings change; `SafeGovernance.tsx` SHA-256
+`a1151cbe23bcaac0af41443a781b29cf2f30e9955413c96b34c3a161c01915a1`, built JavaScript
+`d1d5ea7c94b29e8c5bd4b52867acbcf63d4c99b37f3aa89857e87fa747272151` and CSS
+`a4d6252d49cd3f0e8ae2696e04d7e4a7962b32b03ef23fe543efca2e0433d8f6`.
+These are synthetic Safu observations, not fresh matching-source upstream
+captures, public-chain proof or physical-wallet acceptance. The historical atlas
+and its workflow gaps are unchanged. Separate follow-up: WebKit Refresh was
+observed to leave focus on the body after disabling its trigger, while subsequent
+Tab reached Observation details; that unchanged behavior is outside this Cancel
+fix and needs its own qualification.
+
+### Activity continuity and freshness scope
+
+Fresh built-app consumers cover Queue/History, transaction details, on-chain
+rejection authoring and automatic execution preparation. Independent review of
+populated desktop/narrow captures preserved the distinction between reported
+History, checked Safe outcomes, current quorum and execution readiness. Expanded
+incoming rows keep exact units, raw fields and source qualifications separate.
+Dark/light account-workspace and execution captures were reviewed; this is not
+complete matching-source upstream parity or an exhaustive both-theme activity
+journey. Populated light-theme activity and WebKit Refresh focus remain useful
+next review targets.
+
+One supplementary WebKit activity run stopped when a new import began between
+waiting for completion and reading its presentation. The fixture now captures
+the completion condition and geometry in one bounded browser evaluation, retaining
+all text, action-absence, accessibility and geometry assertions. The failed run
+is not counted as completed evidence; no polling or App state behavior changed.
+Both complete Chromium and WebKit activity campaigns subsequently passed with the
+atomic presentation snapshot.
+
+Fresh controlled-browser regressions passed fifty visible-queue contexts,
+thirty-two incoming contexts and four preflight contexts. Twenty-eight automatic
+execution cases passed without automatic signing/submission. Separately, the
+owned Anvil/Worker post-execution history profile passed with five source calls
+and ninety Worker RPC calls: actual local execution was checked before a fresh
+history source witness. The imported History row remains a source claim, not a
+receipt or an upstream-index completeness guarantee. No authorized live Safe was
+supplied, so no live Pending/History discrepancy comparison was performed. No
+cadence, capacity, cancellation, request-budget or current-authorization policy
+was changed on the strength of these fixtures.
