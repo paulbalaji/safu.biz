@@ -577,6 +577,14 @@ jobs:
         env:
           SAFU_CI_MEMORY_DIAGNOSTICS: "1"
         run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-visible-queue-refresh.json" pnpm app:visible-queue-refresh
+      - name: Refresh loaded Pending windows in Chromium and WebKit
+        env:
+          SAFU_VISIBLE_QUEUE_WINDOW_REFRESH: "1"
+        run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-queue-window.json" pnpm app:visible-queue-refresh
+      - name: Catch up displaced Pending rows in Chromium and WebKit
+        env:
+          SAFU_VISIBLE_QUEUE_WINDOW_CATCH_UP: "1"
+        run: SAFU_VISIBLE_REFRESH_REPORT="$RUNNER_TEMP/safu-queue-window-catch-up.json" pnpm app:visible-queue-refresh
       - name: Discover History bursts in Chromium and WebKit
         env:
           SAFU_VISIBLE_HISTORY_DISCOVERY: "1"
