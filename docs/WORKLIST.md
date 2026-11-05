@@ -105,14 +105,13 @@ request to add polling blindly or promise complete indexed history.
 
 ### 3. Genuine SDK and REST compatibility
 
-- [ ] Qualify the upstream ordinary Send path, including SDK transaction creation
-      and complete Review/footer behavior, against an owned Safe. Unmodified
-      browser SDK initialization and selected Review/Data/Hashes evidence do not
-      complete this gate. The 4 November client campaign reached genuine desktop
-      creation and Review/footer with an owned oracle and controlled gateway;
-      narrow Review was inspected after desktop. A full mobile creation journey,
-      clean-console coverage and genuine gateway/security services remain open;
-      see [scope and findings](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026).
+- [x] Qualify the owned upstream ordinary Send client, including genuine SDK
+      creation and complete Review/footer behavior. Desktop creation passed on
+      4 November; fresh 390 px Chromium/headless WebKit creation and independent
+      ten-field/domain/message/Safe oracle comparisons passed on 5 November.
+      This closes only the controlled-gateway client journey, not clean-console,
+      genuine gateway/security services, touch or assistive-technology acceptance;
+      see [scope and findings](safe-client-qualification.md#fresh-narrow-ordinary-send-client--5-november-2026).
 - [ ] Extend API Kit/REST behavior only for an actual consumer contract: serialized
       fields, statuses/refusals, restart, retries and supported reads. The owned
       post-commit response-loss case already passed in #283. Pending/history,

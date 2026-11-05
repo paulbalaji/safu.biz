@@ -18,6 +18,64 @@ disabled Native/API gates after source/main CI and immutable qualification. Its
 dated local results are recorded separately at the end. Earlier 501 observations
 retain their original scope; the current scoped info contract returns 200.
 
+## Fresh narrow ordinary Send client — 5 November 2026
+
+Fresh 390 × 844 Chromium and headless WebKit contexts completed the normal
+New transaction → Send tokens → recipient/amount → Next → risk acknowledgment →
+Continue → Review journey. Actual SDK creation supplied all ten fields; Data,
+complete JSON, domain/message/Safe hashes and the reachable Back/Sign footer were
+inspected. This is a creation journey from a narrow initial viewport, not the
+desktop-resize evidence below. Sign was never activated.
+
+The public upstream revision remains
+`6d27e4e97135b4012933af5c442c15720025cb27`, with Node 24.14.0, Yarn 4.14.1 and
+unmodified Protocol Kit 8.0.7. Source, SDK and Review components were not patched.
+The owned Safe and canonical auxiliary deployments used the same official-artifact
+recipe as the desktop campaign below, without bytecode/storage overrides or a
+public fork. Each context started with three local test owners, threshold 2,
+nonce 0 and 1 ETH on chain 31337. Gateway transport remained controlled loopback,
+with chain-derived Safe/balance/nonce observations and a strictly scoped native
+preview of the actual SDK request. No simulation or security success was invented;
+unavailable checks and their real acknowledgment remained visible.
+
+Independent comparisons of each engine's frozen capture passed all ten SDK fields
+against displayed JSON and Safu Core. Domain/message hashes agreed, and the deployed
+Safe's `getTransactionHash` at owned block 8 matched Core and displayed SDK hash:
+`0xcb05c81c167b01c76c008fef3b04bcf2125a7afc82d1073acecde34f976684dd`.
+Both transactions were the native CALL described below: exact recipient,
+`10000000000000000` wei, empty calldata, nonce 0 and zero gas/refund fields.
+Current owners, threshold, nonce, balance and official Safe/proxy runtime hashes
+were rechecked. No signature, submission or Safe execution occurred.
+
+Scope and retained findings:
+
+- The corrected contexts had no uncaught page exceptions. Controlled unavailable
+  gateway/security routes, blocked external resources and development diagnostics
+  remain; this is not clean-console or genuine gateway-service qualification.
+- Initial Chromium exceptions were traced through the actual debugger script to
+  Playwright 1.63's `serviceWorkers: 'block'` injection accessing
+  `navigator.serviceWorker` in sandboxed frames. A harness-only prototype-level
+  registration refusal replaced that injection, with network/signing guards
+  retained, before repeating the complete fresh flow. The failed run is not
+  passing evidence.
+- WebKit's initial native `navigator.language = 'C'` caused an upstream
+  `Intl.NumberFormat` RangeError. A fresh native `en-US` context corrected the test
+  environment. A headed attempt resized by the window manager to 1280 px was
+  rejected as narrow evidence. The qualified run is headless WebKit at actual
+  390 px from initial navigation, not physical Safari or a device test.
+- Mobile WebKit did not support the automation mouse-wheel operation. Actual
+  PageDown/Arrow key scrolling exposed the content and footer; touch scrolling
+  remains untested.
+- The upstream risk acknowledgment's exposed checkbox had no accessible name in
+  WebKit: the visible label targeted the hidden input rather than its role-bearing
+  span. Clicking the sole exposed control completed the real acknowledgment, but
+  that does not qualify its assistive-technology labeling.
+
+This closes only the owned narrow client-creation gap. Genuine gateway/security
+services, signing, execution, destination receipts, physical wallets and public
+networks remain separate. It establishes no additional Safu REST endpoints or
+base-URL compatibility. Native/API/publisher activation remains disabled.
+
 ## Owned ordinary Send client — 4 November 2026
 
 The pristine upstream web app at

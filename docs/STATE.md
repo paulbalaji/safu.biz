@@ -10,7 +10,7 @@ for supported commands.
 
 The latest local Settings and owned upstream Send evidence is recorded in the
 [route acceptance record](safe-route-parity/next-acceptance.md#settings-refresh-and-populated-activity--5-november-2026)
-and [client qualification](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026).
+and [client qualification](safe-client-qualification.md#fresh-narrow-ordinary-send-client--5-november-2026).
 Local UI/client observations and live shell readback remain distinct from
 signing, Safe execution and public-chain destination outcome evidence.
 
@@ -56,7 +56,8 @@ all 21 requests were GETs and the only API request was `/api/chains`. The option
 Cloudflare analytics beacon remains CSP-blocked; console cleanliness is not
 claimed. No account read, wallet connection, signature or submission occurred.
 Native/API/publisher/diagnostic activation remains off. Physical-wallet/public-chain
-acceptance and full mobile upstream Send creation remain separate gates.
+acceptance remains separate. Subsequent owned narrow-client creation evidence is
+linked above; it is not part of this live-shell smoke or a new deployment.
 
 ### Closed release #287 and test qualification #288
 
