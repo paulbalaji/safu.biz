@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-11-04. This is the working backlog, not a list of shipped promises.
+Updated 2026-11-05. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -84,10 +84,15 @@ and capture scope, then deliver coherent fixes through the release gates.
 
 ### 2. Queue and History freshness
 
-- [ ] Compare an explicitly selected live account's Pending and History with Safe,
+- [x] Compare an explicitly selected live account's Pending and History with Safe,
       accounting for each differing hash, nonce, outcome and observation time.
       Record source omissions and bounded-window gaps separately from App bugs;
       do not put private account data in source fixtures or public docs.
+      The 5 November public Ethereum AW comparison covers active Queue, retained
+      stale nonce 90 and executed source records 115/114. Ten fields and Core hashes
+      agree; history remains partial and outcomes source-reported. Desktop Chromium
+      and resized 390 px captures are not fresh-mobile, physical-wallet, independent
+      receipt or destination proof. See the [dated evidence and limitations](safe-route-parity/next-acceptance.md#live-ethereum-aw-pending-and-history--5-november-2026).
 - [ ] Exercise execution followed by refresh, background-tab return, reconnect,
       account switching, competing tabs, failed refresh and a burst beyond the
       current window. Reuse `pnpm app:visible-queue-refresh`,

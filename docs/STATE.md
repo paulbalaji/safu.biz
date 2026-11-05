@@ -14,6 +14,11 @@ and [client qualification](safe-client-qualification.md#fresh-narrow-ordinary-se
 Local UI/client observations and live shell readback remain distinct from
 signing, Safe execution and public-chain destination outcome evidence.
 
+A bounded [live Ethereum AW comparison](safe-route-parity/next-acceptance.md#live-ethereum-aw-pending-and-history--5-november-2026)
+now covers hosted Queue/History, two executed source records and independent
+Core field/hash agreement. It preserves stale-source, incomplete-history and
+source-reported outcome boundaries; no wallet or destination acceptance is implied.
+
 ## Release and evidence
 
 | Surface     | Current verified state                                                                                                                                                                                                                                 |
