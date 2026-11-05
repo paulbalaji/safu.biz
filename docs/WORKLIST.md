@@ -93,7 +93,7 @@ and capture scope, then deliver coherent fixes through the release gates.
       agree; history remains partial and outcomes source-reported. Desktop Chromium
       and resized 390 px captures are not fresh-mobile, physical-wallet, independent
       receipt or destination proof. See the [dated evidence and limitations](safe-route-parity/next-acceptance.md#live-ethereum-aw-pending-and-history--5-november-2026).
-- [ ] Exercise execution followed by refresh, background-tab return, reconnect,
+- [x] Exercise execution followed by refresh, background-tab return, reconnect,
       account switching, competing tabs, failed refresh and a burst beyond the
       current window. Reuse `pnpm app:visible-queue-refresh`,
       `pnpm app:incoming-transfers`, `pnpm app:activity-preflight` and the owned
@@ -106,6 +106,11 @@ and capture scope, then deliver coherent fixes through the release gates.
       preserves both source pages and the failure cooldown before unattended
       Pending/History recovery. Both use controlled API/source fixtures and
       native browser offline transport, not physical-device or live-source proof.
+      The [bounded regression matrix](visible-queue-refresh.md#bounded-freshness-coverage)
+      maps each scenario to its consumer; loaded Pending-window refresh and
+      displaced-row catch-up now join the existing Depot gates. This closes
+      that finite owned/controlled exercise, not complete account history,
+      physical-wallet, public-chain, destination or domain-independent recovery.
 
 Acceptance: stale imports never acquire a fresh/current label after a failed or
 incomplete read; known visible pending rows and consumed nonces reconcile within

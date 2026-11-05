@@ -182,3 +182,25 @@ source observations remain controlled fixtures, elapsed waits use the browser
 clock, and reported execution in History is not independently checked execution
 or destination proof. This does not establish physical connectivity/device or
 live-source behavior.
+
+## Bounded freshness coverage
+
+The selected-account regression matrix is exercised by the existing owned-chain
+and controlled-browser consumers, rather than a claim of complete source history
+or every physical connectivity state:
+
+| Scenario                                                | Consumer and boundary                                                                                                                                                                                                                                                  |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Execution followed by a fresh observation               | `SAFU_SAFE_IMPORT_POST_EXECUTION_HISTORY=1 pnpm app:safe-import-worker` checks owned Anvil execution before importing a controlled source History witness. The source row is not an independent receipt.                                                               |
+| Background return, account switching and competing tabs | The default `pnpm app:visible-queue-refresh` campaign covers scripted visibility/focus transitions, stale-response isolation and cross-tab Web Locks. This is not physical-device background behavior.                                                                 |
+| Failed reads and reconnect                              | The default campaign includes HTTP/partial/job refusals plus native browser offline and reconnect, for both explicit and automatic imports. Original source times, cooldowns and bounded recovery remain separate.                                                     |
+| Loaded Pending prefix and displaced rows                | `SAFU_VISIBLE_QUEUE_WINDOW_REFRESH=1` and `SAFU_VISIBLE_QUEUE_WINDOW_CATCH_UP=1` select the existing focused browser profiles. They check later-page approval candidates, bounded-range non-absence, one-page catch-up growth and preserved ordinary evidence/cursors. |
+| History burst beyond the first page                     | `SAFU_VISIBLE_HISTORY_DISCOVERY=1 pnpm app:visible-queue-refresh` checks continuation through a previous checkpoint, with deadline/quota refusal and explicit incomplete coverage.                                                                                     |
+| Incoming and current-authorization neighbors            | `pnpm app:incoming-transfers` and `pnpm app:activity-preflight` keep transfer observations and fresh signing/execution authorization separate from imported activity.                                                                                                  |
+
+Depot runs both Pending-window profiles in `transactions-3`, alongside the default
+54-case refresh campaign, History discovery and incoming-transfer consumer. The
+owned post-execution profile and activity preflight retain their existing CI jobs.
+No refresh policy, source capacity or runtime behavior changes with these gates.
+Physical-wallet/public-chain execution, destination receipt and domain-independent
+recovery retain their separate acceptance requirements.
