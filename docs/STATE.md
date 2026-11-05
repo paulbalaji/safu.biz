@@ -1,27 +1,72 @@
 # Implementation state
 
-Updated 4 November 2026. This page describes supported behavior, the deployed
-release and remaining gates. The current release table records observations from
-28 October; this documentation update is not a fresh deployment or provider
-readback. The [implementation history](STATE-HISTORY.md)
+Updated 5 November 2026. This page describes supported behavior, the deployed
+release and remaining gates. The current release table records the 5 November
+App deployment and provider readback; Marketing remains unchanged from 28 October.
+The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
 Use the [worklist](WORKLIST.md) for planned work and the [README](../README.md)
 for supported commands.
 
 The latest local Settings and owned upstream Send evidence is recorded in the
-[route acceptance record](safe-route-parity/next-acceptance.md#settings-observation-and-editor-return--4-november-2026)
+[route acceptance record](safe-route-parity/next-acceptance.md#settings-refresh-and-populated-activity--5-november-2026)
 and [client qualification](safe-client-qualification.md#owned-ordinary-send-client--4-november-2026).
-Those observations do not update the release table or establish deployment,
-live-account comparison, signing or public-chain outcome evidence.
+Local UI/client observations and live shell readback remain distinct from
+signing, Safe execution and public-chain destination outcome evidence.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                       |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #285](https://github.com/paulbalaji/safu.biz/pull/285), source `ee33a425f835868a4cd8806fbdc0ca1d98d28347`, main `80d526e2661cd53a2c708549d8a5143ac7505e01`; all sixteen PR and sixteen distinct main checks passed.      |
-| App         | [PR #284](https://github.com/paulbalaji/safu.biz/pull/284), main `edb7b6d9a924b36644dfb77d07c782fc868afa41`, tree `c60ed8991dd97e8213fbf14d2f0527494bbca30f`, Worker `46669a6c-f939-4241-9ec9-9fe657861033` at 100% traffic. |
-| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+| Surface     | Current verified state                                                                                                                                                                                                                                 |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CI baseline | [PR #290](https://github.com/paulbalaji/safu.biz/pull/290), source `12a5f7b554fe48f8fccd0db30590c0a05a191a20`, main `17edfb6689703a0cd12f5c3492f2f415b91e2a33`; all sixteen PR and sixteen distinct main checks passed.                                |
+| App         | [PR #289](https://github.com/paulbalaji/safu.biz/pull/289) with the #290 test repair, main `17edfb6689703a0cd12f5c3492f2f415b91e2a33`, tree `5068d92616564087c24e8372d0af444c34b4ac04`, Worker `0c25fda1-9c02-46b0-9e0c-3d4933a916ca` at 100% traffic. |
+| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic.                           |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                                     |
+
+### Closed release #289/#290: Settings Refresh and activity qualification
+
+Settings Refresh keeps visible keyboard focus while pending, refuses repeated
+Enter/Space/click activation and does not steal focus after tab-away. Inactive
+panels remain natively disabled. Both-theme Settings campaigns, full light-theme
+activity campaigns and independent populated Chromium/WebKit review passed;
+details and fixture limitations are in the route acceptance record.
+
+The first merged-main run failed the queue-token fixture and its two aggregate
+checks, so deployment was held. A local repeat reproduced an unexpected import:
+the secondary fixture Safe lacked a paused activity scope and could refresh once
+its pages aged past sixty seconds. #290 pauses both scopes and keeps secondary
+pages deterministically stale. The stale-before case failed on the exact secondary
+Safe request; after repair all 44 queue-token and six transfer-vector cases passed.
+Provider logs were unavailable, so the inaccessible CI stack is not claimed to
+match that local failure. All sixteen #290 source and sixteen main checks passed.
+
+The uncached #289 merged build matched all 57 qualified App files. #290 changes
+only the browser fixture, not those build inputs or assets. The App-only prebuilt
+deployment passed the retained-configuration guard, then all 57 live file hashes,
+security headers, health, chain metadata, deep-link shell and disabled-route
+readbacks matched. Durable Object namespace identities, secret bindings, RPC-map
+hash and provider settings were preserved; Marketing was unchanged. Deployment
+`07cdbe9a-5bb9-4205-bf99-0fe25bcae2c4` was created at
+`2026-11-05T19:27:03.568404Z`. The recorded rollback Worker is
+`63dcece4-5fb8-4b43-ba4d-69dd81e2389a`; no rollback was exercised.
+
+Independent live Chromium smoke covered empty Home and Import/Back at 1280/390 px
+in both themes. Required resources passed with no HTTP or uncaught page errors;
+all 21 requests were GETs and the only API request was `/api/chains`. The optional
+Cloudflare analytics beacon remains CSP-blocked; console cleanliness is not
+claimed. No account read, wallet connection, signature or submission occurred.
+Native/API/publisher/diagnostic activation remains off. Physical-wallet/public-chain
+acceptance and full mobile upstream Send creation remain separate gates.
+
+### Closed release #287 and test qualification #288
+
+#287 restored governance-editor Cancel focus and qualified owned desktop SDK Send
+against the Core and Safe oracle, with controlled gateway transport and no signing.
+It deployed App Worker `63dcece4-5fb8-4b43-ba4d-69dd81e2389a` after green source/main
+CI and live readback. #288 added owned Anvil nested-Safe coverage, including
+depth-three and mixed ownership, nonce drift and outer-success/inner-failure
+distinctions. Its source/main checks passed; test-only changes required no rollout.
+Contract-owner/EIP-1271 and nested signing remain unsupported by Safu's EOA path.
 
 ### Closed release #285: pnpm security refresh
 

@@ -466,7 +466,11 @@ checks repeated; no product defect was inferred from those setup failures.
 Local App tests, quality checks and build passed, as did all sixteen source CI
 checks at the qualified revision. This records synthetic UI acceptance, not
 matching-source upstream parity, public-chain execution or physical wallets.
-Merge, merged-main CI and rollout remain separate release gates.
+The release subsequently passed all sixteen source/main checks after the #290
+fixture correction, App-only deployment and exact 57-file live readback. Empty
+live-shell desktop/narrow checks passed separately; populated evidence above
+remains synthetic. See the [release record](../STATE.md#closed-release-289290-settings-refresh-and-activity-qualification)
+for the initial failed main run, correction, preserved settings and live caveats.
 
 ## Settings observation and editor return — 4 November 2026
 
