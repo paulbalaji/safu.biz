@@ -101,8 +101,11 @@ and capture scope, then deliver coherent fixes through the release gates.
       changing cadence, retry or capacity policy.
       The [explicit import reconnect regression](visible-queue-refresh.md#explicit-import-reconnect-regression)
       covers native browser offline failure, preserved evidence, no silent retry,
-      explicit recovery and account isolation in Chromium/WebKit. It does not
-      close general automatic-refresh reconnect or physical-device acceptance.
+      explicit recovery and account isolation in Chromium/WebKit. The separate
+      [automatic reconnect case](visible-queue-refresh.md#automatic-reconnect-regression)
+      preserves both source pages and the failure cooldown before unattended
+      Pending/History recovery. Both use controlled API/source fixtures and
+      native browser offline transport, not physical-device or live-source proof.
 
 Acceptance: stale imports never acquire a fresh/current label after a failed or
 incomplete read; known visible pending rows and consumed nonces reconcile within

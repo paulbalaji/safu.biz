@@ -136,6 +136,366 @@ const address = server.address();
 assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
+async function runAutomaticReconnect(browser: Browser, engine: string) {
+  const context = await browser.newContext();
+  await context.clock.install({ time: now });
+  const initialPending = pageZero(true);
+  const initialHistory = safeImportPageSchema.parse({
+    ...history,
+    retrievedAt: initialPending.retrievedAt,
+  });
+  const initialEntries: SafeActivityEntry[] = [initialPending, initialHistory].map((page) => ({
+    role: "ordinary",
+    page,
+  }));
+  const ledger: { method: string; path: string }[] = [];
+  type RequestPhase = "offline" | "online";
+  const requestPhases = new WeakMap<object, RequestPhase>();
+  const failures: {
+    method: string;
+    path: string;
+    error: string | undefined;
+    phase: RequestPhase;
+  }[] = [];
+  const responses: { method: string; path: string; status: number; phase: RequestPhase }[] = [];
+  const errors: string[] = [],
+    external: string[] = [],
+    wallet: unknown[] = [];
+  let offline = false;
+  let nonce = "7";
+  let sourceTime = now;
+  const pending = () =>
+    safeImportPageSchema.parse({
+      ...initialPending,
+      retrievedAt: new Date(sourceTime).toISOString(),
+      nonceFloor: nonce,
+      rows: [
+        {
+          ...row,
+          proposal: createProposal({ ...scope, transaction: { ...proposal.transaction, nonce } }),
+        },
+      ],
+    });
+  const recoveredHistory = () =>
+    safeImportPageSchema.parse({
+      ...initialHistory,
+      retrievedAt: new Date(sourceTime).toISOString(),
+      examined: 1,
+      rows: [
+        {
+          ...row,
+          source: {
+            ...row.source,
+            isExecuted: true,
+            isSuccessful: true,
+            transactionHash: `0x${"11".repeat(32)}`,
+            blockNumber: "8",
+            executionDate: new Date(sourceTime).toISOString(),
+          },
+        },
+      ],
+    });
+  const handle = {
+    jobId: "aa".repeat(32),
+    capability: "a0dd0792-fd54-4215-bd1f-a3955725883c",
+    scope,
+    expiresAt: new Date(now + 600000).toISOString(),
+  };
+  const active = new Map<string, "pending" | "history">();
+  await context.exposeFunction("unexpectedAutomaticReconnectWallet", (value: unknown) => {
+    wallet.push(value);
+    throw new Error("No wallet");
+  });
+  await context.addInitScript(
+    ({ key, entries, account, fixtureOrigin }) => {
+      if (location.origin !== fixtureOrigin) return;
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          schemaVersion: "safu.safe-activity.v7",
+          generation: "legacy",
+          scopes: [{ ...account, epoch: "legacy", automatic: true }],
+          entries,
+        }),
+      );
+      localStorage.setItem(
+        "safu.saved-safes.v1",
+        JSON.stringify({
+          schemaVersion: "safu.saved-safes.v1",
+          safes: [{ ...account, name: "Treasury" }],
+        }),
+      );
+      Reflect.set(window, "ethereum", {
+        async request(value: unknown) {
+          const tripwire = Reflect.get(window, "unexpectedAutomaticReconnectWallet");
+          if (typeof tripwire === "function") return tripwire(value);
+          throw new Error("Missing wallet control");
+        },
+      });
+    },
+    { key: activityKey, entries: initialEntries, account: scope, fixtureOrigin: origin },
+  );
+  context.on("page", (page) => {
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      requestPhases.set(request, offline ? "offline" : "online");
+      if (url.origin !== origin) external.push(request.url());
+      if (url.pathname.startsWith("/api/")) {
+        ledger.push({ method: request.method(), path: url.pathname });
+        assert.ok(ledger.length <= 13, `${engine}/automatic-reconnect: bounded native requests`);
+      }
+    });
+    page.on("requestfailed", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith("/api/"))
+        failures.push({
+          method: request.method(),
+          path: url.pathname,
+          error: request.failure()?.errorText,
+          phase: requestPhases.get(request) ?? (offline ? "offline" : "online"),
+        });
+    });
+    page.on("response", (response) => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith("/api/"))
+        responses.push({
+          method: response.request().method(),
+          path: url.pathname,
+          status: response.status(),
+          phase: requestPhases.get(response.request()) ?? (offline ? "offline" : "online"),
+        });
+    });
+  });
+  await context.route("**/*", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (offline) return route.continue();
+    if (url.pathname === "/api/chains")
+      return route.fulfill({
+        headers: { "X-Safu-Background-Imports": "1" },
+        json: {
+          chains: [
+            {
+              chainId: 1,
+              name: "Fixture",
+              nativeCurrencySymbol: "ETH",
+              nativeCurrencyDecimals: 18,
+            },
+          ],
+        },
+      });
+    if (url.pathname === "/api/safe" || url.pathname === "/api/balance") {
+      assert.equal(request.method(), "GET");
+      assert.deepEqual(Object.fromEntries(url.searchParams), { chainId: "1", address: scope.safe });
+      return route.fulfill({
+        json:
+          url.pathname === "/api/safe"
+            ? {
+                ...scope,
+                version: "1.5.0",
+                blockNumber: nonce,
+                owners: [owner],
+                threshold: 1,
+                nonce,
+              }
+            : { ...scope, blockNumber: "7", balance: "100" },
+      });
+    }
+    if (url.pathname === "/api/import-jobs") {
+      assert.equal(request.method(), "POST");
+      const body: unknown = request.postDataJSON();
+      assert.ok(body && typeof body === "object" && "purpose" in body);
+      assert.ok(
+        body.purpose === "visible-pending-refresh" || body.purpose === "visible-history-discovery",
+      );
+      const kind = body.purpose === "visible-pending-refresh" ? "pending" : "history";
+      assert.deepEqual(body, {
+        ...scope,
+        purpose: body.purpose,
+        ...(kind === "pending" ? { nonceFloor: "8" } : { historyAnchors: [] }),
+      });
+      const jobId = (kind === "pending" ? "aa" : "bb").repeat(32);
+      assert.equal(active.has(jobId), false);
+      active.set(jobId, kind);
+      return route.fulfill({ status: 201, json: { ...handle, jobId } });
+    }
+    const jobId = url.pathname.split("/")[3];
+    assert.ok(jobId);
+    const kind = active.get(jobId);
+    assert.ok(kind, `Unexpected ${request.method()} ${url.pathname}`);
+    assert.equal(request.headers().authorization, `Bearer ${handle.capability}`);
+    if (request.method() === "DELETE") {
+      assert.equal(url.pathname + url.search, `/api/import-jobs/${jobId}`);
+      active.delete(jobId);
+      return route.fulfill({ status: 204 });
+    }
+    assert.equal(request.method(), "GET");
+    assert.equal(
+      url.pathname + url.search,
+      `/api/import-jobs/${jobId}/pages?kind=${kind}&offset=0`,
+    );
+    return route.fulfill({
+      json: {
+        schemaVersion: "safu.import-job.v1",
+        scope,
+        state: "complete",
+        expiresAt: handle.expiresAt,
+        page: kind === "pending" ? pending() : recoveredHistory(),
+        ...(kind === "history" ? { discovery: "source_end" } : {}),
+      },
+    });
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(10000);
+  try {
+    const balance = tab.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/balance",
+    );
+    await tab.goto(origin + base + "/transactions/queue");
+    await (await balance).finished();
+    await tab.getByTestId("safe-context").waitFor();
+    await settle(tab);
+    assert.equal(ledger.length, 3);
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    const bookmarks = await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1"));
+    await context.setOffline(true);
+    offline = true;
+    assert.equal(await tab.evaluate(() => navigator.onLine), false);
+    await context.clock.fastForward(60001);
+    await tab.waitForFunction((key) => {
+      const raw = localStorage.getItem(key);
+      return (
+        raw?.includes('"pendingRefresh":') &&
+        raw.includes('"historyRefresh":') &&
+        raw.includes('"outcome":"unavailable"')
+      );
+    }, activityKey);
+    await settle(tab);
+    const paused = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
+    assert.ok(paused);
+    const stored = loadSafeActivity({
+      getItem: (key) => (key === activityKey ? paused : null),
+      setItem() {
+        throw new Error("Read only");
+      },
+    });
+    assert.equal(stored.warning, undefined);
+    assert.equal(stored.scopes?.[0]?.pendingRefresh?.outcome, "unavailable");
+    assert.equal(stored.scopes?.[0]?.historyRefresh?.outcome, "unavailable");
+    assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    const offlineFailures = failures.filter(({ phase }) => phase === "offline");
+    assert.deepEqual(
+      offlineFailures.map(({ method, path }) => ({ method, path })),
+      [
+        { method: "GET", path: "/api/safe" },
+        { method: "POST", path: "/api/import-jobs" },
+        { method: "POST", path: "/api/import-jobs" },
+      ],
+    );
+    assert.ok(offlineFailures.every(({ error }) => error));
+    assert.equal(ledger.length, 6);
+    await context.setOffline(false);
+    offline = false;
+    assert.equal(await tab.evaluate(() => navigator.onLine), true);
+    await context.clock.fastForward(60000);
+    await tab.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await settle(tab);
+    assert.equal(ledger.length, 6, "Reconnect and focus do not defeat the source failure cooldown");
+    assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), paused);
+    await context.clock.fastForward(13 * 60000);
+    await settle(tab);
+    assert.equal(ledger.length, 6, "No native request before the fifteen-minute cooldown ends");
+    assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), paused);
+    nonce = "8";
+    sourceTime = (await tab.evaluate(() => Date.now())) + 120001;
+    handle.expiresAt = new Date(sourceTime + 600000).toISOString();
+    await context.clock.fastForward(120001);
+    await waitForStoredPage(tab, pending());
+    await waitForStoredPage(tab, recoveredHistory());
+    await settle(tab);
+    assert.equal(active.size, 0, "Both ephemeral jobs are deleted after recovery");
+    assert.equal(ledger.length, 13);
+    const onlineFailures = failures.filter(({ phase }) => phase === "online");
+    assert.ok(
+      onlineFailures.every(
+        (failure) =>
+          failure.method === "DELETE" &&
+          failure.path.startsWith("/api/import-jobs/") &&
+          responses.some(
+            (response) =>
+              response.phase === "online" &&
+              response.method === failure.method &&
+              response.path === failure.path &&
+              response.status === 204,
+          ),
+      ),
+      "Online request cancellations must correspond to completed ephemeral-job deletions",
+    );
+    assert.deepEqual(
+      responses
+        .filter(
+          ({ phase, method, status }) =>
+            phase === "online" && method === "DELETE" && status === 204,
+        )
+        .map(({ path }) => path)
+        .sort(),
+      [`/api/import-jobs/${"aa".repeat(32)}`, `/api/import-jobs/${"bb".repeat(32)}`].sort(),
+    );
+    assert.ok(
+      (await readStoredEntries(tab, true)).some(
+        ({ page }) => JSON.stringify(page) === JSON.stringify(initialPending),
+      ),
+    );
+    assert.equal(
+      await tab.evaluate(() => sessionStorage.getItem("safu.import-job-handles.v1")),
+      null,
+    );
+    assert.equal(await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1")), bookmarks);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+    assert.deepEqual(wallet, []);
+    reports.push({
+      engine,
+      mode: "automatic-reconnect",
+      ledger,
+      failures,
+      responses,
+      cooldownPreserved: true,
+      automaticRecovery: true,
+      evidencePreserved: true,
+    });
+  } catch (failure) {
+    const browserState = await tab.evaluate(
+      (key) => ({
+        online: navigator.onLine,
+        activity: localStorage.getItem(key),
+        jobHandles: sessionStorage.getItem("safu.import-job-handles.v1"),
+        progress: document.querySelector('[data-testid="activity-import-progress"]')?.textContent,
+      }),
+      activityKey,
+    );
+    console.error(
+      JSON.stringify({
+        engine,
+        mode: "automatic-reconnect",
+        ledger,
+        failures,
+        responses,
+        browserState,
+        activeJobs: [...active.keys()],
+        errors,
+        external,
+        wallet,
+      }),
+    );
+    throw failure;
+  } finally {
+    await context.close();
+  }
+}
 // A thrown explicit import must pause both bootstrap categories in the current fence.
 async function runExplicitImportFailure(
   browser: Browser,
@@ -732,10 +1092,16 @@ const queueCatchUpCampaign = process.env.SAFU_VISIBLE_QUEUE_WINDOW_CATCH_UP;
 assert.ok(queueCatchUpCampaign === undefined || queueCatchUpCampaign === "1");
 const importReconnectCampaign = process.env.SAFU_VISIBLE_IMPORT_RECONNECT;
 assert.ok(importReconnectCampaign === undefined || importReconnectCampaign === "1");
+const automaticReconnectCampaign = process.env.SAFU_VISIBLE_AUTOMATIC_RECONNECT;
+assert.ok(automaticReconnectCampaign === undefined || automaticReconnectCampaign === "1");
 assert.ok(
-  [discoveryCampaign, queueWindowCampaign, queueCatchUpCampaign, importReconnectCampaign].filter(
-    (value) => value === "1",
-  ).length <= 1,
+  [
+    discoveryCampaign,
+    queueWindowCampaign,
+    queueCatchUpCampaign,
+    importReconnectCampaign,
+    automaticReconnectCampaign,
+  ].filter((value) => value === "1").length <= 1,
   "Select one finite campaign",
 );
 async function runHistoryDiscovery(browser: Browser, engine: string) {
@@ -2604,11 +2970,13 @@ try {
       if (queueCatchUpCampaign === "1") await runLoadedQueueWindow(browser, engine, true);
       if (importReconnectCampaign === "1")
         await runExplicitImportFailure(browser, engine, "offline");
+      if (automaticReconnectCampaign === "1") await runAutomaticReconnect(browser, engine);
       const selectedModes =
         discoveryCampaign === "1" ||
         queueWindowCampaign === "1" ||
         queueCatchUpCampaign === "1" ||
-        importReconnectCampaign === "1"
+        importReconnectCampaign === "1" ||
+        automaticReconnectCampaign === "1"
           ? []
           : modes;
       await selectedModes.reduce<Promise<void>>(async (previousMode, mode) => {
@@ -3868,6 +4236,7 @@ try {
       }, Promise.resolve());
       if (selectedModes.length) await runExplicitImportFailure(browser, engine);
       if (selectedModes.length) await runExplicitImportFailure(browser, engine, "offline");
+      if (selectedModes.length) await runAutomaticReconnect(browser, engine);
       if (selectedModes.length) await runFailedBootstrapSibling(browser, engine);
     } finally {
       await browser.close();
@@ -3876,11 +4245,14 @@ try {
   }, Promise.resolve());
   assert.equal(
     reports.length,
-    queueWindowCampaign === "1" || queueCatchUpCampaign === "1" || importReconnectCampaign === "1"
+    queueWindowCampaign === "1" ||
+      queueCatchUpCampaign === "1" ||
+      importReconnectCampaign === "1" ||
+      automaticReconnectCampaign === "1"
       ? 2
       : discoveryCampaign === "1"
         ? 6
-        : (modes.length + 3) * 2,
+        : (modes.length + 4) * 2,
   );
   const text = JSON.stringify(reports);
   assert.ok(

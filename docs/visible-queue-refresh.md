@@ -160,3 +160,25 @@ of the default campaign. The other responses and initial evidence are controlled
 fixtures, and elapsed waits use the browser clock. This is transport-recovery
 coverage, not physical network/device, automatic-refresh recovery, live source,
 signing or execution qualification. It does not change cadence or retry policy.
+
+## Automatic reconnect regression
+
+The selected Queue consumer also starts with fresh Pending and History evidence,
+then goes natively offline before its next sixty-second cycle. Failed Safe-state
+and ephemeral source-job requests must preserve those source pages and record
+both category failures. Native request events, rather than interception counts,
+bound the offline attempts in Chromium and WebKit.
+
+Returning online and focusing the page must not bypass the fifteen-minute source
+failure cooldown or advance the stored observation times. After the cooldown, a
+normal automatic cycle obtains a new Safe nonce and filtered Pending page plus
+History, removes its ephemeral jobs, and preserves the old ordinary Pending
+evidence. No manual Continue, reload, wallet request or polling-policy change
+drives recovery.
+
+`SAFU_VISIBLE_AUTOMATIC_RECONNECT=1 pnpm app:visible-queue-refresh` runs this
+focused two-engine case; the default campaign includes it too. API replies and
+source observations remain controlled fixtures, elapsed waits use the browser
+clock, and reported execution in History is not independently checked execution
+or destination proof. This does not establish physical connectivity/device or
+live-source behavior.
