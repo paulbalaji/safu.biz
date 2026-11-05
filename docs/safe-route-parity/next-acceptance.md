@@ -539,3 +539,92 @@ receipt or an upstream-index completeness guarantee. No authorized live Safe was
 supplied, so no live Pending/History discrepancy comparison was performed. No
 cadence, capacity, cancellation, request-budget or current-authorization policy
 was changed on the strength of these fixtures.
+
+## Live Ethereum AW Pending and History — 5 November 2026
+
+The user-selected public Hyperlane inventory supplied Ethereum Safe
+`0x3965AC3D295641E452E0ea896a086A9cD7C6C5b6` for a bounded read-only comparison.
+Fresh isolated Chromium contexts opened the real hosted Safe and deployed Safu
+Queue/History views at 1280 px with empty cookies/storage, no injected provider
+and no connected wallet. Safu acquisition used its actual bookmark/import forms;
+no state seeding, response replacement, proposal creation or transaction action
+occurred. Native continuation loaded History offsets 0/2/4; no More/history-crawl
+action was taken. Detailed reconciliation is limited to the latest two multisig
+records, not incoming-only rows or the complete account history.
+
+### Query identity and observation time
+
+Safe's Queue response at 21:18:49.863 UTC contained zero rows and no next page.
+Safu's initial unfiltered Pending page, retrieved at 21:26:59.964, retained nonce
+90 with Safe transaction hash
+`0x5eb3aa263f773d3b27b26ed5b28626e668645902ac7496b91e0aea3e48d3144e`.
+Its later completed Pending page, retrieved at 21:28:16.436, explicitly used
+`nonceFloor: 116` and returned zero rows with `hasMore: false`. These are different
+query identities, not conflicting counts. Both active Queues visibly showed zero;
+Safu preserved nonce 90 under **Earlier proposal records**, explicitly outside
+the active Queue. The initial unfiltered active-list UI was not captured before
+automatic refresh and was not reenacted. Neither omission proves that the old
+proposal was deleted, executed or cancelled.
+
+The Safu account observation at block 26,351,321 and hosted Safe account response
+agreed on Safe version 1.3.0, nonce 116, threshold 3 and all seven owner addresses.
+They were observed at 21:28:15.567 and 21:29:10.712 respectively; this is not a
+same-block or historical-owner attestation. Safe History was observed at
+21:18:50.492 with `trusted=true&imitation=false&timezone=UTC`; Safu's compared
+History page was retrieved at 21:28:18.462 using checkpoint overlap. Safe reported
+253 history entries and a next page; Safu's compared page held two rows with
+`hasMore: true`. These counts have different filters and windows and do not prove
+complete multisig history.
+
+### Frozen field and hash reconciliation
+
+Native expansion fetched the two genuine Safe detail responses at 21:33:24.887
+and 21:33:50.424. An independent local comparison verified each browser-decoded
+body against its captured SHA-256, parsed the Safu proposals through shared Core,
+rebuilt proposals from the hosted detail's ten transaction fields, and compared
+all ten fields and Safe transaction hashes. Both records agreed, including list
+and detail transaction hashes, execution timestamps and source-reported success:
+
+| Nonce | Safe transaction hash                                                | Reported execution transaction                                       | Reported block | Execution time (UTC) | Calldata bytes |
+| ----- | -------------------------------------------------------------------- | -------------------------------------------------------------------- | -------------- | -------------------- | -------------- |
+| 115   | `0x59cbfc5862cc1c9ff5fe219f847edc02892b716f52dc770635820d263077e1de` | `0x4f23bc5b9e95acfa46e228a42a53090193412545db488d480d68de03b2aa1070` | 26,291,353     | 28 October 12:53:23  | 2,724          |
+| 114   | `0x813a61c5254750d2e20d0358b919dfb17a423b40b963eef81b8f7ef89c8c8b18` | `0x182fc5382b9e5e16eeb40b2f0fc3f04cb1534fe6171cf59823a7aed2cbea6cfd` | 26,291,344     | 28 October 12:51:35  | 11,652         |
+
+Safe detail body SHA-256 values were
+`c0626a44acf4d477ebda54f0cdf4d123238766f2db6083da95ed87b8be94e469` (115) and
+`3eaa80b9d3f5b70438f8f922c3522891dc904ce5f3ed86bc31bd1b0b13ad20af` (114).
+The compared Safu History body was
+`e64939eb090b254cb45bd0401058e849ec4bf6acc5c26af076da738cfec6bbb6`.
+These identify browser-decoded bodies, not compressed wire bytes. Capability and
+authorization headers were excluded from the evidence.
+
+### Rendered scope and limits
+
+Actual detail expansion and viewport scrolling exposed both records' hashes,
+timestamps and outcome labels. Safe displayed **Success**; Safu retained explicit
+source-reported/unverified success, unverified approval and contract-behavior
+caveats. The subsequently resized 390 px Queue/History views had no horizontal
+overflow, and both records were reachable above navigation. This is resized
+desktop Chromium evidence, not a fresh narrow context, WebKit, touch, keyboard
+accessibility or physical-device qualification. No presentation defect requiring
+a Safu change was demonstrated in this bounded comparison.
+
+Hosted Safe exposed Next build ID `xKmeJ5kHFnJYVfl4Xb19d`; its source revision is
+not established. Safu served `index-DsFwq4u3.js` with SHA-256
+`182d7d5696088448e2e50d265600749dfe8ea632fcd80e2dfb21bc136e2a2ce1` and
+`index-DdG7rV_j.css` with SHA-256
+`1dd88192fca3f268543401643ae6ce413acfb06eeb198b5040728481c4db2823`.
+No deployment or activation change was made for this observation.
+
+Diagnostics are not clean: five optional targeted-messaging 404s, the CSP-blocked
+Insights beacon, twelve deliberately blocked `eth_accounts` requests and one
+blocked WalletConnect telemetry POST remain recorded. There were 55 aborted
+requests and 54 unavailable transient response bodies, but the required frozen
+comparison windows/details were captured. No uncaught page exception occurred.
+Normal hosted Safe browser RPC reads included receipt and background Gnosis
+reads; there was no scripted RPC/oracle query or independent receipt, historical
+runtime or destination verification. No signing, execution, publication or
+mutating RPC method occurred. Test-only browsers/processes were removed and
+compact evidence retained. Public-chain execution, destination receipt,
+physical-wallet approval and recovery without the Safu domain remain separate
+acceptance gates.
