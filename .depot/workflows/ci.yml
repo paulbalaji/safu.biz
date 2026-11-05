@@ -138,6 +138,8 @@ jobs:
         run: pnpm demo
       - name: Verify every supported Safe release and L2 variant against the CLI
         run: pnpm safe:versions
+      - name: Qualify owned nested Safe execution and refusal boundaries
+        run: pnpm safe:nested
       - name: Reconstruct full proposal publications and execute them on an owned local chain
         run: pnpm publication:demo
       - name: Recover separately published EOA approvals and execute without the original files

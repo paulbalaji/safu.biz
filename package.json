@@ -36,6 +36,7 @@
     "app:token-discovery-worker": "tsx scripts/token-discovery-worker-smoke.ts",
     "deploy:app": "pnpm --filter @safu/service... build && pnpm --filter @safu/service deploy",
     "safe:versions": "pnpm build && tsx scripts/safe-versions.ts",
+    "safe:nested": "pnpm --filter @safu/contracts build && tsx scripts/nested-safes.ts",
     "publication:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication.ts",
     "approval:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/approval-publication.ts",
     "history:demo": "pnpm --filter @safu/cli... build && pnpm --filter @safu/contracts build && tsx scripts/publication-history.ts",
