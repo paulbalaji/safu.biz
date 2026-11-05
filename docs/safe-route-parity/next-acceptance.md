@@ -432,6 +432,42 @@ actual CSV import or a complete workflow. Safe CSV and Safu browser-data JSON
 remain different formats. The frozen 501-image atlas and its 26-page /
 13-workflow gaps remain unchanged.
 
+## Settings Refresh and populated activity — 5 November 2026
+
+The built app at `ea963ccc664d778c4702f57bebaadb1d5c916f96` keeps the Settings
+Refresh button focusable while pending, with `aria-disabled` and an activation
+guard. Inactive panels remain natively disabled. No completion effect restores
+focus after the user has moved elsewhere. Disabled opacity/cursor and suppressed
+icon hover now also apply to ARIA-disabled buttons.
+
+The dark/light extensions consumers each passed 56 contexts and 264 API calls.
+Held success/error responses preserved focus; repeated Enter, Space and click
+did not add reads. Independent headed Chromium/WebKit review passed twelve
+contexts across both themes and 1280/390/320 px, including partial/unavailable
+observations, visible focus and tab-away completion. All sixteen partial module
+addresses remained reachable. Neighboring Review account-refresh behavior passed
+in both engines.
+
+`SAFU_ACTIVITY_THEME=light` selects light appearance in the existing activity
+consumer; its default remains unchanged. Full light campaigns passed separately
+in Chromium and WebKit. Independent populated Queue, History, incoming/source
+warnings, long fields, reported success/failure and rejection Review samples were
+inspected, with keyboard filters/disclosures and a representative dark comparison.
+Actual 320 px scrolling exposed the final source details above navigation; a
+stitched full-page capture was not used as the reachability oracle.
+
+Focused presentation windows added no API or wallet work. The independent narrow
+fixture did not qualify general background refresh: it rejected six ordinary
+background import jobs with 422. Controlled extension 503s and unsupported ABI
+404s also remain in its console record. Initial fixture assumptions about partial
+Tab order, incoming eligibility and scroll settlement were corrected and affected
+checks repeated; no product defect was inferred from those setup failures.
+
+Local App tests, quality checks and build passed, as did all sixteen source CI
+checks at the qualified revision. This records synthetic UI acceptance, not
+matching-source upstream parity, public-chain execution or physical wallets.
+Merge, merged-main CI and rollout remain separate release gates.
+
 ## Settings observation and editor return — 4 November 2026
 
 Fresh cloud captures extend the existing Settings consumer with expanded partial

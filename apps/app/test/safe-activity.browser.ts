@@ -64,6 +64,9 @@ const project = fileURLToPath(new URL("../../..", import.meta.url));
 const dist = resolve(process.env.SAFU_ACTIVITY_DIST ?? resolve(project, "apps/app/dist"));
 const outputArgument = process.env.SAFU_ACTIVITY_SCREENSHOTS;
 const engine = process.env.SAFU_ACTIVITY_BROWSER ?? "chromium";
+const requestedTheme = process.env.SAFU_ACTIVITY_THEME;
+if (requestedTheme !== undefined && requestedTheme !== "light")
+  throw new Error("SAFU_ACTIVITY_THEME must be light when set");
 const mixedHistoryOnly = process.env.SAFU_ACTIVITY_MIXED_HISTORY === "1";
 assert.ok(
   process.env.SAFU_ACTIVITY_MIXED_HISTORY === undefined || mixedHistoryOnly,
@@ -736,7 +739,8 @@ async function start(
     wallet.push(input);
     throw new Error("Activity import must not query a wallet");
   });
-  await page.addInitScript(() => {
+  await page.addInitScript((theme) => {
+    if (theme !== undefined) localStorage.setItem("safu.theme", theme);
     Reflect.set(window, "ethereum", {
       on() {},
       removeListener() {},
@@ -746,7 +750,7 @@ async function start(
         return bridge(input);
       },
     });
-  });
+  }, requestedTheme);
   await page.route("**/*", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) {
@@ -1357,6 +1361,8 @@ async function start(
   );
   mixedHistoryStage(scenario, "initial-navigation");
   await page.goto(origin);
+  if (requestedTheme !== undefined)
+    assert.equal(await page.locator("html").getAttribute("data-theme"), requestedTheme);
   mixedHistoryStage(scenario, "initial-chains-completion");
   await (await initialChains).finished();
   mixedHistoryStage(scenario, "initial-chains-complete");
@@ -6404,6 +6410,7 @@ try {
     JSON.stringify(
       {
         campaign: mixedHistoryOnly ? "mixed-history" : "full",
+        initialTheme: requestedTheme ?? "dark",
         measurements,
         headerMeasurements,
         ledger,

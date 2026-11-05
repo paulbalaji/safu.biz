@@ -338,7 +338,8 @@ button {
   cursor: pointer;
   scroll-margin-block-end: 12px;
 }
-button:disabled {
+button:disabled,
+button[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.48;
 }
@@ -1534,7 +1535,7 @@ textarea:hover:not(:disabled, :focus) {
   font-size: 21px;
   line-height: 1;
 }
-.icon-button:hover:not(:disabled) {
+.icon-button:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--surface-hover);
 }
 .balance-amount {

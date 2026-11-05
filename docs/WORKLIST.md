@@ -53,8 +53,10 @@ other tracks investigate freshness and the normal SDK flow.
       dark/light coverage, and independent review qualified the editor Cancel
       focus correction and return from Review; see the dated route acceptance
       record. Preserve existing actions, request limits, focus and refusal
-      behavior. Complete the release gates before closing this item; separately
-      qualify WebKit focus after the extensions Refresh action.
+      behavior. The 5 November follow-up qualifies WebKit Refresh focus, pending
+      activation refusal and tab-away completion in both engines/themes at
+      1280/390/320 px; see the dated route acceptance record. Complete the release
+      gates before closing this item.
 - [ ] Continue Queue/History/detail continuity: closed and expanded transaction
       headers, incoming rows, long recipients/amounts, audit/raw disclosures and
       execution/rejection outcomes. Reuse the activity, activity-details,
@@ -62,6 +64,9 @@ other tracks investigate freshness and the normal SDK flow.
       narrow 320/390 px and desktop, light/dark appearance, both engines and
       keyboard interaction. Preserve independent expansion, Back/Forward filters,
       pagination, source coverage and reported-versus-checked outcomes.
+      Full light-theme activity campaigns and independent populated samples passed
+      on 5 November. The narrow manual fixture does not qualify general background
+      refresh; retain the separate freshness consumers and evidence boundaries.
 - [ ] Compare matching-source Safe/Safu views, inspect fresh built screenshots and
       fix demonstrated issues together. Keep the slightly rounded square shape,
       app typography, centered controls/badges, border-only row hover, stable
