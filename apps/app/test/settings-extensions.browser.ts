@@ -309,7 +309,10 @@ try {
                     mode === "held-switch" && extensionReads === 2 ? secondScope.safe : scope.safe,
                   version: mode === "held-switch" && extensionReads === 2 ? "1.4.0" : "1.5.0",
                 });
-                if (mode.startsWith("held-") && extensionReads === 1) {
+                if (
+                  (mode.startsWith("held-") && extensionReads === 1) ||
+                  ((mode === "complete" || mode === "error") && extensionReads === 2)
+                ) {
                   held = route;
                   return;
                 }
@@ -517,9 +520,45 @@ try {
                   1,
                   "Completed observation survives dialogs without automatic retry",
                 );
-                await panel.getByRole("button", { name: "Refresh execution extensions" }).click();
-                await panel.getByText("Checking extensions…").waitFor({ state: "hidden" });
-                assert.equal(extensionReads, 2);
+              }
+            }
+            if (mode === "complete" || mode === "error") {
+              const refresh = panel.getByRole("button", { name: "Refresh execution extensions" });
+              await refresh.focus();
+              await refresh.press("Enter");
+              await panel.getByText("Checking extensions…").waitFor();
+              assert(held);
+              assert.equal(await refresh.getAttribute("aria-disabled"), "true");
+              assert.equal(await refresh.evaluate((element) => element.matches(":focus")), true);
+              await refresh.press("Enter");
+              await refresh.press("Space");
+              await refresh.evaluate((element) => {
+                if (!(element instanceof HTMLButtonElement)) throw new Error("Expected a button");
+                element.click();
+              });
+              await settle(page);
+              assert.equal(extensionReads, 2, "Pending activation must not start another read");
+              await held.fulfill(
+                mode === "error"
+                  ? {
+                      status: 503,
+                      json: { error: { code: "rpc_read_failed", message: "unavailable" } },
+                    }
+                  : { json: observation },
+              );
+              await panel.getByText("Checking extensions…").waitFor({ state: "hidden" });
+              assert.equal(await refresh.getAttribute("aria-disabled"), "false");
+              assert.equal(await refresh.evaluate((element) => element.matches(":focus")), true);
+              if (mode === "complete") {
+                await refresh.press("Tab");
+                assert.equal(
+                  await panel
+                    .locator(".extension-observation summary")
+                    .evaluate((element) => element.matches(":focus")),
+                  true,
+                );
+              } else {
+                await panel.getByText("Extension check unavailable.").waitFor();
               }
             }
             await settle(page);
@@ -557,7 +596,10 @@ try {
                 fullPage: true,
               });
             }
-            assert.equal(extensionReads, mode.startsWith("held-") || mode === "complete" ? 2 : 1);
+            assert.equal(
+              extensionReads,
+              mode.startsWith("held-") || mode === "complete" || mode === "error" ? 2 : 1,
+            );
             assert.deepEqual(wallet, []);
             assert.deepEqual(external, []);
             assert.deepEqual(errors, []);

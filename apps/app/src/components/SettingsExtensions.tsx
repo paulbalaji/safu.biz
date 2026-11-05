@@ -77,9 +77,12 @@ export function SettingsExtensions({
         <button
           className="icon-button"
           type="button"
-          disabled={!active || pending}
+          disabled={!active}
+          aria-disabled={!active || pending}
           aria-label="Refresh execution extensions"
-          onClick={() => setRevision((value) => value + 1)}
+          onClick={() => {
+            if (active && !pending) setRevision((value) => value + 1);
+          }}
         >
           <Icon name="refresh" />
         </button>
