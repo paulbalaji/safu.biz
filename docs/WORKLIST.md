@@ -99,6 +99,10 @@ and capture scope, then deliver coherent fixes through the release gates.
       `pnpm app:incoming-transfers`, `pnpm app:activity-preflight` and the owned
       history fixture where relevant. Fix a reproduced discrepancy before
       changing cadence, retry or capacity policy.
+      The [explicit import reconnect regression](visible-queue-refresh.md#explicit-import-reconnect-regression)
+      covers native browser offline failure, preserved evidence, no silent retry,
+      explicit recovery and account isolation in Chromium/WebKit. It does not
+      close general automatic-refresh reconnect or physical-device acceptance.
 
 Acceptance: stale imports never acquire a fresh/current label after a failed or
 incomplete read; known visible pending rows and consumed nonces reconcile within

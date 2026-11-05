@@ -141,3 +141,22 @@ interrupted-attempt recovery remain separate constraints. These are selected
 consumer bounds under existing admission, not a global account quota, provider
 entitlement, billed CPU measurement or billing cap. Browser, Worker, CI and
 production proof remain separate gates.
+
+## Explicit import reconnect regression
+
+The Chromium/WebKit consumer includes a native offline/reconnect variant of the
+explicit-import failure case. It starts Pending import while natively offline,
+without fulfilling a fabricated error response. A request reaching interception
+continues through the browser transport; WebKit may reject before interception.
+It checks the native request failure and `navigator.onLine`, retains
+the admitted envelope and source timestamps byte for byte, and requires explicit
+Continue after reconnect. Reconnect alone must not retry Pending or bootstrap
+missing History. Account switching must preserve that refusal, while separate
+explicit History recovery remains available. The original HTTP 503 case remains.
+
+Run the focused variant against the built app with
+`SAFU_VISIBLE_IMPORT_RECONNECT=1 pnpm app:visible-queue-refresh`; it is also part
+of the default campaign. The other responses and initial evidence are controlled
+fixtures, and elapsed waits use the browser clock. This is transport-recovery
+coverage, not physical network/device, automatic-refresh recovery, live source,
+signing or execution qualification. It does not change cadence or retry policy.
