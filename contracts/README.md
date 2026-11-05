@@ -109,6 +109,63 @@ transaction fields plus chain ID and proxy address, EIP-712 signatures in
 ascending recovered owner address order. MultiSendCallOnly is invoked through an
 outer Safe DelegateCall; inner operations are Call only.
 
+## Nested ownership oracle
+
+Run `pnpm safe:nested` from the root. An optional final argument writes a JSON
+report, for example `pnpm safe:nested /tmp/safu-nested.json`. The fixture starts
+its own loopback-only Anvil 1.5.0 on chain 31337, accepts no provider or key input,
+and shuts down its child on success or failure. RPC responses are capped at 1 MiB,
+submissions never retry, receipt waits are capped at ten seconds, and the campaign
+has a three-minute RPC deadline. No public chain or Hyperlane infrastructure is
+used. Only public development accounts sign.
+
+The fixture deploys the pinned official Safe 1.5.0 singleton and proxies, checks
+their runtime hashes, and initializes four accounts:
+
+- Root: two of three EOA owners.
+- Middle: the root Safe is its sole owner.
+- Leaf: the middle Safe is its sole owner (three Safe levels in total).
+- Mixed: the root Safe and one EOA must both approve (two of two).
+
+Every constructed local proposal roundtrips through Core and agrees with the
+deployed Safe's hash oracle. Outer EOA transactions use Core's current-state,
+runtime-attested preparation and simulation before submission. Receipt checks
+compare the submitted calldata, canonical block, Safe address/hash-specific
+outcomes and consumed nonces. Native/ERC-20/batch cases independently check
+destination effects; simulation alone is not counted as delivery.
+
+| Scenario              | Assertions                                                                                                                                                            |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ordinary root         | Native delivery; Core and on-chain replay refusal                                                                                                                     |
+| Two-level ownership   | Middle's native debit and recipient credit                                                                                                                            |
+| Three-level ownership | Leaf ERC-20 transfer and MultiSend native/ERC-20 effects; all three Safe outcomes                                                                                     |
+| Mixed owner types     | Oracle execution requires both owner slots; Core refuses the contract-owner slot                                                                                      |
+| Invalid approvals     | Insufficient, duplicate, non-owner, wrong-hash, wrong-chain, future-nonce, unsupported contract/prevalidated encodings; on-chain caller, quorum and ordering refusals |
+| Changed policy        | A newly raised threshold or swapped owner invalidates captured approvals even when their queued nonce becomes current; fresh quorum executes                          |
+| Inner failure         | Outer and middle succeed while leaf emits `ExecutionFailure`, consumes its nonce and leaves token balances unchanged                                                  |
+| Child nonce drift     | Parent's signed calldata stays identical while the child executes under a different nonce/hash; the originally captured child outcome remains unverified              |
+
+### Authority limits
+
+The nested oracle deliberately uses Safe's caller/prevalidated (`v=1`) owner
+slots **only inside test-constructed calldata**. The parent Safe calls its child;
+the deployer cannot use that slot directly. Safu's EOA validator still refuses
+these slots and contract (`v=0`) encodings. This is not an EIP-1271 implementation,
+nested-signing UI, recursive authorization policy, or contract-owner proposal
+publication support. Cyclic ownership, deeper graphs, guards/modules and other
+Safe versions are not qualified by this fixture; the separate release matrix
+continues to cover ordinary EOA behavior across versions.
+
+`execTransaction` calldata does not include the child's nonce. A caller-approved
+child can therefore consume a different current nonce without changing the
+parent's signed calldata. Also, a child can return `false` without reverting its
+parent's low-level call. Neither an included outer transaction nor its successful
+simulation establishes a captured child hash or destination outcome. Nested
+signing support must address those authority boundaries separately.
+
+These are owned synthetic chain checks, not physical-wallet, public-chain,
+production deployment or live-account acceptance evidence.
+
 **1.3.0 ExecutionSuccess and ExecutionFailure have a nonindexed transaction
 hash** (one topic, hash and payment in data). **1.4.0, 1.4.1, and 1.5.0 index that
 hash** (two topics, payment in data). SafeL2 inherits its release's layout and adds

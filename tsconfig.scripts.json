@@ -27,6 +27,7 @@
     "scripts/token-discovery-worker-smoke.ts",
     "apps/app/test/token-discovery.browser.ts",
     "scripts/safe-versions.ts",
+    "scripts/nested-safes.ts",
     "scripts/publication.ts",
     "scripts/approval-publication.ts",
     "scripts/publication-history.ts",
