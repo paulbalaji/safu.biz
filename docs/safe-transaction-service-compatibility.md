@@ -8,6 +8,11 @@ recorded in [implementation state](STATE.md). Its scoped SafeInfo read is deploy
 with Native coordination and owner API still off in production. This is not a
 drop-in Transaction Service or a completed migration.
 
+The separate [owned upstream Send client qualification](safe-client-qualification.md#fresh-narrow-ordinary-send-client--5-november-2026)
+now covers genuine desktop and fresh narrow SDK creation through Review, with
+Core/contract hash agreement. Its controlled gateway responses are not Safu REST
+responses and do not close any unsupported endpoint or genuine-service gap here.
+
 The assessment below was recorded on 2026-10-20 against
 `a9b320c285e72f25589d40b30b6d4158eec35831`; its gap matrix preserves that baseline.
 The current bounded implementation is described here and in

@@ -6,6 +6,11 @@ separate from the existing injected API Kit profiles and the historical
 synthetic-RPC Worker HTTP qualification. Local execution, CI and production
 activation are separate gates.
 
+The later [owned upstream Send client qualification](safe-client-qualification.md#fresh-narrow-ordinary-send-client--5-november-2026)
+covers desktop and fresh narrow SDK creation with independent Core/Safe hash
+comparison, but no signing or execution. Its controlled loopback gateway is not
+the actual Worker/SQLite consumer below; neither result upgrades the other's scope.
+
 Run after the pinned workspace dependencies, Core and official Safe contract
 artifacts have been built:
 
