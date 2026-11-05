@@ -384,10 +384,6 @@ async function runExplicitImportFailure(
       assert.ok(disconnected);
       nativeNetworkFailure = (await disconnected).failure()?.errorText;
       assert.ok(nativeNetworkFailure, "Native offline transport rejects the import request");
-      assert.deepEqual(
-        nativeRequestEvents.map(({ event }) => event),
-        ["request", "failed"],
-      );
       assert.ok(sourceReads.length <= 1, "Offline transport may reject before interception");
     } else {
       assert.ok(held);
@@ -427,12 +423,22 @@ async function runExplicitImportFailure(
     );
     assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
     if (failureMode === "offline") {
+      assert.deepEqual(
+        nativeRequestEvents.map(({ event }) => event),
+        ["request", "failed"],
+        "No background retry may hide behind offline rejection before interception",
+      );
       await context.setOffline(false);
       offline = false;
       assert.equal(await tab.evaluate(() => navigator.onLine), true);
       await context.clock.runFor(650);
       await context.clock.fastForward(60001);
       await settle(tab);
+      assert.deepEqual(
+        nativeRequestEvents.map(({ event }) => event),
+        ["request", "failed"],
+        "Reconnect must not issue another native request",
+      );
       assert.deepEqual(
         sourceReads,
         failedReads,
