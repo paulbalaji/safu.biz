@@ -30,13 +30,13 @@ wallet approval, execution, the Safe outcome and destination receipt, and recove
 without the Safu domain. The device/public-chain portion is a separate acceptance
 gate; owned-chain fixtures do not complete it.
 
-The starting implementation baseline is merged PR #285 (`80d526e`). It pins
-pnpm 12.16.1 and passed sixteen source and sixteen distinct main checks. Its runtime
-bytes match #284, so it required no deployment. Last verified deployed releases
-remain App #284 and Marketing #282; refresh mutable provider state before a new
-rollout. The #281 sharing hierarchy, #282 marketing alignment, #283 committed
-response-loss qualification and #284 Receive correction are completed work, not
-new backlog items.
+The current implementation baseline is merged PR #290 (`17edfb6`), with sixteen
+source and sixteen distinct main checks passed. The #289 Settings Refresh change
+is deployed after the #290 fixture repair; Marketing remains #282. See the
+[release record](STATE.md#closed-release-289290-settings-refresh-and-activity-qualification)
+and refresh mutable provider state before another rollout. Earlier completed
+sharing, marketing, response-loss, Receive and governance-focus work is not new
+backlog.
 
 Run the following three tracks with disjoint write ownership and one integration
 and independent-review owner. Start with the Settings observation slice while the
@@ -44,7 +44,7 @@ other tracks investigate freshness and the normal SDK flow.
 
 ### 1. UX continuity
 
-- [ ] Complete the Settings observation review first: ordinary, partial, unavailable
+- [x] Complete the Settings observation review first: ordinary, partial, unavailable
       and expanded module-list states, followed by owner/threshold authoring and
       the return from Review. Reuse `pnpm app:safe-extensions`,
       `pnpm app:safe-governance` and `pnpm app:account-workspace`. The extensions
@@ -55,8 +55,8 @@ other tracks investigate freshness and the normal SDK flow.
       record. Preserve existing actions, request limits, focus and refusal
       behavior. The 5 November follow-up qualifies WebKit Refresh focus, pending
       activation refusal and tab-away completion in both engines/themes at
-      1280/390/320 px; see the dated route acceptance record. Complete the release
-      gates before closing this item.
+      1280/390/320 px; see the dated route acceptance record. Source/main CI,
+      App-only deployment, byte readback and live shell checks passed on 5 November.
 - [ ] Continue Queue/History/detail continuity: closed and expanded transaction
       headers, incoming rows, long recipients/amounts, audit/raw disclosures and
       execution/rejection outcomes. Reuse the activity, activity-details,
