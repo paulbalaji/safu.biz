@@ -123,15 +123,21 @@ const activity = JSON.stringify({
   generation: "legacy",
   pages: [
     ...pages,
-    ...(["pending", "history"] as const).map((kind) =>
-      unsupportedSafeImportFixture(
+    ...(["pending", "history"] as const).map((kind) => ({
+      ...unsupportedSafeImportFixture(
         new URL(
           `http://localhost/api/safe-import?chainId=31337&safe=${other}&kind=${kind}&offset=0`,
         ),
       ),
-    ),
+      retrievedAt: "2026-10-17T00:00:00Z",
+    })),
   ],
-  scopes: [{ chainId: 31337, safe, epoch: "legacy", automatic: false }],
+  scopes: [safe, other].map((address) => ({
+    chainId: 31337,
+    safe: address,
+    epoch: "legacy",
+    automatic: false,
+  })),
 });
 const index = await readFile(resolve(dist, "index.html"));
 const server = createServer(async (request, response) => {
@@ -928,7 +934,11 @@ async function runQueueCampaign() {
                     },
                   });
                 }
-                throw new Error(`Unexpected request ${url.pathname}`);
+                await writeFile(
+                  resolve(output, "unexpected-request.json"),
+                  JSON.stringify({ engine, width, mode, reviewStageActive, ledger }, null, 2),
+                );
+                throw new Error(`Unexpected request ${engine}/${width}/${mode}: ${url.pathname}`);
               });
               if (mode === "normal" && width === 390) {
                 await context.exposeFunction(
