@@ -137,7 +137,23 @@ assert.ok(address && typeof address !== "string");
 const origin = `http://127.0.0.1:${address.port}`;
 const reports: unknown[] = [];
 // A thrown explicit import must pause both bootstrap categories in the current fence.
-async function runExplicitImportFailure(browser: Browser, engine: string) {
+async function runExplicitImportFailure(
+  browser: Browser,
+  engine: string,
+  failureMode: "http" | "offline" = "http",
+) {
+  const mode = failureMode === "offline" ? "explicit-import-reconnect" : "explicit-import-failure";
+  const expectedFailure =
+    failureMode === "offline"
+      ? "Could not reach Safu. Check your connection and try again."
+      : "Controlled Pending import unavailable.";
+  let nativeNetworkFailure: string | undefined;
+  const nativeRequestEvents: {
+    event: "request" | "failed" | "response";
+    path: string;
+    detail?: string | undefined;
+  }[] = [];
+  let offline = false;
   const context = await browser.newContext();
   await context.clock.install({ time: now });
   const retained = safeImportPageSchema.parse({ ...pageZero(), nonceFloor: "7" });
@@ -214,6 +230,24 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => {
       if (new URL(request.url()).origin !== origin) external.push(request.url());
+      if (new URL(request.url()).pathname === "/api/safe-import")
+        nativeRequestEvents.push({ event: "request", path: new URL(request.url()).pathname });
+    });
+    page.on("requestfailed", (request) => {
+      if (new URL(request.url()).pathname === "/api/safe-import")
+        nativeRequestEvents.push({
+          event: "failed",
+          path: new URL(request.url()).pathname,
+          detail: request.failure()?.errorText,
+        });
+    });
+    page.on("response", (response) => {
+      if (new URL(response.url()).pathname === "/api/safe-import")
+        nativeRequestEvents.push({
+          event: "response",
+          path: new URL(response.url()).pathname,
+          detail: String(response.status()),
+        });
     });
   });
   await context.route("**/*", async (route) => {
@@ -222,7 +256,7 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     if (url.origin !== origin) return route.abort();
     if (!url.pathname.startsWith("/api/")) return route.continue();
     ledger.push({ path: url.pathname, method: request.method() });
-    assert.ok(ledger.length <= 21, `${engine}/explicit-import-failure: bounded API reads`);
+    assert.ok(ledger.length <= 21, `${engine}/${mode}: bounded API reads`);
     assert.equal(request.method(), "GET");
     if (url.pathname === "/api/chains")
       return route.fulfill({
@@ -243,10 +277,11 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
       assert.deepEqual(query, { chainId: "1", safe: scope.safe, kind: query.kind, offset: "0" });
       assert.ok(query.kind === "pending" || query.kind === "history");
       sourceReads.push({ safe: scope.safe, kind: query.kind, offset: "0" });
-      if (query.kind === "pending" && ++pendingReads === 1) {
+      if (query.kind === "pending" && ++pendingReads === 1 && failureMode === "http") {
         held = route;
         return;
       }
+      if (offline) return route.continue();
       return route.fulfill({
         json: query.kind === "pending" ? recoveredPending() : recoveredHistory(),
       });
@@ -286,14 +321,29 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     assert.deepEqual(sourceReads, []);
     const originalBookmarks = await tab.evaluate(() => localStorage.getItem("safu.saved-safes.v1"));
     assert.ok(originalBookmarks);
+    const disconnected =
+      failureMode === "offline"
+        ? tab.waitForEvent("requestfailed", {
+            predicate: (request) => {
+              const url = new URL(request.url());
+              return (
+                url.pathname === "/api/safe-import" && url.searchParams.get("kind") === "pending"
+              );
+            },
+          })
+        : undefined;
+    if (failureMode === "offline") {
+      await context.setOffline(true);
+      offline = true;
+      assert.equal(await tab.evaluate(() => navigator.onLine), false);
+    }
     const started = tab.waitForRequest(
       (request) => new URL(request.url()).pathname === "/api/safe-import",
     );
     await tab.getByTestId("continue-safe-activity-pending").click();
-    await tab.getByTestId("cancel-activity-import").waitFor();
+    if (failureMode === "http") await tab.getByTestId("cancel-activity-import").waitFor();
     await context.clock.runFor(650);
     await started;
-    assert.ok(held);
     const admitted = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
     assert.ok(admitted);
     const admittedStore = loadSafeActivity({
@@ -310,11 +360,12 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
     const failureSettled = tab
       .waitForFunction(
-        () =>
+        (message) =>
           document
             .querySelector('[data-testid="activity-import-progress"] p')
-            ?.textContent?.includes("Controlled Pending import unavailable.") &&
+            ?.textContent?.includes(message) &&
           !document.querySelector('[data-testid="cancel-activity-import"]'),
+        expectedFailure,
       )
       .then(
         () => "failure-settled",
@@ -329,19 +380,32 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
         () => "automatic-history",
         () => "observation-closed",
       );
-    await held.fulfill({
-      status: 503,
-      json: {
-        error: {
-          code: "sync_fixture_unavailable",
-          message: "Controlled Pending import unavailable.",
+    if (failureMode === "offline") {
+      assert.ok(disconnected);
+      nativeNetworkFailure = (await disconnected).failure()?.errorText;
+      assert.ok(nativeNetworkFailure, "Native offline transport rejects the import request");
+      assert.ok(sourceReads.length <= 1, "Offline transport may reject before interception");
+    } else {
+      assert.ok(held);
+      await held.fulfill({
+        status: 503,
+        json: {
+          error: {
+            code: "sync_fixture_unavailable",
+            message: expectedFailure,
+          },
         },
-      },
-    });
+      });
+    }
     assert.equal(
       await Promise.race([failureSettled, unwantedHistory]),
       "failure-settled",
       "A failed explicit Pending import must not start automatic History work",
+    );
+    const failedReads = [...sourceReads];
+    assert.deepEqual(
+      failedReads,
+      failedReads.length ? [{ safe: scope.safe, kind: "pending", offset: "0" }] : [],
     );
     await context.clock.runFor(650);
     await context.clock.fastForward(60001);
@@ -349,7 +413,7 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     await settle(tab);
     assert.deepEqual(
       sourceReads,
-      [{ safe: scope.safe, kind: "pending", offset: "0" }],
+      failedReads,
       "Thrown explicit Pending must not bootstrap missing History or retry Pending",
     );
     assert.equal(
@@ -358,6 +422,38 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
       "Thrown source read preserves the admitted envelope byte for byte",
     );
     assert.deepEqual(await readStoredEntries(tab, true), initialEntries);
+    if (failureMode === "offline") {
+      assert.deepEqual(
+        nativeRequestEvents.map(({ event }) => event),
+        ["request", "failed"],
+        "No background retry may hide behind offline rejection before interception",
+      );
+      await context.setOffline(false);
+      offline = false;
+      assert.equal(await tab.evaluate(() => navigator.onLine), true);
+      await context.clock.runFor(650);
+      await context.clock.fastForward(60001);
+      await settle(tab);
+      assert.deepEqual(
+        nativeRequestEvents.map(({ event }) => event),
+        ["request", "failed"],
+        "Reconnect must not issue another native request",
+      );
+      assert.deepEqual(
+        sourceReads,
+        failedReads,
+        "Reconnect alone must not retry the explicit import or bootstrap History",
+      );
+      assert.equal(
+        await tab.evaluate((key) => localStorage.getItem(key), activityKey),
+        admitted,
+        "Reconnect preserves the failed import's envelope and source timestamps",
+      );
+      assert.match(
+        await tab.getByTestId("activity-import-progress").innerText(),
+        /Check your connection/,
+      );
+    }
     sourceTime = await tab.evaluate(() => Date.now());
     const expectedPending = recoveredPending();
     await tab.getByTestId("continue-activity-import").click();
@@ -367,7 +463,7 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     await settle(tab);
     assert.deepEqual(
       sourceReads.map(({ kind }) => kind),
-      ["pending", "pending"],
+      [...failedReads.map(({ kind }) => kind), "pending"],
       "Only explicit Continue retries the failed read",
     );
     const afterRetry = await tab.evaluate((key) => localStorage.getItem(key), activityKey);
@@ -394,7 +490,7 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
       assert.equal(await tab.evaluate((key) => localStorage.getItem(key), activityKey), afterRetry);
       assert.equal(
         sourceReads.length,
-        2,
+        failedReads.length + 1,
         "Account changes do not re-enable the failed scope's missing History",
       );
     }, Promise.resolve());
@@ -408,7 +504,10 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     await settle(tab);
     assert.deepEqual(
       sourceReads,
-      ["pending", "pending", "history"].map((kind) => ({ safe: scope.safe, kind, offset: "0" })),
+      [
+        ...failedReads,
+        ...["pending", "history"].map((kind) => ({ safe: scope.safe, kind, offset: "0" })),
+      ],
       "Manual History recovery remains available without cross-account reads",
     );
     const entries = await readStoredEntries(tab, true);
@@ -439,18 +538,25 @@ async function runExplicitImportFailure(browser: Browser, engine: string) {
     assert.deepEqual(errors, []);
     reports.push({
       engine,
-      mode: "explicit-import-failure",
+      mode,
       ledger,
       sourceReads,
       pausedAfterThrow: true,
       manualRetry: true,
       accountSwitchPreserved: true,
+      ...(nativeNetworkFailure ? { nativeNetworkFailure, reconnectRequiresContinue: true } : {}),
     });
   } catch (failure) {
+    const progress = await tab.evaluate(() => ({
+      online: navigator.onLine,
+      message: document.querySelector('[data-testid="activity-import-progress"]')?.textContent,
+    }));
     console.error(
       JSON.stringify({
         engine,
-        mode: "explicit-import-failure",
+        mode,
+        progress,
+        nativeRequestEvents,
         ledger,
         sourceReads,
         errors,
@@ -622,12 +728,15 @@ const discoveryCampaign = process.env.SAFU_VISIBLE_HISTORY_DISCOVERY;
 assert.ok(discoveryCampaign === undefined || discoveryCampaign === "1");
 const queueWindowCampaign = process.env.SAFU_VISIBLE_QUEUE_WINDOW_REFRESH;
 assert.ok(queueWindowCampaign === undefined || queueWindowCampaign === "1");
-assert.ok(discoveryCampaign !== "1" || queueWindowCampaign !== "1", "Select one finite campaign");
 const queueCatchUpCampaign = process.env.SAFU_VISIBLE_QUEUE_WINDOW_CATCH_UP;
 assert.ok(queueCatchUpCampaign === undefined || queueCatchUpCampaign === "1");
+const importReconnectCampaign = process.env.SAFU_VISIBLE_IMPORT_RECONNECT;
+assert.ok(importReconnectCampaign === undefined || importReconnectCampaign === "1");
 assert.ok(
-  queueCatchUpCampaign !== "1" || (discoveryCampaign !== "1" && queueWindowCampaign !== "1"),
-  "Select one finite catch-up, loaded-window or History campaign",
+  [discoveryCampaign, queueWindowCampaign, queueCatchUpCampaign, importReconnectCampaign].filter(
+    (value) => value === "1",
+  ).length <= 1,
+  "Select one finite campaign",
 );
 async function runHistoryDiscovery(browser: Browser, engine: string) {
   await (["burst", "deadline", "quota"] as const).reduce<Promise<void>>(async (previous, mode) => {
@@ -2493,8 +2602,13 @@ try {
       if (discoveryCampaign === "1") await runHistoryDiscovery(browser, engine);
       if (queueWindowCampaign === "1") await runLoadedQueueWindow(browser, engine);
       if (queueCatchUpCampaign === "1") await runLoadedQueueWindow(browser, engine, true);
+      if (importReconnectCampaign === "1")
+        await runExplicitImportFailure(browser, engine, "offline");
       const selectedModes =
-        discoveryCampaign === "1" || queueWindowCampaign === "1" || queueCatchUpCampaign === "1"
+        discoveryCampaign === "1" ||
+        queueWindowCampaign === "1" ||
+        queueCatchUpCampaign === "1" ||
+        importReconnectCampaign === "1"
           ? []
           : modes;
       await selectedModes.reduce<Promise<void>>(async (previousMode, mode) => {
@@ -3753,6 +3867,7 @@ try {
         await memoryObservation.mark(`${engine}/${mode}:context-closed`);
       }, Promise.resolve());
       if (selectedModes.length) await runExplicitImportFailure(browser, engine);
+      if (selectedModes.length) await runExplicitImportFailure(browser, engine, "offline");
       if (selectedModes.length) await runFailedBootstrapSibling(browser, engine);
     } finally {
       await browser.close();
@@ -3761,11 +3876,11 @@ try {
   }, Promise.resolve());
   assert.equal(
     reports.length,
-    queueWindowCampaign === "1" || queueCatchUpCampaign === "1"
+    queueWindowCampaign === "1" || queueCatchUpCampaign === "1" || importReconnectCampaign === "1"
       ? 2
       : discoveryCampaign === "1"
         ? 6
-        : (modes.length + 2) * 2,
+        : (modes.length + 3) * 2,
   );
   const text = JSON.stringify(reports);
   assert.ok(
