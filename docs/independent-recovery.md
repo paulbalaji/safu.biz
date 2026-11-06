@@ -133,6 +133,14 @@ the shared static preview remained. This bounded matrix does not qualify unknown
 publisher/range recovery, actual clipboard UI, native WebKit offline/File I/O,
 physical wallets, current authority or public-chain execution/finality/outcomes.
 
+A separate required Chromium/WebKit CI fixture now guards link application,
+target-only selection, no-match and clearing of old selection/signature state on
+link replacement through the built page and real offline controls. It shares
+synthetic RPC observations with the discovery unit tests, not the genuine
+owned-chain evidence above. Its fixed context/request/body/deadline limits and
+finite quiet windows are documented in [CI](ci.md); it neither repeats nor expands
+the genuine campaign's qualification.
+
 ### Select a published proposal
 
 Each returned proposal is a separate explicit choice, including competing
