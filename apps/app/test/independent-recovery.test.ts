@@ -138,6 +138,33 @@ describe("independent read-only RPC boundary", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["snapshot", "history"] as const)(
+    "aborts the %s fetch before cancelling an oversized stream",
+    async (purpose) => {
+      let transportSignal: AbortSignal | null | undefined;
+      const cancelled = vi.fn();
+      const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+        transportSignal = init?.signal;
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(1024 * 1024 + 1));
+            },
+            cancel() {
+              cancelled(transportSignal?.aborted);
+            },
+          }),
+        );
+      });
+      vi.stubGlobal("fetch", fetch);
+      const client = recoveryRpcClient("https://rpc.example", signal(), purpose);
+      await expect(client.getChainId()).rejects.toThrow();
+      expect(transportSignal?.aborted).toBe(true);
+      expect(cancelled).toHaveBeenCalledExactlyOnceWith(true);
+      expect(fetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it("reports a generic failure without provider URL, body or credentials", async () => {
     const fetch = vi.fn(async () => {
       throw new Error("private-provider-token");
@@ -170,7 +197,11 @@ describe("independent read-only RPC boundary", () => {
   it("refuses aggregate bodies beyond 4 MiB without relaxing the per-response bound", async () => {
     const json = JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x7a69" });
     const body = json.padEnd(1024 * 1024, " ");
-    const fetch = vi.fn(async () => new Response(body));
+    const transportSignals: (AbortSignal | null | undefined)[] = [];
+    const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      transportSignals.push(init?.signal);
+      return new Response(body);
+    });
     vi.stubGlobal("fetch", fetch);
     const client = recoveryRpcClient("https://rpc.example", signal());
     const results = await Promise.allSettled(
@@ -179,6 +210,7 @@ describe("independent read-only RPC boundary", () => {
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(4);
     expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
     expect(fetch).toHaveBeenCalledTimes(5);
+    expect(transportSignals.filter((entry) => entry?.aborted)).toHaveLength(1);
   });
 
   it("cancels a pending response body and prevents a subsequent request", async () => {

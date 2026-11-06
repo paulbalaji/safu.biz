@@ -63,7 +63,9 @@ export function recoveryRpcClient(
       retryCount: 0,
       timeout: 10_000,
       fetchFn: async (_input, init) => {
+        const controller = new AbortController();
         const attempt = AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]);
+        const transport = AbortSignal.any([attempt, controller.signal]);
         try {
           attempt.throwIfAborted();
           const body = init?.body;
@@ -82,7 +84,7 @@ export function recoveryRpcClient(
             method: "POST",
             body,
             headers: { "content-type": "application/json" },
-            signal: attempt,
+            signal: transport,
             redirect: "error",
             credentials: "omit",
             referrerPolicy: "no-referrer",
@@ -105,8 +107,10 @@ export function recoveryRpcClient(
             new WritableStream<Uint8Array>({
               write(chunk) {
                 totalBytes += chunk.byteLength;
-                if (chunk.byteLength > bytes.length - size || totalBytes > limits.totalBytes)
+                if (chunk.byteLength > bytes.length - size || totalBytes > limits.totalBytes) {
+                  controller.abort();
                   throw new Error(refusal);
+                }
                 bytes.set(chunk, size);
                 size += chunk.byteLength;
               },
@@ -118,6 +122,7 @@ export function recoveryRpcClient(
             headers: { "content-type": "application/json" },
           });
         } catch {
+          controller.abort();
           throw new Error(refusal);
         }
       },
