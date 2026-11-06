@@ -350,6 +350,38 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     assert.match(await recovered.innerText(), /0 EOA signature\(s\) recovered/);
     assert((await recovered.innerText()).includes(alternate.safeTxHash));
     await quiet(beforeOffline);
+    await page.waitForFunction(
+      () => document.activeElement?.textContent === "Recovered transaction",
+    );
+    attempt.phase = "snapshot-feedback";
+    const snapshot = page.locator('[aria-labelledby="rpc-title"]');
+    const snapshotRead = snapshot.getByRole("button", {
+      name: "Check current Safe snapshot",
+      exact: true,
+    });
+    await page.getByLabel("Independent RPC URL", { exact: true }).fill("http://[::1]:8545");
+    await snapshotRead.focus();
+    await page.keyboard.press("Enter");
+    await snapshot.getByRole("alert").waitFor();
+    assert.match(await snapshot.getByRole("alert").innerText(), /Could not complete this step/);
+    assert.match(
+      await snapshot.getByRole("status", { name: "Independent RPC status" }).innerText(),
+      /Step failed/,
+    );
+    assert.equal(await page.locator("#file-feedback").innerText(), "");
+    assert(await snapshotRead.evaluate((button) => document.activeElement === button));
+    await quiet(beforeOffline);
+
+    attempt.phase = "file-feedback";
+    await page.getByRole("button", { name: "Clear input", exact: true }).click();
+    assert.equal(await page.getByRole("alert").count(), 0);
+    await page.getByLabel("Or paste JSON", { exact: true }).fill("{");
+    await page.getByRole("button", { name: "Review offline", exact: true }).click();
+    await page.locator("#file-feedback").getByRole("alert").waitFor();
+    assert.equal(await snapshot.getByRole("alert").count(), 0);
+    assert.equal(await page.locator("#rpc-feedback").innerText(), "");
+    assert.equal(await recovered.count(), 0);
+    await quiet(beforeOffline);
     assert.equal(attempt.failure, undefined);
     assert.deepEqual(attempt.external, []);
     assert.deepEqual(attempt.pageErrors, []);

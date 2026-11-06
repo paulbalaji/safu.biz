@@ -102,6 +102,9 @@ transport refusal and aggregate gates remain separate and unchanged.
 Chromium uses `127.0.0.1`, WebKit uses `localhost`, and both must reject HTTP IPv6
 RPC input before a request or CSP fetch violation. Invalid `connect-src` source
 diagnostics also fail this gate; other console diagnostics remain in the report.
+After offline handoff, an unsupported snapshot endpoint must show its refusal in
+the RPC section without changing keyboard focus or adding RPCs. Replacing the
+input with malformed JSON must clear that feedback and show a file-step refusal.
 
 Selection focus must settle before editing the range, and the entered bounds are
 checked before reading. This prevents the selection's queued focus callback from
