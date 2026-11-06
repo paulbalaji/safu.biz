@@ -262,6 +262,27 @@ qualification. Unit regressions also require that the signal passed to `fetch`
 belongs directly to an aborting controller, rather than relying on whether a
 particular browser run happens to collect a composed signal.
 
+Independent requalification at `d2d2c356` then passed 44 runtime assertions using
+genuine owned-Anvil payloads in one fresh context per engine, without signal
+instrumentation. Installed and served HTML/JS/CSS matched; the entry was
+`index-5t1oCR1V.js`. Both engines passed streamed oversize early close, fifth-response
+aggregate refusal without a sixth read, request and operation deadlines, declared
+2-MiB header refusal before any server body attempt, and actual **Cancel range**
+on a stalled response. No refusal retained a page/coverage or issued follow-on
+work. Each restoration stayed quiet for one second; explicit baselines and final
+retries recovered two genuine proposals in eight reads each.
+
+The new campaign used 93/120 RPC tickets (30 setup and 63 browser), two contexts,
+and 11,649,926/20,971,520 charged RPC/setup body bytes. A wrong Cancel locator
+caused one extra genuine request that ended at its request deadline; it is counted
+and is not cancellation evidence. A subsequent bookkeeping closure error occurred
+after actual cancellation and was corrected without another request or context.
+Both helper errors remain recorded. Fifteen console diagnostics and two proxy
+listener warnings remain; there were no uncaught page errors or external, Worker,
+Safe Transaction Service or wallet requests. Execution ended within its deadline;
+owned contexts/services were stopped. This is one bounded genuine matrix per
+engine, not exhaustive reliability, native-offline/device or public-chain proof.
+
 ### Bounded owned-chain browser qualification — 6 November 2026
 
 The initial campaign used the built page at source `4471729`, with matching rebuilt

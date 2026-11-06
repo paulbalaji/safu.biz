@@ -31,7 +31,8 @@ links and native WebKit offline/device acceptance remain open. Scoped browser by
 and deadline refusals passed, but repeated transport testing exposed a collected
 composed-signal lifetime after the initial fetch-abort fix. The transport now uses
 a directly retained fetch signal with explicit deadline/cancellation forwarding;
-the before/after evidence and failed attempts remain recorded. Local recovery
+repeated failure-only checks and a subsequent genuine-payload matrix passed in
+both engines. The before/after evidence and failed attempts remain recorded. Local recovery
 proves neither current authority nor public-chain outcomes, and observed transport
 costs are not network/process-memory caps.
 
