@@ -131,8 +131,51 @@ requests and no uncaught page errors, but sixteen console diagnostics included
 intentional failures and WebKit platform/CSP messages: console cleanliness is not
 claimed. Owned fixture processes and three contexts were closed afterward.
 
-Remaining runtime qualification: WebKit RPC/cancellation/refusals, genuine
+That initial campaign left runtime qualification open for WebKit RPC/cancellation/refusals, genuine
 nonce/owner drift, nested Safes, request/aggregate budget exhaustion, streamed
 oversized bodies, offline-recovery cancellation, multibyte pasted input and
 post-RPC-entry re-export privacy. Separate follow-ups must retain their own
 budgets and evidence, not erase these limits or the failed attempts.
+
+### Separately bounded WebKit and authority-drift follow-up
+
+The follow-up used the unchanged `4471729` runtime at tests/docs head `e93a6cf`;
+source-tree and installed-asset hashes matched. Two new persistently reserved
+contexts started with empty storage and only three installed asset requests each.
+The original campaign's data and ledgers were not rewritten. Fresh owned-chain
+receipts/evidence were generated for this follow-up, not relabelled historical
+evidence from the first run.
+
+WebKit's genuine block-8 snapshot passed with twelve reads. Delayed cancellation
+stopped after one call without installing a snapshot or starting queued work.
+A controlled wrong-header refusal stopped after three calls with no partial
+observation or automatic retry. Native offline emulation was not repeated;
+HTTP-deny isolation and its narrower claim remained explicit.
+
+A real, authorized **outside-browser fixture governance transaction** removed one
+original signer. The expected Safe execution event/hash and current state verified
+nonce 0 to 1, owners 3 to 2, and threshold 2 unchanged. This did not execute the
+retained proposal. Explicit WebKit recheck and a fresh Chromium witness each used
+twelve reads and showed block 9, retained nonce 0 conflicting with observed 1,
+2-of-2 owners and only one signature from an observed owner. Both original
+historical signatures and the proposal stayed intact; no execution-readiness
+label appeared. Actual 9,141-byte evidence downloads in both engines were
+byte-identical before/after governance and omitted the harmless RPC marker/URL.
+
+Twenty scoped assertions passed. The follow-up used two of two reserved contexts,
+46 browser requests (six assets and forty read-only RPC calls), at most twelve
+calls per check, and 145,697 proxy response-body bytes; the largest reply was
+42,941 bytes. Cookies/referrers were absent. No Safu/Worker/STS, external or wallet
+request occurred. One coordinate-input attempt missed the RPC field after resizing;
+labelled controls completed it without changing the wrong field or issuing a read.
+That failed attempt remains recorded. Eight console entries included CSP/stylesheet
+diagnostics and a password-field advisory; there were no uncaught page errors,
+but this is not a clean-console claim. Tests and teardown finished before the
+separate deadline. Both contexts and owned controller/proxy/Anvil were stopped.
+
+Ten focused unit tests additionally cover the request/actual-body/aggregate-byte
+limits, cancellation of a pending response stream with next-read suppression, and
+multibyte input bounds. These are shell test results, not browser limit-exhaustion
+evidence. Still open: native WebKit offline/device acceptance, browser-only budget
+exhaustion and offline-crypto cancellation, nested ownership in this page, cold
+links/no-retained-file recovery, public-chain finality and physical-wallet proof.

@@ -19,6 +19,13 @@ now covers hosted Queue/History, two executed source records and independent
 Core field/hash agreement. It preserves stale-source, incomplete-history and
 source-reported outcome boundaries; no wallet or destination acceptance is implied.
 
+An [independently installed recovery page](independent-recovery.md) now supports
+offline retained-file review and explicit independent RPC observations without
+the Safu domain or Safe Transaction Service. Its separate static build is not a
+hosted App deployment. Bounded owned Chromium/WebKit recovery and genuine
+owner/nonce drift checks passed; native WebKit offline/device acceptance and
+no-retained-file recovery remain open.
+
 ## Release and evidence
 
 | Surface     | Current verified state                                                                                                                                                                                                                                 |
