@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   recoverOffline,
@@ -28,6 +28,8 @@ function Recovery() {
   const inputField = useRef<HTMLTextAreaElement>(null);
   const operation = useRef<AbortController | undefined>(undefined);
   const resultHeading = useRef<HTMLHeadingElement>(null);
+  const operationControl = useRef<HTMLInputElement | HTMLButtonElement>(null);
+  const restoreFocus = useRef<HTMLInputElement | HTMLButtonElement>(null);
 
   useEffect(() => {
     const stop = () => operation.current?.abort();
@@ -38,7 +40,22 @@ function Recovery() {
     };
   }, []);
 
-  function cancel() {
+  useEffect(() => {
+    if (!busy && restoreFocus.current) {
+      const target = restoreFocus.current;
+      restoreFocus.current = null;
+      if (document.activeElement === document.body && target.isConnected && !target.disabled)
+        target.focus();
+    }
+  }, [busy]);
+
+  useEffect(() => {
+    if (recovered) resultHeading.current?.focus();
+  }, [recovered]);
+
+  function cancel(event?: MouseEvent<HTMLButtonElement>) {
+    restoreFocus.current =
+      event && document.activeElement === event.currentTarget ? operationControl.current : null;
     operation.current?.abort();
     operation.current = undefined;
     setBusy("");
@@ -49,8 +66,11 @@ function Recovery() {
   async function run(
     step: RecoveryStep,
     label: string,
+    control: HTMLInputElement | HTMLButtonElement,
     work: (signal: AbortSignal) => Promise<() => void>,
   ) {
+    operationControl.current = control;
+    restoreFocus.current = null;
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
@@ -211,7 +231,7 @@ function Recovery() {
                   event.currentTarget.value = "";
                   if (!file) return;
                   setRecovered(undefined);
-                  void run("file", "Reading file…", async (signal) => {
+                  void run("file", "Reading file…", event.currentTarget, async (signal) => {
                     const value = await readRecoveryFile(file, signal);
                     return () => {
                       setText(value);
@@ -239,16 +259,15 @@ function Recovery() {
               <div className="actions">
                 <button
                   disabled={Boolean(busy) || !text.trim()}
-                  onClick={() => {
+                  onClick={(event) => {
                     setRecovered(undefined);
-                    void run("file", "Recovering offline…", async (signal) => {
+                    void run("file", "Recovering offline…", event.currentTarget, async (signal) => {
                       const value = await recoverOffline(text, signal);
                       return () => {
                         setRecovered(value);
                         setStatus(
                           "Offline recovery complete. Chain history and current Safe state remain unverified.",
                         );
-                        requestAnimationFrame(() => resultHeading.current?.focus());
                       };
                     });
                   }}
@@ -388,17 +407,22 @@ function Recovery() {
               <div className="actions">
                 <button
                   disabled={Boolean(busy) || !proposal || !rpc.trim()}
-                  onClick={() => {
+                  onClick={(event) => {
                     if (!proposal) return;
-                    void run("rpc", "Checking independent RPC…", async (signal) => {
-                      const value = await inspectIndependent(proposal, rpc, signal);
-                      return () => {
-                        setObservation(value);
-                        setStatus(
-                          "Independent snapshot checked. This is an observation, not permission to execute.",
-                        );
-                      };
-                    });
+                    void run(
+                      "rpc",
+                      "Checking independent RPC…",
+                      event.currentTarget,
+                      async (signal) => {
+                        const value = await inspectIndependent(proposal, rpc, signal);
+                        return () => {
+                          setObservation(value);
+                          setStatus(
+                            "Independent snapshot checked. This is an observation, not permission to execute.",
+                          );
+                        };
+                      },
+                    );
                   }}
                 >
                   Check current Safe snapshot

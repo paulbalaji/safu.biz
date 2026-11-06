@@ -117,6 +117,22 @@ The one-minute whole-fixture deadline remains unchanged. Failure annotations
 include bounded UI status/selection text, entered range, phase and RPC count, not
 RPC input values.
 
+A separate two-minute `workspace-3` cancellation step exercises the built recovery
+page in Chromium/WebKit. Keyboard Cancel returns to the initiating file input,
+snapshot check, proposal scan or signature scan. Endpoint, retained-input and
+range edits must instead keep input focus and prevent follow-on reads. A controlled
+`File.arrayBuffer` stall tests late cancelled file results; this is not native
+file-device/offline qualification. Six held chain-ID requests per engine must close
+before five seconds, and one synthetic proposal scan supplies the selected-signature
+starting state. Limits are two contexts, 16 RPCs and 128 KiB RPC response bodies per
+engine, with a one-minute fixture deadline. Existing recovery gates remain unchanged.
+Offline and discovery result headings must also receive focus after rendering.
+A controlled override invokes a result-focus frame callback immediately, modelling
+the missing-ref ordering before commit rather than native frame timing. It is armed
+only around those two results and does not alter RPC timing. Failure annotations
+retain bounded heading/status text and the active element's tag/ID, never endpoint
+input values.
+
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
 in their own sandbox; no artifacts or mutable caches are transferred between jobs.

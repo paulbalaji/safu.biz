@@ -296,6 +296,9 @@ jobs:
       - name: Verify cold-link selection and replacement in recovery
         timeout-minutes: 2
         run: SAFU_RECOVERY_LINK_REPORT="$RUNNER_TEMP/safu-recovery-links" pnpm exec tsx apps/app/test/recovery-links.browser.ts
+      - name: Keep recovery cancellation keyboard focus scoped
+        timeout-minutes: 2
+        run: SAFU_RECOVERY_CANCEL_REPORT="$RUNNER_TEMP/safu-recovery-cancel" pnpm exec tsx apps/app/test/recovery-cancel.browser.ts
       - name: Run app:account-section-race (WebKit)
         run: SAFU_ACCOUNT_SECTION_BROWSER=webkit SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race-webkit.json" pnpm app:account-section-race
       - name: Verify accepted manifests and locks stayed unchanged
