@@ -84,6 +84,55 @@ checks. No file or RPC observation grants coordinator owner/module authority.
 
 Focused tests cover genuine-signature offline recovery, malformed input, byte
 limits, cancellation, restricted RPC methods/URLs, actual response limits, request
-budgets and credential-safe failures. Fresh built browser and owned-chain
-qualification must be recorded separately; neither tests nor this installed page
-close physical-wallet, public-chain or no-retained-file recovery acceptance.
+budgets and credential-safe failures. Neither tests nor this installed page close
+physical-wallet, public-chain or no-retained-file recovery acceptance.
+
+### Bounded owned-chain browser qualification — 6 November 2026
+
+The initial campaign used the built page at source `4471729`, with matching rebuilt
+asset hashes, an official Safe 1.5.0 proxy/singleton on owned Anvil 31337, a 2-of-3
+account and two genuine local EOA signatures from three real publication receipts.
+Original proposal/signature inputs were deleted before browser creation. Exact
+identity/hash/all ten fields matched the fixture and contract oracle; downloaded
+proposal/evidence/approval files matched the retained data. A fresh Chromium
+context recovered from the downloaded combined evidence alone. These are local
+receipts and test signatures, not public-chain or physical-wallet proof.
+
+Chromium offline review made no request after the three installed asset requests.
+One explicit independent check used twelve genuine reads and observed recognized
+runtime, the contract hash and a matching nonce at anchored block 8. A failed RPC
+check removed that observation but preserved offline evidence; only explicit retry
+started another read. Delayed cancellation and input/RPC replacement each stopped
+after one call and discarded late results. Wrong-chain/runtime/header/reorg and
+declared-size failures were controlled corruptions of real replies, never invented
+successful observations. Malformed UTF-8, oversized file and forged-hash refusals
+left no partial recovery. No browser signing, execution or destination check ran.
+
+WebKit's `context.setOffline(true)` failed native file import. A standalone
+three-byte `File.arrayBuffer()` also threw `NotReadableError`, outside application
+code. Disabling that emulation while denying every HTTP request restored the
+platform probe and actual file recovery, downloads and reimport. This qualifies
+HTTP-deny isolation, **not WebKit native-offline or device acceptance**. The failed
+attempt remains part of the evidence; paste is an available input, not a claim
+that the native file-I/O issue is fixed.
+
+Representative desktop/narrow and both-theme pixels, keyboard disclosures,
+180-pixel calldata scrolling, Tab escape and lower actions were reviewed in both
+engines. An immediate PageDown observer incorrectly sampled unchanged scroll;
+the later settled position proved scrolling. Both samples were retained. Three
+of eight persistently reserved contexts were used; narrow WebKit reused its
+existing context rather than a fresh fourth context. Qualification stopped before
+its deadline; teardown/evidence packaging followed separately.
+
+The campaign made 52 browser requests: nine static assets and 43 read-only RPC
+calls, at most twelve per check. The proxy recorded 100,924 response-body bytes in
+total, maximum 42,941 for one reply. There were no wallet/backend or external
+requests and no uncaught page errors, but sixteen console diagnostics included
+intentional failures and WebKit platform/CSP messages: console cleanliness is not
+claimed. Owned fixture processes and three contexts were closed afterward.
+
+Remaining runtime qualification: WebKit RPC/cancellation/refusals, genuine
+nonce/owner drift, nested Safes, request/aggregate budget exhaustion, streamed
+oversized bodies, offline-recovery cancellation, multibyte pasted input and
+post-RPC-entry re-export privacy. Separate follow-ups must retain their own
+budgets and evidence, not erase these limits or the failed attempts.

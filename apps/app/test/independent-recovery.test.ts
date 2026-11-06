@@ -84,6 +84,7 @@ describe("independent offline recovery", () => {
     ).rejects.toThrow("1 MiB");
     await expect(readRecoveryFile(valid, AbortSignal.abort())).rejects.toThrow();
     await expect(recoverOffline(JSON.stringify(proposal), AbortSignal.abort())).rejects.toThrow();
+    await expect(recoverOffline("é".repeat(512 * 1024 + 1), signal())).rejects.toThrow("1 MiB");
   });
 });
 
@@ -163,5 +164,41 @@ describe("independent read-only RPC boundary", () => {
       "No current-state result was retained",
     );
     expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses aggregate bodies beyond 4 MiB without relaxing the per-response bound", async () => {
+    const json = JSON.stringify({ jsonrpc: "2.0", id: 1, result: "0x7a69" });
+    const body = json.padEnd(1024 * 1024, " ");
+    const fetch = vi.fn(async () => new Response(body));
+    vi.stubGlobal("fetch", fetch);
+    const client = recoveryRpcClient("https://rpc.example", signal());
+    const results = await Promise.allSettled(
+      Array.from({ length: 5 }, () => client.request({ method: "eth_chainId" })),
+    );
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(4);
+    expect(results.filter((result) => result.status === "rejected")).toHaveLength(1);
+    expect(fetch).toHaveBeenCalledTimes(5);
+  });
+
+  it("cancels a pending response body and prevents a subsequent request", async () => {
+    const controller = new AbortController();
+    const cancel = vi.fn();
+    let reachedFetch = () => {};
+    const fetched = new Promise<void>((resolve) => {
+      reachedFetch = resolve;
+    });
+    const fetch = vi.fn(async () => {
+      reachedFetch();
+      return new Response(new ReadableStream<Uint8Array>({ cancel }));
+    });
+    vi.stubGlobal("fetch", fetch);
+    const client = recoveryRpcClient("https://rpc.example", controller.signal);
+    const pending = client.request({ method: "eth_chainId" });
+    await fetched;
+    controller.abort();
+    await expect(pending).rejects.toThrow();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await expect(client.request({ method: "eth_chainId" })).rejects.toThrow();
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
 });
