@@ -83,6 +83,25 @@ function proposeArguments(outfile: string, overrides: { safe?: string; to?: stri
 }
 
 describe("CLI process boundaries", () => {
+  it.each(["decode", "publication-recover"])(
+    "%s rejects invalid UTF-8 before recovery or output creation",
+    async (command) => {
+      const filename = join(directory, "invalid-utf8.json");
+      const outfile = join(directory, "recovered.json");
+      await writeFile(filename, new Uint8Array([34, 255, 34]));
+      const result = run([
+        command,
+        command === "decode" ? "--proposal" : "--evidence",
+        filename,
+        ...(command === "decode" ? [] : ["--out", outfile]),
+      ]);
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain("not valid UTF-8");
+      await expect(access(outfile)).rejects.toThrow();
+    },
+  );
+
   it.each(["safe", "to"] as const)(
     "refuses an invalid %s checksum before creating output",
     async (field) => {

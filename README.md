@@ -127,6 +127,12 @@ arrays exported by the selected owners, or collect and download them through the
 browser. Output files from the CLI are created exclusively
 with owner-only permissions and are never overwritten.
 
+Proposal, signature and publication-recovery inputs use one regular-file handle,
+with a 1 MiB byte limit and strict UTF-8 decoding. Reads stop after at most one
+extra byte to detect growth, and detected changes during reading are refused.
+Cancellation prevents subsequent reads; an already-running filesystem operation
+may still complete. File validation does not establish current Safe authority.
+
 `simulate` and `execute` share block-pinned execution preparation. An optional
 `--gas-limit <decimal>` selects a bounded outer gas limit; that exact gas limit
 and quoted gas price must return Safe success before submission.

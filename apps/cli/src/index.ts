@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { open, readFile, stat } from "node:fs/promises";
+import { open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 import { zeroAddress } from "viem";
 import {
@@ -32,10 +32,10 @@ import {
   importPublishedApprovals,
   onePublishedSignature,
   publishLocalApproval,
-  readApprovalJson,
   recoverApprovalsFile,
 } from "./approval-publication.js";
 import { scanPublicationHistory } from "./publication-history.js";
+import { readJson } from "./json-input.js";
 
 const HELP = `Safu - independent Safe transaction tools (experimental, EOA owners)
 Review and approval versions: ${SUPPORTED_SAFE_VERSIONS.join(", ")} (Safe and Safe L2).
@@ -91,14 +91,6 @@ A retained execution reference alone does not prove execution or success.
 --gas-limit selects outer transaction gas; signed Safe fields remain unchanged.
 Amounts and nonces are decimal strings. Output files must not already exist.
 `;
-
-async function readJson(filename: string): Promise<unknown> {
-  const size = (await stat(filename)).size;
-  if (size > 1_048_576) throw new Error("Input file exceeds 1 MiB");
-  const text = await readFile(filename, "utf8");
-  if (Buffer.byteLength(text, "utf8") > 1_048_576) throw new Error("Input file exceeds 1 MiB");
-  return JSON.parse(text);
-}
 
 async function saveJson(filename: string, value: unknown) {
   const file = await open(filename, "wx", 0o600);
@@ -323,7 +315,7 @@ async function main() {
         signal,
         ...(referenceFile === undefined
           ? {}
-          : { proposalReference: await readApprovalJson(referenceFile, signal) }),
+          : { proposalReference: await readJson(referenceFile, signal) }),
       },
     );
     process.stdout.write(result.stdout);
@@ -335,12 +327,9 @@ async function main() {
     const signal = AbortSignal.timeout(30_000);
     const result =
       command === "approval-publication-recover"
-        ? await recoverApprovalsFile(
-            await readApprovalJson(required(values, "evidence"), signal),
-            signal,
-          )
+        ? await recoverApprovalsFile(await readJson(required(values, "evidence"), signal), signal)
         : await importPublishedApprovals(
-            await readApprovalJson(required(values, "references"), signal),
+            await readJson(required(values, "references"), signal),
             required(values, "rpc-url"),
             signal,
           );
@@ -353,10 +342,8 @@ async function main() {
   if (command === "approval-publication-publish") {
     const rpcUrl = localPublicationUrl(required(values, "rpc-url"));
     const signal = AbortSignal.timeout(30_000);
-    const proposal = parseProposal(await readApprovalJson(required(values, "proposal"), signal));
-    const signature = onePublishedSignature(
-      await readApprovalJson(required(values, "signature"), signal),
-    );
+    const proposal = parseProposal(await readJson(required(values, "proposal"), signal));
+    const signature = onePublishedSignature(await readJson(required(values, "signature"), signal));
     const result = await publishLocalApproval(
       proposal,
       signature,

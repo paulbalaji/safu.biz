@@ -149,6 +149,7 @@ const inputFiles = [
   ...(nativeListProfile || retainedListPaginationProfile || nativeGetProfile
     ? [
         "apps/cli/src/index.ts",
+        "apps/cli/src/json-input.ts",
         "apps/cli/src/native-list.ts",
         "apps/cli/src/native-http.ts",
         "apps/cli/src/native-execution-reference.ts",
@@ -184,11 +185,11 @@ async function snapshot() {
     const compiled = paths.filter((path) => path.startsWith("apps/cli/dist/"));
     assert.equal(
       compiled.length,
-      24,
-      "Native-get source growth: exactly twelve JS modules plus twelve source maps",
+      26,
+      "Native CLI source growth: exactly thirteen JS modules plus thirteen source maps",
     );
-    assert.equal(compiled.filter((path) => path.endsWith(".js")).length, 12);
-    assert.equal(compiled.filter((path) => path.endsWith(".js.map")).length, 12);
+    assert.equal(compiled.filter((path) => path.endsWith(".js")).length, 13);
+    assert.equal(compiled.filter((path) => path.endsWith(".js.map")).length, 13);
     assert(compiled.includes("apps/cli/dist/index.js"));
     assert(compiled.includes("apps/cli/dist/native-list.js"));
     assert(compiled.includes("apps/cli/dist/native-http.js"));
@@ -196,6 +197,7 @@ async function snapshot() {
       "approval-publication",
       "errors",
       "index",
+      "json-input",
       "native-execution-reference",
       "native-get",
       "native-http",
@@ -2775,7 +2777,7 @@ try {
               cliWorkMs: 15000,
               cliCombinedOutputPerChild: 65536,
               cliStdoutAggregate: 196608,
-              compiledLeaves: 24,
+              compiledLeaves: 26,
               functionalHttp: 12,
               workerRpc: 82,
               transactions: 4,
@@ -2800,7 +2802,7 @@ try {
               cliHttpMs: 10000,
               cliCombinedOutputPerChild: 65536,
               cliStdoutAggregate: 196608,
-              compiledLeaves: 24,
+              compiledLeaves: 26,
               functionalHttp: 12,
               workerRpc: 82,
               transactions: 4,

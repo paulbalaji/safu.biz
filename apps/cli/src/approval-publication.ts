@@ -1,5 +1,3 @@
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
 import { setTimeout } from "node:timers/promises";
 import {
   approvalReferencesSchema,
@@ -27,33 +25,6 @@ import { localPublicationUrl, publicationClient } from "./publication-transport.
 const MAX_FILE_BYTES = 1024 * 1024;
 const MAX_RESULT_BYTES = 3 * MAX_FILE_BYTES;
 const MAX_LOCAL_PUBLICATION_GAS = 16_777_216n;
-
-/** Bound actual reads as well as stat size, including a file growing after stat. */
-export async function readApprovalJson(filename: string, signal: AbortSignal): Promise<unknown> {
-  signal.throwIfAborted();
-  const metadata = await stat(filename);
-  signal.throwIfAborted();
-  if (!metadata.isFile()) throw new Error("Approval inputs must be regular JSON files");
-  if (metadata.size > MAX_FILE_BYTES) throw new Error("Input file exceeds 1 MiB");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const stream = createReadStream(filename, { highWaterMark: 65_536, signal });
-  for await (const chunk of stream) {
-    signal.throwIfAborted();
-    if (!(chunk instanceof Uint8Array)) throw new Error("Could not read the approval input");
-    if (chunk.byteLength > MAX_FILE_BYTES - size) throw new Error("Input file exceeds 1 MiB");
-    chunks.push(chunk);
-    size += chunk.byteLength;
-  }
-  signal.throwIfAborted();
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks, size));
-  } catch {
-    throw new Error("Input file is not valid UTF-8 encoded data");
-  }
-  return JSON.parse(text);
-}
 
 export function onePublishedSignature(input: unknown): OwnerSignature {
   if (!Array.isArray(input) || input.length !== 1)
