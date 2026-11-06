@@ -180,13 +180,21 @@ the next height is informational, not proof that a subsequent range was read.
 
 ## Explicit independent RPC observation
 
-Enter a trusted public or browser-safe HTTPS RPC (HTTP only for loopback) with CORS
+Enter a trusted public or browser-safe HTTPS RPC (HTTP only on `localhost` or
+`127.0.0.1`) with CORS
 support, then explicitly check. Never enter private provider credentials. The URL
 stays in tab memory, is masked and is absent from exports and user-facing errors.
 The chosen provider necessarily sees your IP, Safe address and transaction fields.
 Browser extensions, developer tools and an untrusted local server remain outside
 this privacy boundary. URLs longer than 2,048 characters, usernames/passwords and
 fragments are refused for both discovery and snapshot clients.
+
+HTTP IPv6 literals such as `http://[::1]:8545` are refused before a fetch: the
+supported Chromium/WebKit runs ignored the old bracketed IPv6 CSP host source.
+The invalid source was removed rather than broadening the policy to arbitrary
+HTTP. HTTPS IPv6 URLs remain eligible, subject to normal TLS/CORS requirements.
+This RPC boundary does not restrict IPv6 shared links, which are parsed only as
+local identity and never fetched.
 
 The read-only transport allows only chain ID, block number/header, contract calls,
 code and storage reads. It omits credentials/referrer, refuses redirects and has no

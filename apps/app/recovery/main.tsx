@@ -355,8 +355,9 @@ function Recovery() {
                 aria-describedby="rpc-help"
               />
               <p id="rpc-help" className="muted">
-                Explicit check only. At most 16 read-only calls, 1 MiB per response, 4 MiB total and
-                25 seconds. No retry, redirects, cookies or background refresh.
+                Use HTTPS, or HTTP on localhost or 127.0.0.1. Explicit check only. At most 16
+                read-only calls, 1 MiB per response, 4 MiB total and 25 seconds. No retry,
+                redirects, cookies or background refresh.
               </p>
               <div className="actions">
                 <button
