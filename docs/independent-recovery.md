@@ -45,9 +45,55 @@ never installs a partial result. The page does not use persistent browser storag
 Offline validity establishes neither historical receipt inclusion nor current
 owner membership, nonce, threshold, execution or destination outcome. Recovered
 approvals remain historical, even if a signer has since been removed. Losing the
-original proposal is recoverable from combined evidence, but losing all retained
-files is not: this page does not yet discover publication history or open cold
-shared links.
+original proposal is recoverable from combined evidence. Without any retained
+files, an online bounded publication search is now available below; it still needs
+known publisher addresses and a block range. Cold shared links, complete history
+and recovery with neither files nor a reachable RPC remain unqualified.
+
+## Find publications without original files
+
+Choose **Find publications** and explicitly enter chain ID, Safe, proposal and EOA
+signature publisher addresses, one to ten inclusive block heights and a
+browser-safe independent RPC. **Read proposal range** uses the existing shared
+Core scanner. Nothing is fetched on opening or editing this form. No publisher is
+deployed publicly by this feature; the owned local chain remains the qualification
+surface. Intended publisher addresses are supplied by the user, not authenticated
+by this page.
+
+Each returned proposal is a separate explicit choice, including competing
+transactions at the same nonce. Select one and either review it offline or read
+its historical EOA signatures. The signature range can differ from the proposal
+range: changing only the block heights retains the selection but clears all prior
+range/signature results. Changing chain, Safe, either publisher or RPC clears the
+selection too. A signature search rereads the selected proposal receipt and
+refuses if its canonical Safe transaction hash differs from the selected one.
+Changing the recovery method unmounts/cancels discovery; late results cannot
+overwrite the retained-file flow.
+
+**Review proposal and signatures offline** copies a canonical handoff into the
+existing input flow, where **Review offline** validates it again without network.
+**Download proposal + historical approvals** retains both together for future
+offline use. Range-audit downloads retain scope, anchor, references, rejected and
+duplicate counts, but never the RPC URL. A range audit is not a combined receipt
+evidence file and is not accepted as one by the offline input. No current Safe
+observation is carried over: that is the separate explicit snapshot action.
+
+History uses a distinct RPC allowlist: chain ID, logs, transaction receipts and
+block headers only. There are at most 28 calls, 1 MiB per actual response, 4 MiB
+aggregate and 25 seconds per explicit page, with the same no-cookie/referrer,
+redirect/retry/CCIP protections. Core additionally limits a page to 32 matching
+logs, eight distinct receipts, 3 MiB receipt data and 1 MiB compact output. Every
+source height and the range-end anchor is rechecked. These conservative transport
+caps can refuse a valid large receipt before Core's own limit; no truncation or
+silent fallback occurs.
+
+Results say **RPC-reported range**, **publisher unattested** and **current Safe
+authority unverified**. Provider omissions, finality and publisher legitimacy are
+not proven. Zero results never mean no pending transactions. A timeout, reorg,
+malformed source or exceeded budget refuses the whole page, not an empty result.
+A spammed/busy single block may be undiscoverable within these bounds. There is no
+automatic scan loop, persisted cursor, hidden overlap policy or unbounded backfill;
+the next height is informational, not proof that a subsequent range was read.
 
 ## Explicit independent RPC observation
 
@@ -56,7 +102,8 @@ support, then explicitly check. Never enter private provider credentials. The UR
 stays in tab memory, is masked and is absent from exports and user-facing errors.
 The chosen provider necessarily sees your IP, Safe address and transaction fields.
 Browser extensions, developer tools and an untrusted local server remain outside
-this privacy boundary. URL usernames/passwords and fragments are refused.
+this privacy boundary. URLs longer than 2,048 characters, usernames/passwords and
+fragments are refused for both discovery and snapshot clients.
 
 The read-only transport allows only chain ID, block number/header, contract calls,
 code and storage reads. It omits credentials/referrer, refuses redirects and has no

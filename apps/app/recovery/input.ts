@@ -1,8 +1,25 @@
-import { validateOwnerSignatures } from "@safu/core";
+import { validateOwnerSignatures, type SafeProposal, type OwnerSignature } from "@safu/core";
+import {
+  parseProposalApprovalHandoff,
+  PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION,
+} from "../src/proposal-approval-handoff.js";
 import { recoverTransactionInput } from "../src/transaction-input.js";
 import { createOperationYield } from "../src/operation-yield.js";
 
 export const MAX_RECOVERY_BYTES = 1024 * 1024;
+
+export function createRecoveryHandoff(
+  proposal: SafeProposal,
+  approvals: readonly OwnerSignature[],
+) {
+  return approvals.length
+    ? parseProposalApprovalHandoff({
+        schemaVersion: PROPOSAL_APPROVAL_HANDOFF_SCHEMA_VERSION,
+        proposal,
+        approvals: approvals.map(({ owner, signature }) => ({ owner, signature })),
+      })
+    : proposal;
+}
 
 export async function readRecoveryFile(file: File, signal: AbortSignal) {
   signal.throwIfAborted();
