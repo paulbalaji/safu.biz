@@ -100,6 +100,17 @@ replacement proposal. Each run is bounded to two contexts, a one-minute deadline
 checkout; external requests and uncaught page errors fail the fixture. Existing
 transport refusal and aggregate gates remain separate and unchanged.
 
+Selection focus must settle before editing the range, and the entered bounds are
+checked before reading. This prevents the selection's queued focus callback from
+interrupting the fixture's next input action.
+The WebKit signature phase holds its first two replies for five seconds each,
+within the unchanged ten-second request and 25-second operation limits. The test
+waits for a result or refusal (28 seconds including rendering margin), then
+requires exactly one historical signature; a refusal never counts as success.
+The one-minute whole-fixture deadline remains unchanged. Failure annotations
+include bounded UI status/selection text, entered range, phase and RPC count, not
+RPC input values.
+
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
 in their own sandbox; no artifacts or mutable caches are transferred between jobs.
