@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type {
   PublishedProposalsPage,
   PublishedEoaSignaturesPage,
@@ -80,6 +80,8 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
   const selectionHeading = useRef<HTMLHeadingElement>(null);
   const linkHeading = useRef<HTMLHeadingElement>(null);
   const linkField = useRef<HTMLInputElement>(null);
+  const operationControl = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef<HTMLButtonElement>(null);
   const pendingLink = Boolean(link.trim()) && !linkTarget;
 
   useEffect(() => {
@@ -91,7 +93,18 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
     };
   }, []);
 
-  function cancel() {
+  useEffect(() => {
+    if (!busy && restoreFocus.current) {
+      const target = restoreFocus.current;
+      restoreFocus.current = null;
+      if (document.activeElement === document.body && target.isConnected && !target.disabled)
+        target.focus();
+    }
+  }, [busy]);
+
+  function cancel(event?: MouseEvent<HTMLButtonElement>) {
+    restoreFocus.current =
+      event && document.activeElement === event.currentTarget ? operationControl.current : null;
     operation.current?.abort();
     operation.current = undefined;
     setBusy("");
@@ -133,8 +146,10 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
     requestAnimationFrame(() => linkField.current?.focus());
   }
 
-  async function scan(includeApprovals: boolean) {
+  async function scan(includeApprovals: boolean, control: HTMLButtonElement) {
     if (pendingLink) return;
+    operationControl.current = control;
+    restoreFocus.current = null;
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
@@ -321,14 +336,14 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
       <div className="actions">
         <button
           disabled={Boolean(busy) || !rpc.trim() || pendingLink}
-          onClick={() => void scan(false)}
+          onClick={(event) => void scan(false, event.currentTarget)}
         >
           Read proposal range
         </button>
         {selected && (
           <button
             disabled={Boolean(busy) || !rpc.trim() || pendingLink}
-            onClick={() => void scan(true)}
+            onClick={(event) => void scan(true, event.currentTarget)}
           >
             Read signatures for selected proposal
           </button>
