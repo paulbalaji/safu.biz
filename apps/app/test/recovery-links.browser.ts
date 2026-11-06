@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium, webkit, type Browser } from "playwright";
 import { parseProposal } from "@safu/core";
@@ -28,17 +29,24 @@ const limits = {
   rpcCallsPerEngine: 40,
   responseBytesPerEngine: 512 * 1024,
   quietMs: 250,
+  signatureResultMs: 28_000,
+  signatureReplyDelayMs: 5000,
 };
 type Attempt = {
   engine: string;
   rpcCalls: number;
   responseBytes: number;
   phases: { name: string; calls: number }[];
+  phase: string;
+  delayedReplies: number;
+  cancelledDelays: number;
   external: string[];
   pageErrors: string[];
   diagnostics: string[];
   assets: Record<string, { bytes: number; sha256: string }>;
   failure?: string;
+  failureState?: string[];
+  diagnosticFailure?: string;
   passed: boolean;
 };
 const results: Attempt[] = [];
@@ -48,9 +56,11 @@ let rpc = createRecoveryHistoryFixture();
 
 async function respond(request: IncomingMessage, response: ServerResponse) {
   const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-  assert(current);
+  const attempt = current;
+  const fixture = rpc;
+  assert(attempt);
   if (pathname === "/rpc") {
-    assert(++current.rpcCalls <= limits.rpcCallsPerEngine, "Fixture RPC limit exceeded");
+    assert(++attempt.rpcCalls <= limits.rpcCallsPerEngine, "Fixture RPC limit exceeded");
     assert.equal(request.method, "POST");
     assert.equal(request.headers.cookie, undefined);
     assert.equal(request.headers.referer, undefined);
@@ -59,10 +69,30 @@ async function respond(request: IncomingMessage, response: ServerResponse) {
       input += String(chunk);
       assert(Buffer.byteLength(input) <= 2048, "Fixture request too large");
     }
-    const body = Buffer.from(JSON.stringify(rpc.respond(input)));
-    current.responseBytes += body.byteLength;
+    const body = Buffer.from(JSON.stringify(fixture.respond(input)));
+    if (
+      attempt.engine === "webkit" &&
+      attempt.phase === "signatures-A" &&
+      attempt.delayedReplies < 2
+    ) {
+      attempt.delayedReplies++;
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      response.once("close", cancel);
+      try {
+        if (response.destroyed) controller.abort();
+        await delay(limits.signatureReplyDelayMs, undefined, { signal: controller.signal });
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+        attempt.cancelledDelays++;
+        return;
+      } finally {
+        response.off("close", cancel);
+      }
+    }
+    attempt.responseBytes += body.byteLength;
     assert(
-      current.responseBytes <= limits.responseBytesPerEngine,
+      attempt.responseBytes <= limits.responseBytesPerEngine,
       "Fixture response limit exceeded",
     );
     response.writeHead(200, { "content-type": "application/json" }).end(body);
@@ -79,7 +109,7 @@ async function respond(request: IncomingMessage, response: ServerResponse) {
   const contentType = mime[extname(file)];
   assert(!relative(dist, file).startsWith("..") && contentType, "Unexpected fixture resource");
   const body = await readFile(file);
-  current.assets[pathname] = {
+  attempt.assets[pathname] = {
     bytes: body.byteLength,
     sha256: createHash("sha256").update(body).digest("hex"),
   };
@@ -112,6 +142,9 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     rpcCalls: 0,
     responseBytes: 0,
     phases: [],
+    phase: "setup",
+    delayedReplies: 0,
+    cancelledDelays: 0,
     external: [],
     pageErrors: [],
     diagnostics: [],
@@ -123,6 +156,7 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
   results.push(attempt);
   const browser = await engine.launch({ headless: true, timeout: 15_000 });
   activeBrowser = browser;
+  let readFailureState: (() => Promise<string[]>) | undefined;
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.route("**/*", async (route) => {
@@ -132,6 +166,21 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
       } else await route.continue();
     });
     const page = await context.newPage();
+    readFailureState = () =>
+      page
+        .locator(
+          '[role="status"], [role="alert"], .selection p, .coverage h3, #discovery-fromBlock, #discovery-toBlock',
+        )
+        .evaluateAll((elements) =>
+          elements
+            .slice(0, 10)
+            .map((element) =>
+              (element instanceof HTMLInputElement
+                ? `${element.id}=${element.value}`
+                : (element.textContent ?? "")
+              ).slice(0, 500),
+            ),
+        );
     page.setDefaultTimeout(8000);
     page.on("pageerror", (error) => attempt.pageErrors.push(error.message));
     page.on("console", (message) =>
@@ -160,8 +209,22 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     async function range(from: string, to: string) {
       await page.getByLabel("From block (inclusive)", { exact: true }).fill(from);
       await page.getByLabel("To block (inclusive)", { exact: true }).fill(to);
+      assert.equal(
+        await page.getByLabel("From block (inclusive)", { exact: true }).inputValue(),
+        from,
+      );
+      assert.equal(await page.getByLabel("To block (inclusive)", { exact: true }).inputValue(), to);
+    }
+    async function select(value: typeof proposal) {
+      attempt.phase = "select-proposal";
+      await choice(value).click();
+      await selection.waitFor();
+      await page.waitForFunction(
+        () => document.activeElement?.textContent === "Explicitly selected proposal",
+      );
     }
     async function apply(value: string) {
+      attempt.phase = "apply-link";
       const calls = attempt.rpcCalls;
       await link.fill(value);
       assert(await read.isDisabled(), "Unapplied link must block reads");
@@ -180,6 +243,7 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
       await quiet(calls);
     }
     async function proposals(name: string) {
+      attempt.phase = name;
       const before = attempt.rpcCalls;
       await read.click();
       await result.waitFor();
@@ -224,17 +288,27 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     await proposals("target-A");
     assert(await choice(proposal).isEnabled());
     assert(await choice(alternate).isDisabled());
-    await choice(proposal).click();
-    await selection.waitFor();
+    await select(proposal);
     await range("30", "39");
     assert.equal(await selection.count(), 1, "Range-only edits must keep the selection");
+    assert.equal(await result.count(), 0, "Range edits must clear the old result");
     const beforeSignatures = attempt.rpcCalls;
+    attempt.phase = "signatures-A";
     await page
       .getByRole("button", { name: "Read signatures for selected proposal", exact: true })
       .click();
-    await page
-      .getByText("1 historical EOA signature(s) recovered in this range.", { exact: false })
-      .waitFor();
+    await result.or(page.getByRole("alert")).first().waitFor({ timeout: limits.signatureResultMs });
+    assert.deepEqual(
+      await page.getByRole("alert").allTextContents(),
+      [],
+      "Signature range refused",
+    );
+    assert(
+      await page
+        .getByText("1 historical EOA signature(s) recovered in this range.", { exact: false })
+        .isVisible(),
+      "Expected one recovered historical signature after the range settled",
+    );
     assert(attempt.rpcCalls > beforeSignatures && attempt.rpcCalls - beforeSignatures <= 28);
     attempt.phases.push({ name: "signatures-A", calls: attempt.rpcCalls - beforeSignatures });
     await apply(sharedLink(alternate));
@@ -248,10 +322,10 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     await proposals("target-B");
     assert(await choice(proposal).isDisabled());
     assert(await choice(alternate).isEnabled());
-    await choice(alternate).click();
-    await selection.waitFor();
+    await select(alternate);
     assert.match(await selection.locator("..").innerText(), /No signature range attached/);
     const beforeOffline = attempt.rpcCalls;
+    attempt.phase = "offline-handoff";
     await page
       .getByRole("button", { name: "Review selected proposal offline", exact: true })
       .click();
@@ -269,11 +343,18 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     assert.equal(attempt.failure, undefined);
     assert.deepEqual(attempt.external, []);
     assert.deepEqual(attempt.pageErrors, []);
+    assert.equal(attempt.delayedReplies, engine === webkit ? 2 : 0);
+    assert.equal(attempt.cancelledDelays, 0);
     assert.equal(timedOut, false);
     attempt.passed = true;
     await context.close();
   } catch (error) {
     attempt.failure ??= String(error);
+    try {
+      if (readFailureState) attempt.failureState = await readFailureState();
+    } catch (diagnosticError) {
+      attempt.diagnosticFailure = String(diagnosticError);
+    }
     throw error;
   } finally {
     await browser.close();
@@ -284,11 +365,12 @@ try {
   await runEngine(chromium);
   await runEngine(webkit);
 } catch (error) {
-  const message = `${current?.engine ?? "setup"}: ${String(error)}`
-    .slice(0, 4000)
-    .replaceAll("%", "%25")
-    .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
+  const message =
+    `${current?.engine ?? "setup"}: ${String(error)}; phase=${current?.phase}; RPCs=${current?.rpcCalls}; UI=${JSON.stringify(current?.failureState ?? current?.diagnosticFailure)}`
+      .slice(0, 4000)
+      .replaceAll("%", "%25")
+      .replaceAll("\r", "%0D")
+      .replaceAll("\n", "%0A");
   console.error(`::error title=Recovery link fixture::${message}`);
   throw error;
 } finally {
