@@ -202,6 +202,41 @@ Safe authority, public-chain execution or destination outcomes. Known
 publishers/ranges and a reachable RPC are still needed
 without retained bytes. No product code, hosted deployment or activation changed.
 
+#### Native WebKit clipboard handoff
+
+On 6 November 2026, a separately bounded headed-WebKit pair at
+[`fc1f354`](https://github.com/paulbalaji/safu.biz/commit/fc1f354db0683acbf88170c080c47cf7890ecf93)
+passed 17 runtime assertions using the same frozen synthetic inputs. The actual
+imported-owner permalink, public-address clipboard priming and natural Tab/Enter
+on **Copy link** preceded producer-context closure. Native Ctrl+V in a fresh
+Recovery context preserved all 208 URL characters, including the approval fragment.
+Application made no automatic RPC or producer-host request; the explicit proposal
+scan returned both full hashes with only the target selectable. Separate handoff
+and offline Review actions recovered the exact identity/ten fields and zero
+signatures, with the complete result and literal `[]` visibly captured. No
+signature-range or follow-on RPC read occurred.
+
+The first attempt stopped before execution on malformed tool arguments: no browser,
+server or request started. It remains a separate zero-execution abort, not a WebKit
+verdict. The authorized replacement used two contexts, three API calls/430 response
+bytes, ten RPC POSTs/13,061 response bytes and one OPTIONS request. Static setup and
+browser observations totaled 4,122,194 bytes, with all 18 response hashes matching.
+Owned runtime was cleaned up in 518.448 seconds, within its fifteen-minute limit.
+Its stopped controller was verified in a compact archive before duplicate removal.
+
+Reported GTK viewports were 1280×844 for the producer and 1280×861 for the consumer,
+not a uniform 844-pixel target. Optional permission queries were unsupported; no
+permissions changed. Eight Recovery inline-stylesheet CSP errors coincided with
+captures, but their exact issuer was not independently isolated. Required content
+was readable; no clipboard errors, failed requests or uncaught page errors were
+observed. This is not a clean-console claim. A post-cleanup read-only source-lookup
+miss caused no runtime restart. CSP, product behavior and activation stayed intact.
+
+This is desktop-light WebKit on the VM, not physical Safari/device acceptance or a
+cross-theme/narrow matrix. The browser process remained alive as clipboard owner.
+Native WebKit offline file I/O, clipboard persistence after process exit, current
+authority and public-chain execution/outcome proof remain separate.
+
 ### Select a published proposal
 
 Each returned proposal is a separate explicit choice, including competing

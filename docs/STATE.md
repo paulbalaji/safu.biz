@@ -29,11 +29,14 @@ files in Chromium/WebKit, with downloaded-handoff recovery in a fresh browser.
 Canonical App-route links also recovered genuine matching proposals in fresh
 Chromium/WebKit contexts without contacting the link host. Known publishers/range
 and a reachable RPC are still required; link-only/unknown-scope recovery and native
-WebKit clipboard/offline/device acceptance remain open. A separate
+WebKit offline file I/O and physical Safari/device acceptance remain open. A separate
 [headed Chromium clipboard qualification](independent-recovery.md#native-chromium-clipboard-handoff)
 covers actual App copy/native paste with synthetic sources: the ordinary desktop
 flow completed, while approval-fragment runtime checks have separate frozen-state
-narrow rendering evidence. Failed attempts and browser-process lifetime limits
+narrow rendering evidence. A separate
+[desktop WebKit approval-fragment pair](independent-recovery.md#native-webkit-clipboard-handoff)
+also passed actual copy/native paste through offline review with zero signatures.
+Failed attempts and browser-process lifetime limits
 remain explicit. Scoped browser byte and deadline refusals passed, but repeated
 transport testing exposed a collected composed-signal lifetime after the initial
 fetch-abort fix. The
