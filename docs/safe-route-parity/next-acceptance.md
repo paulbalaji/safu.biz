@@ -628,3 +628,50 @@ mutating RPC method occurred. Test-only browsers/processes were removed and
 compact evidence retained. Public-chain execution, destination receipt,
 physical-wallet approval and recovery without the Safu domain remain separate
 acceptance gates.
+
+## Activity continuity — 6 November 2026
+
+Fresh headed Chromium/WebKit consumers at
+`871782c7ccb77d6ba806b610623e544fbcd2092d` completed six representative cells:
+1280 px dark, 390 px light and 320 px dark in each engine. Each new cell verified
+its selected synthetic account, populated required rows and disconnected wallet
+before interaction. App/Core source trees and built JavaScript/CSS matched the
+settled release above; the intervening changes were tests, CI and documentation.
+This adds to the earlier light-theme and checked-outcome evidence, not a new
+execution or an exhaustive engine/theme/viewport cross-product.
+
+Independent sibling expansion/collapse, Enter/Space, visible focus and stable
+summary/chevron geometry passed. Review's intentional relocation remained distinct
+from an accidental shift. Desktop Pending and History each paginated from two to
+four rows with one offset-two read and no request above that offset, retaining
+finite source-end semantics. Dedicated nonce-40 detail, Transaction data and
+audit/source qualifications remained reachable by actual viewport scrolling and
+Back/Forward navigation. WebKit needed native PageDown where Control+End did not
+reveal the desktop footer; the latter is not counted as a successful interaction.
+
+Narrow views retained the maximum uint256/raw-42 values, Unknown units, long
+addresses/names, independent incoming expansion, partial-source warning and
+canonical Multisig/Received filter Back/Forward. Warmed incoming/raw/source/filter
+windows added zero API or wallet requests. Inline narrow expansion separately
+acquired two optional explanation GETs, with no page, job or wallet work. Reported
+success/failure and rejection presentation kept their source qualifications.
+Previously qualified checked outcomes were reused, not synthesized from these
+reported History rows or newly executed during this review.
+
+Diagnostics across attempts and corrected repeats remain explicit: 38 controlled
+404s, ten original fixture-budget 500s and 81 aborted/cancelled request events.
+Reused context labels had incorrectly pooled fresh contexts under a per-context
+budget; unique context identity corrected the harness without increasing its
+bound or changing response fixtures. Other preserved setup failures involved
+Review relocation, hidden-panel counts, automatic continuation, source-panel
+scoping and lazy metadata acquisition. An original 390 px strict-zero window
+failed on an optional implementation-ABI read; a complete corrected fresh repeat
+passed without relabeling that failure. Wallet/external requests and uncaught
+page exceptions were zero. No new product defect was isolated, but this is not
+clean-console or explanation-service qualification.
+
+Owned runtime processes were removed and the active ignored scratch was emptied;
+compact evidence and its recovery recipe remain separate from source. No App
+change, deployment or production activation resulted. Matching-source Safe parity,
+physical devices/wallets, public-chain execution, destination receipt and recovery
+without the Safu domain remain open acceptance gates.

@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-11-05. This is the working backlog, not a list of shipped promises.
+Updated 2026-11-06. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -57,7 +57,7 @@ other tracks investigate freshness and the normal SDK flow.
       activation refusal and tab-away completion in both engines/themes at
       1280/390/320 px; see the dated route acceptance record. Source/main CI,
       App-only deployment, byte readback and live shell checks passed on 5 November.
-- [ ] Continue Queue/History/detail continuity: closed and expanded transaction
+- [x] Continue Queue/History/detail continuity: closed and expanded transaction
       headers, incoming rows, long recipients/amounts, audit/raw disclosures and
       execution/rejection outcomes. Reuse the activity, activity-details,
       incoming-transfer, review-layout and automatic-execution consumers. Check
@@ -67,6 +67,12 @@ other tracks investigate freshness and the normal SDK flow.
       Full light-theme activity campaigns and independent populated samples passed
       on 5 November. The narrow manual fixture does not qualify general background
       refresh; retain the separate freshness consumers and evidence boundaries.
+      The [continuity follow-up](safe-route-parity/next-acceptance.md#activity-continuity--6-november-2026)
+      adds six fresh representative headed-browser cells, independent expansion,
+      keyboard/focus, finite pagination, actual raw/audit/source scrolling and
+      filter Back/Forward. It reuses the unchanged runtime's checked-outcome
+      evidence, preserves failed fixture attempts and does not claim an exhaustive
+      engine/theme/viewport matrix or matching-source Safe parity.
 - [ ] Compare matching-source Safe/Safu views, inspect fresh built screenshots and
       fix demonstrated issues together. Keep the slightly rounded square shape,
       app typography, centered controls/badges, border-only row hover, stable
