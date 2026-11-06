@@ -96,6 +96,7 @@ describe("independent read-only RPC boundary", () => {
       "file:///private",
       "https://example.com/#secret",
       "not-a-url",
+      `https://example.com/${"a".repeat(2048)}`,
     ]) {
       expect(() => recoveryRpcUrl(url)).toThrow("Use HTTPS");
     }

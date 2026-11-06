@@ -45,9 +45,55 @@ never installs a partial result. The page does not use persistent browser storag
 Offline validity establishes neither historical receipt inclusion nor current
 owner membership, nonce, threshold, execution or destination outcome. Recovered
 approvals remain historical, even if a signer has since been removed. Losing the
-original proposal is recoverable from combined evidence, but losing all retained
-files is not: this page does not yet discover publication history or open cold
-shared links.
+original proposal is recoverable from combined evidence. Without any retained
+files, an online bounded publication search is now available below; it still needs
+known publisher addresses and a block range. Cold shared links, complete history
+and recovery with neither files nor a reachable RPC remain unqualified.
+
+## Find publications without original files
+
+Choose **Find publications** and explicitly enter chain ID, Safe, proposal and EOA
+signature publisher addresses, one to ten inclusive block heights and a
+browser-safe independent RPC. **Read proposal range** uses the existing shared
+Core scanner. Nothing is fetched on opening or editing this form. No publisher is
+deployed publicly by this feature; the owned local chain remains the qualification
+surface. Intended publisher addresses are supplied by the user, not authenticated
+by this page.
+
+Each returned proposal is a separate explicit choice, including competing
+transactions at the same nonce. Select one and either review it offline or read
+its historical EOA signatures. The signature range can differ from the proposal
+range: changing only the block heights retains the selection but clears all prior
+range/signature results. Changing chain, Safe, either publisher or RPC clears the
+selection too. A signature search rereads the selected proposal receipt and
+refuses if its canonical Safe transaction hash differs from the selected one.
+Changing the recovery method unmounts/cancels discovery; late results cannot
+overwrite the retained-file flow.
+
+**Review proposal and signatures offline** copies a canonical handoff into the
+existing input flow, where **Review offline** validates it again without network.
+**Download proposal + historical approvals** retains both together for future
+offline use. Range-audit downloads retain scope, anchor, references, rejected and
+duplicate counts, but never the RPC URL. A range audit is not a combined receipt
+evidence file and is not accepted as one by the offline input. No current Safe
+observation is carried over: that is the separate explicit snapshot action.
+
+History uses a distinct RPC allowlist: chain ID, logs, transaction receipts and
+block headers only. There are at most 28 calls, 1 MiB per actual response, 4 MiB
+aggregate and 25 seconds per explicit page, with the same no-cookie/referrer,
+redirect/retry/CCIP protections. Core additionally limits a page to 32 matching
+logs, eight distinct receipts, 3 MiB receipt data and 1 MiB compact output. Every
+source height and the range-end anchor is rechecked. These conservative transport
+caps can refuse a valid large receipt before Core's own limit; no truncation or
+silent fallback occurs.
+
+Results say **RPC-reported range**, **publisher unattested** and **current Safe
+authority unverified**. Provider omissions, finality and publisher legitimacy are
+not proven. Zero results never mean no pending transactions. A timeout, reorg,
+malformed source or exceeded budget refuses the whole page, not an empty result.
+A spammed/busy single block may be undiscoverable within these bounds. There is no
+automatic scan loop, persisted cursor, hidden overlap policy or unbounded backfill;
+the next height is informational, not proof that a subsequent range was read.
 
 ## Explicit independent RPC observation
 
@@ -56,7 +102,8 @@ support, then explicitly check. Never enter private provider credentials. The UR
 stays in tab memory, is masked and is absent from exports and user-facing errors.
 The chosen provider necessarily sees your IP, Safe address and transaction fields.
 Browser extensions, developer tools and an untrusted local server remain outside
-this privacy boundary. URL usernames/passwords and fragments are refused.
+this privacy boundary. URLs longer than 2,048 characters, usernames/passwords and
+fragments are refused for both discovery and snapshot clients.
 
 The read-only transport allows only chain ID, block number/header, contract calls,
 code and storage reads. It omits credentials/referrer, refuses redirects and has no
@@ -84,8 +131,59 @@ checks. No file or RPC observation grants coordinator owner/module authority.
 
 Focused tests cover genuine-signature offline recovery, malformed input, byte
 limits, cancellation, restricted RPC methods/URLs, actual response limits, request
-budgets and credential-safe failures. Neither tests nor this installed page close
-physical-wallet, public-chain or no-retained-file recovery acceptance.
+budgets and credential-safe failures. The bounded discovery qualification below
+covers recovery without original files when the scope and reachable RPC are
+known; physical-wallet, public-chain and general cold-link acceptance stay open.
+
+### Bounded publication discovery — 6 November 2026
+
+Source `1a00ce1` was exercised with installed standalone assets, fresh browser
+storage, a genuine owned Safe 1.5.0 and first-party publishers on Anvil 31337.
+Producer inputs were deleted before browser creation. Core proposal hashes
+matched the deployed Safe oracle. Chromium and WebKit recovered two competing
+nonce-zero proposals from blocks 6–7, preserved the explicit selection while
+changing heights, and recovered its two genuine historical EOA signatures from
+blocks 8–10. The selected proposal receipt was outside that later range.
+
+Opening/editing the form made no request. Moving the selection into retained
+input did not automatically review it. Explicit offline review matched chain,
+Safe, hash and all ten signed fields, retained both signatures and still said
+**History unverified**. The actual 5,049-byte combined handoff downloaded in
+WebKit recovered alone in fresh Chromium at 390px with every HTTP request denied;
+its re-export was byte-identical. The 7,087-byte range audit retained its scope,
+anchor and proposal/approval references without the RPC URL or marker. It was
+not treated as combined receipt evidence.
+
+Genuine empty ranges retained incomplete-coverage language. Identity edits
+cleared selection; delayed cancellation and scope/RPC/mode replacement discarded
+late work. Actual wrong-chain responses and labelled failure-only selected-hash,
+anchor/reorg and out-of-range corruptions installed no successful page or
+coverage. No invented successful RPC response was used. Provider markers were
+absent from inspected app errors, downloads and browser storage.
+
+Populated desktop-dark, desktop-light and narrow-light views passed representative
+pixel/keyboard review, including audit/calldata scrolling, Tab escape and lower
+download controls. This was not every engine/theme combination: narrow WebKit
+resized its desktop-light context. Native WebKit offline file I/O and device
+acceptance remain unqualified; HTTP-deny isolation is not native-offline proof.
+
+The interrupted original attempt used one context and 51 RPC tickets; a separately
+capped follow-up used three contexts and 88 tickets. Combined work was 139/140 RPC
+tickets: 60 setup calls and 79 browser reads. Browser reads used only chain ID,
+logs, receipts and block headers, at most 13 calls per operation, 7,636 bytes per
+response and 27,439 bytes per operation. Proxy response bodies totalled 178,408
+bytes. These are observed costs, not browser budget-exhaustion qualification.
+There were no browser submissions, wallet/backend/external requests or uncaught
+page errors. Twenty console entries included CSP/stylesheet/password advisories;
+console cleanliness is not claimed.
+
+Original recording-processing failure and follow-up helper, window-resize and
+metadata-counter errors remain preserved as tooling failures, not product
+successes. The follow-up ended before its deadline and its primary recording
+processed successfully. Owned contexts, browsers, controller, proxy and Anvil
+were stopped. This closes the bounded known-scope/no-original-file exercise,
+not publisher authenticity, provider completeness, current authority, signing,
+execution, destination outcomes, public finality or general domain-loss recovery.
 
 ### Bounded owned-chain browser qualification — 6 November 2026
 

@@ -6,6 +6,12 @@ publisher addresses. It does not read a signing key, submit transactions, inspec
 current Safe ownership or create a hosted pending queue. No publisher is publicly
 deployed; the working end-to-end consumer uses an owned local Anvil.
 
+The separately installed [independent recovery page](independent-recovery.md#find-publications-without-original-files)
+also exposes explicit proposal selection and a separate signature range through
+this same Core scanner. It has no signing or publishing controls. Its browser
+transport adds stricter 1 MiB response/4 MiB aggregate limits; browser qualification
+is recorded separately from the CLI fixture below.
+
 ## Find and select a proposal
 
 Supply canonical decimal heights spanning one to ten inclusive blocks. Both

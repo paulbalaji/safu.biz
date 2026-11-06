@@ -11,11 +11,13 @@ export const RECOVERY_RPC_LIMITS = {
   responseBytes: 1024 * 1024,
   totalBytes: 4 * 1024 * 1024,
 };
+export const RECOVERY_HISTORY_RPC_LIMITS = { ...RECOVERY_RPC_LIMITS, requests: 28 };
 const refusal =
   "Independent RPC check failed. Check the endpoint, CORS, chain and supported Safe runtime. No current-state result was retained.";
 
 export function recoveryRpcUrl(input: string) {
   try {
+    if (input.length > 2048) throw new Error("URL is too long");
     const url = new URL(input);
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
     if (
@@ -32,19 +34,28 @@ export function recoveryRpcUrl(input: string) {
 }
 
 /** One explicit read-only operation; no provider URL or upstream error reaches the result. */
-export function recoveryRpcClient(input: string, operationSignal: AbortSignal) {
+export function recoveryRpcClient(
+  input: string,
+  operationSignal: AbortSignal,
+  purpose: "snapshot" | "history" = "snapshot",
+) {
   const url = recoveryRpcUrl(input);
   const signal = AbortSignal.any([operationSignal, AbortSignal.timeout(25_000)]);
   let requests = 0;
   let totalBytes = 0;
-  const methods = new Set([
-    "eth_chainId",
-    "eth_blockNumber",
-    "eth_call",
-    "eth_getCode",
-    "eth_getStorageAt",
-    "eth_getBlockByNumber",
-  ]);
+  const limits = purpose === "history" ? RECOVERY_HISTORY_RPC_LIMITS : RECOVERY_RPC_LIMITS;
+  const methods = new Set(
+    purpose === "history"
+      ? ["eth_chainId", "eth_getLogs", "eth_getTransactionReceipt", "eth_getBlockByNumber"]
+      : [
+          "eth_chainId",
+          "eth_blockNumber",
+          "eth_call",
+          "eth_getCode",
+          "eth_getStorageAt",
+          "eth_getBlockByNumber",
+        ],
+  );
   return createPublicClient({
     ccipRead: false,
     batch: { multicall: false },
@@ -64,7 +75,7 @@ export function recoveryRpcClient(input: string, operationSignal: AbortSignal) {
             !("method" in request) ||
             typeof request.method !== "string" ||
             !methods.has(request.method) ||
-            ++requests > RECOVERY_RPC_LIMITS.requests
+            ++requests > limits.requests
           )
             throw new Error(refusal);
           const response = await fetch(url, {
@@ -82,22 +93,19 @@ export function recoveryRpcClient(input: string, operationSignal: AbortSignal) {
             !response.ok ||
             response.redirected ||
             (declared !== null &&
-              (!/^[0-9]+$/.test(declared) || Number(declared) > RECOVERY_RPC_LIMITS.responseBytes))
+              (!/^[0-9]+$/.test(declared) || Number(declared) > limits.responseBytes))
           ) {
             await response.body?.cancel();
             throw new Error(refusal);
           }
           if (!response.body) throw new Error(refusal);
-          const bytes = new Uint8Array(RECOVERY_RPC_LIMITS.responseBytes);
+          const bytes = new Uint8Array(limits.responseBytes);
           let size = 0;
           await response.body.pipeTo(
             new WritableStream<Uint8Array>({
               write(chunk) {
                 totalBytes += chunk.byteLength;
-                if (
-                  chunk.byteLength > bytes.length - size ||
-                  totalBytes > RECOVERY_RPC_LIMITS.totalBytes
-                )
+                if (chunk.byteLength > bytes.length - size || totalBytes > limits.totalBytes)
                   throw new Error(refusal);
                 bytes.set(chunk, size);
                 size += chunk.byteLength;

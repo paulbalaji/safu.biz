@@ -2006,6 +2006,10 @@ the 24 browser cases now include zero, dust and large native balances.
       provider behavior and public admission/storage/CPU budgets before activation.
 - [ ] Exercise cold shared links and recovery without the original browser,
       proposal files, Safu domain or Safe Transaction Service.
+      The [independent recovery page](independent-recovery.md) now qualifies
+      genuine owned-chain publication discovery with a known scope and reachable
+      RPC, followed by actual handoff-file recovery in a fresh browser. Cold
+      shared links, native WebKit offline file I/O and physical devices stay open.
 - [ ] Complete physical-wallet execution/signing acceptance and public-network
       transaction proof. Neither local tests nor green CI establish these.
 - [ ] Implement passkey/hardware contract-owner signing and mixed-owner recovery
@@ -2111,9 +2115,10 @@ the 24 browser cases now include zero, dust and large native balances.
       The [independent recovery page](independent-recovery.md) now has a separate
       installed build, offline canonical/evidence review and bounded explicit RPC.
       Owned Chromium/WebKit recovery, genuine runtime/account checks and actual
-      owner/nonce drift passed. Native WebKit offline file I/O, physical devices,
-      cold links/no-retained-file recovery and remaining browser budget cases stay
-      open; HTTP-deny isolation is not native-offline acceptance.
+      owner/nonce drift passed. Bounded known-scope discovery without original
+      files and fresh-browser downloaded-handoff recovery also passed. Native
+      WebKit offline file I/O, physical devices, cold links and browser budget
+      exhaustion stay open; HTTP-deny isolation is not native-offline acceptance.
 - [ ] Compare optional content-addressed offline selector shards against current
       online lookup. Preserve all candidate collisions, full-calldata validation,
       explicit incomplete coverage and bounded transfer/decompression/cache costs.

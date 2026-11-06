@@ -5,21 +5,12 @@ import {
   readRecoveryFile,
   MAX_RECOVERY_BYTES,
   type OfflineRecovery,
+  createRecoveryHandoff,
 } from "./input.js";
 import { inspectIndependent, type IndependentObservation } from "./rpc.js";
+import { download } from "./download.js";
+import { PublicationDiscovery } from "./discovery.js";
 import "./style.css";
-
-function download(value: unknown, filename: string) {
-  const text = JSON.stringify(value);
-  if (new TextEncoder().encode(text).byteLength > MAX_RECOVERY_BYTES)
-    throw new Error("Export exceeds 1 MiB.");
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
 
 function Recovery() {
   const [text, setText] = useState("");
@@ -30,6 +21,8 @@ function Recovery() {
   const [status, setStatus] = useState("No file opened. No network requests made.");
   const [error, setError] = useState("");
   const [theme, setTheme] = useState("dark");
+  const [mode, setMode] = useState<"file" | "discovery">("file");
+  const inputField = useRef<HTMLTextAreaElement>(null);
   const operation = useRef<AbortController | undefined>(undefined);
   const resultHeading = useRef<HTMLHeadingElement>(null);
 
@@ -122,8 +115,9 @@ function Recovery() {
             Keep the trust boundaries.
           </h1>
           <p>
-            Review retained files without the Safu domain, coordinator or Safe Transaction Service.
-            Nothing connects to a wallet, signs, publishes or executes.
+            Review retained files or explicitly find published transactions without the Safu domain,
+            coordinator or Safe Transaction Service. Nothing connects to a wallet, signs, publishes
+            or executes.
           </p>
         </section>
         <div className="notice">
@@ -134,250 +128,304 @@ function Recovery() {
             destination delivery.
           </span>
         </div>
-        <section className="panel" aria-labelledby="open-title">
-          <div className="section-title">
-            <span className="step">1</span>
-            <h2 id="open-title">Open retained evidence</h2>
-            <span className="tag">Offline</span>
-          </div>
-          <p>
-            Canonical proposal, proposal + approvals handoff, or combined approval evidence. UTF-8
-            JSON, at most 1 MiB. Files stay in this tab.
-          </p>
-          <label htmlFor="file">Choose a JSON file</label>
-          <input
-            id="file"
-            type="file"
-            accept=".json,application/json"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = "";
-              if (!file) return;
-              setRecovered(undefined);
-              void run("Reading file…", async (signal) => {
-                const value = await readRecoveryFile(file, signal);
-                return () => {
-                  setText(value);
-                  setStatus("File loaded. Review offline to validate it.");
-                };
-              });
-            }}
-          />
-          <label htmlFor="evidence">Or paste JSON</label>
-          <textarea
-            id="evidence"
-            rows={5}
-            spellCheck={false}
-            autoComplete="off"
-            value={text}
-            onChange={(event) => replaceInput(event.target.value)}
-            aria-describedby="input-help"
-          />
-          <p id="input-help" className="muted">
-            No original file? This page cannot discover chain history or reconstruct missing
-            evidence yet.
-          </p>
-          <div className="actions">
-            <button
-              disabled={Boolean(busy) || !text.trim()}
-              onClick={() => {
-                setRecovered(undefined);
-                void run("Recovering offline…", async (signal) => {
-                  const value = await recoverOffline(text, signal);
-                  return () => {
-                    setRecovered(value);
-                    setStatus(
-                      "Offline recovery complete. Chain history and current Safe state remain unverified.",
-                    );
-                    requestAnimationFrame(() => resultHeading.current?.focus());
-                  };
-                });
-              }}
-            >
-              Review offline
-            </button>
-            <button className="quiet" onClick={() => replaceInput("")}>
-              Clear input
-            </button>
-            {busy && (
-              <button className="quiet" onClick={cancel}>
-                Cancel
-              </button>
-            )}
-          </div>
-        </section>
-        <div className="status" role="status" aria-live="polite">
-          {busy || status}
-        </div>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
-        {proposal && (
-          <section className="panel" aria-labelledby="recovered-title">
-            <div className="section-title">
-              <span className="step">✓</span>
-              <h2 id="recovered-title" ref={resultHeading} tabIndex={-1}>
-                Recovered transaction
-              </h2>
-              <span className="tag">History unverified</span>
-            </div>
-            <p>
-              Canonical hash checked locally. {recovered.approvals.length} EOA signature(s)
-              recovered; owner membership is unverified until an independent RPC check.
-            </p>
-            <dl className="fields">
-              <dt>Chain ID</dt>
-              <dd>{proposal.chainId}</dd>
-              <dt>Safe</dt>
-              <dd>{proposal.safe}</dd>
-              <dt>Safe transaction hash</dt>
-              <dd>{proposal.safeTxHash}</dd>
-              {Object.entries(proposal.transaction).map(([key, value]) => (
-                <div className="field" key={key}>
-                  <dt>{key}</dt>
-                  <dd tabIndex={key === "data" ? 0 : undefined}>{String(value)}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="muted">
-              Amounts and gas fields are exact integers, not formatted token amounts. Operation 0 is
-              CALL; operation 1 is DELEGATECALL. Descriptions and calldata are untrusted.
-            </p>
-            <details>
-              <summary>Recovered EOA approvals</summary>
-              <pre>{JSON.stringify(recovered.approvals, null, 2)}</pre>
-            </details>
-            {recovered.recovery && (
-              <details>
-                <summary>Publication references — history unverified</summary>
-                <pre>{JSON.stringify(recovered.recovery.evidence.references, null, 2)}</pre>
-              </details>
-            )}
-            <div className="actions">
-              <button
-                className="quiet"
-                onClick={() => download(proposal, `safu-${proposal.safeTxHash}.json`)}
-              >
-                Download proposal
-              </button>
-              {recovered.recovery && (
-                <button
-                  className="quiet"
-                  onClick={() =>
-                    download(recovered.recovery?.evidence, "safu-approval-evidence.json")
-                  }
-                >
-                  Download evidence
-                </button>
-              )}
-              {recovered.approvals.length > 0 && (
-                <button
-                  className="quiet"
-                  onClick={() => download(recovered.approvals, "safu-historical-approvals.json")}
-                >
-                  Download historical approvals
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-        <section className="panel" aria-labelledby="rpc-title">
-          <div className="section-title">
-            <span className="step">2</span>
-            <h2 id="rpc-title">Check an independent RPC</h2>
-            <span className="tag">Optional network read</span>
-          </div>
-          <p>
-            Use a trusted public or browser-safe endpoint with CORS support. Never paste a private
-            service credential. The provider sees your IP, Safe and transaction fields. The URL
-            stays in tab memory and is not included in downloads.
-          </p>
-          <label htmlFor="rpc">Independent RPC URL</label>
-          <input
-            id="rpc"
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={rpc}
-            placeholder="https://… or http://127.0.0.1:8545"
-            onChange={(event) => {
+        <nav className="actions recovery-method" aria-label="Recovery method">
+          <button
+            className={mode === "file" ? "" : "quiet"}
+            aria-pressed={mode === "file"}
+            onClick={() => {
               cancel();
-              setRpc(event.target.value);
-              setError("");
-              setStatus("RPC changed. Previous observation cleared; no automatic request.");
+              setMode("file");
             }}
-            aria-describedby="rpc-help"
+          >
+            Retained file
+          </button>
+          <button
+            className={mode === "discovery" ? "" : "quiet"}
+            aria-pressed={mode === "discovery"}
+            onClick={() => {
+              cancel();
+              setMode("discovery");
+            }}
+          >
+            Find publications
+          </button>
+        </nav>
+        {mode === "discovery" ? (
+          <PublicationDiscovery
+            onOpen={(value) => {
+              replaceInput(value);
+              setMode("file");
+              requestAnimationFrame(() => inputField.current?.focus());
+            }}
           />
-          <p id="rpc-help" className="muted">
-            Explicit check only. At most 16 read-only calls, 1 MiB per response, 4 MiB total and 25
-            seconds. No retry, redirects, cookies or background refresh.
-          </p>
-          <div className="actions">
-            <button
-              disabled={Boolean(busy) || !proposal || !rpc.trim()}
-              onClick={() => {
-                if (!proposal) return;
-                void run("Checking independent RPC…", async (signal) => {
-                  const value = await inspectIndependent(proposal, rpc, signal);
-                  return () => {
-                    setObservation(value);
-                    setStatus(
-                      "Independent snapshot checked. This is an observation, not permission to execute.",
-                    );
-                  };
-                });
-              }}
-            >
-              Check current Safe snapshot
-            </button>
-            {busy && proposal && (
-              <button className="quiet" onClick={cancel}>
-                Cancel check
-              </button>
-            )}
-          </div>
-          {inspection && (
-            <div className="observation">
-              <h3>RPC-reported snapshot · block {inspection.blockNumber}</h3>
+        ) : (
+          <>
+            <section className="panel" aria-labelledby="open-title">
+              <div className="section-title">
+                <span className="step">1</span>
+                <h2 id="open-title">Open retained evidence</h2>
+                <span className="tag">Offline</span>
+              </div>
               <p>
-                Recognized {observation.variant} {inspection.version} runtime and matching contract
-                transaction hash at this block. Reorg anchor checked; provider honesty and finality
-                are not proven.
+                Canonical proposal, proposal + approvals handoff, or combined approval evidence.
+                UTF-8 JSON, at most 1 MiB. Files stay in this tab.
               </p>
-              <dl className="fields">
-                <dt>Block hash</dt>
-                <dd>{observation.blockHash}</dd>
-                <dt>Observed nonce</dt>
-                <dd>{inspection.nonce}</dd>
-                <dt>Proposal nonce</dt>
-                <dd>
-                  {proposal?.transaction.nonce} —{" "}
-                  {inspection.nonceMatches ? "matches snapshot" : "does not match snapshot"}
-                </dd>
-                <dt>Threshold</dt>
-                <dd>
-                  {inspection.threshold} of {inspection.owners.length}
-                </dd>
-                <dt>Signatures from observed owners</dt>
-                <dd>{currentApprovals.length} — not execution readiness</dd>
-              </dl>
-              <details>
-                <summary>Observed owners</summary>
-                <pre>{inspection.owners.join("\n")}</pre>
-              </details>
-              <p className="muted">
-                Snapshots become stale. Recheck authority in the signing/execution client. Guards,
-                modules, destination effects and receipt inclusion are not qualified here.
+              <label htmlFor="file">Choose a JSON file</label>
+              <input
+                id="file"
+                type="file"
+                accept=".json,application/json"
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (!file) return;
+                  setRecovered(undefined);
+                  void run("Reading file…", async (signal) => {
+                    const value = await readRecoveryFile(file, signal);
+                    return () => {
+                      setText(value);
+                      setStatus("File loaded. Review offline to validate it.");
+                    };
+                  });
+                }}
+              />
+              <label htmlFor="evidence">Or paste JSON</label>
+              <textarea
+                id="evidence"
+                ref={inputField}
+                rows={5}
+                spellCheck={false}
+                autoComplete="off"
+                value={text}
+                onChange={(event) => replaceInput(event.target.value)}
+                aria-describedby="input-help"
+              />
+              <p id="input-help" className="muted">
+                No original file? Find publications using an explicit independent RPC, known
+                publishers and a bounded block range. Completely offline recovery still requires
+                retained data.
               </p>
+              <div className="actions">
+                <button
+                  disabled={Boolean(busy) || !text.trim()}
+                  onClick={() => {
+                    setRecovered(undefined);
+                    void run("Recovering offline…", async (signal) => {
+                      const value = await recoverOffline(text, signal);
+                      return () => {
+                        setRecovered(value);
+                        setStatus(
+                          "Offline recovery complete. Chain history and current Safe state remain unverified.",
+                        );
+                        requestAnimationFrame(() => resultHeading.current?.focus());
+                      };
+                    });
+                  }}
+                >
+                  Review offline
+                </button>
+                <button className="quiet" onClick={() => replaceInput("")}>
+                  Clear input
+                </button>
+                {busy && (
+                  <button className="quiet" onClick={cancel}>
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </section>
+            <div className="status" role="status" aria-live="polite">
+              {busy || status}
             </div>
-          )}
-        </section>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            {proposal && (
+              <section className="panel" aria-labelledby="recovered-title">
+                <div className="section-title">
+                  <span className="step">✓</span>
+                  <h2 id="recovered-title" ref={resultHeading} tabIndex={-1}>
+                    Recovered transaction
+                  </h2>
+                  <span className="tag">History unverified</span>
+                </div>
+                <p>
+                  Canonical hash checked locally. {recovered.approvals.length} EOA signature(s)
+                  recovered; owner membership is unverified until an independent RPC check.
+                </p>
+                <dl className="fields">
+                  <dt>Chain ID</dt>
+                  <dd>{proposal.chainId}</dd>
+                  <dt>Safe</dt>
+                  <dd>{proposal.safe}</dd>
+                  <dt>Safe transaction hash</dt>
+                  <dd>{proposal.safeTxHash}</dd>
+                  {Object.entries(proposal.transaction).map(([key, value]) => (
+                    <div className="field" key={key}>
+                      <dt>{key}</dt>
+                      <dd tabIndex={key === "data" ? 0 : undefined}>{String(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="muted">
+                  Amounts and gas fields are exact integers, not formatted token amounts. Operation
+                  0 is CALL; operation 1 is DELEGATECALL. Descriptions and calldata are untrusted.
+                </p>
+                <details>
+                  <summary>Recovered EOA approvals</summary>
+                  <pre>{JSON.stringify(recovered.approvals, null, 2)}</pre>
+                </details>
+                {recovered.recovery && (
+                  <details>
+                    <summary>Publication references — history unverified</summary>
+                    <pre>{JSON.stringify(recovered.recovery.evidence.references, null, 2)}</pre>
+                  </details>
+                )}
+                <div className="actions">
+                  <button
+                    className="quiet"
+                    onClick={() => download(proposal, `safu-${proposal.safeTxHash}.json`)}
+                  >
+                    Download proposal
+                  </button>
+                  {recovered.recovery && (
+                    <button
+                      className="quiet"
+                      onClick={() =>
+                        download(recovered.recovery?.evidence, "safu-approval-evidence.json")
+                      }
+                    >
+                      Download evidence
+                    </button>
+                  )}
+                  {recovered.approvals.length > 0 && (
+                    <button
+                      className="quiet"
+                      onClick={() =>
+                        download(
+                          createRecoveryHandoff(proposal, recovered.approvals),
+                          "safu-proposal-approvals.json",
+                        )
+                      }
+                    >
+                      Download proposal + historical approvals
+                    </button>
+                  )}
+                  {recovered.approvals.length > 0 && (
+                    <button
+                      className="quiet"
+                      onClick={() =>
+                        download(recovered.approvals, "safu-historical-approvals.json")
+                      }
+                    >
+                      Download historical approvals
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
+            <section className="panel" aria-labelledby="rpc-title">
+              <div className="section-title">
+                <span className="step">2</span>
+                <h2 id="rpc-title">Check an independent RPC</h2>
+                <span className="tag">Optional network read</span>
+              </div>
+              <p>
+                Use a trusted public or browser-safe endpoint with CORS support. Never paste a
+                private service credential. The provider sees your IP, Safe and transaction fields.
+                The URL stays in tab memory and is not included in downloads.
+              </p>
+              <label htmlFor="rpc">Independent RPC URL</label>
+              <input
+                id="rpc"
+                maxLength={2048}
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={rpc}
+                placeholder="https://… or http://127.0.0.1:8545"
+                onChange={(event) => {
+                  cancel();
+                  setRpc(event.target.value);
+                  setError("");
+                  setStatus("RPC changed. Previous observation cleared; no automatic request.");
+                }}
+                aria-describedby="rpc-help"
+              />
+              <p id="rpc-help" className="muted">
+                Explicit check only. At most 16 read-only calls, 1 MiB per response, 4 MiB total and
+                25 seconds. No retry, redirects, cookies or background refresh.
+              </p>
+              <div className="actions">
+                <button
+                  disabled={Boolean(busy) || !proposal || !rpc.trim()}
+                  onClick={() => {
+                    if (!proposal) return;
+                    void run("Checking independent RPC…", async (signal) => {
+                      const value = await inspectIndependent(proposal, rpc, signal);
+                      return () => {
+                        setObservation(value);
+                        setStatus(
+                          "Independent snapshot checked. This is an observation, not permission to execute.",
+                        );
+                      };
+                    });
+                  }}
+                >
+                  Check current Safe snapshot
+                </button>
+                {busy && proposal && (
+                  <button className="quiet" onClick={cancel}>
+                    Cancel check
+                  </button>
+                )}
+              </div>
+              {inspection && (
+                <div className="observation">
+                  <h3>RPC-reported snapshot · block {inspection.blockNumber}</h3>
+                  <p>
+                    Recognized {observation.variant} {inspection.version} runtime and matching
+                    contract transaction hash at this block. Reorg anchor checked; provider honesty
+                    and finality are not proven.
+                  </p>
+                  <dl className="fields">
+                    <dt>Block hash</dt>
+                    <dd>{observation.blockHash}</dd>
+                    <dt>Observed nonce</dt>
+                    <dd>{inspection.nonce}</dd>
+                    <dt>Proposal nonce</dt>
+                    <dd>
+                      {proposal?.transaction.nonce} —{" "}
+                      {inspection.nonceMatches ? "matches snapshot" : "does not match snapshot"}
+                    </dd>
+                    <dt>Threshold</dt>
+                    <dd>
+                      {inspection.threshold} of {inspection.owners.length}
+                    </dd>
+                    <dt>Signatures from observed owners</dt>
+                    <dd>{currentApprovals.length} — not execution readiness</dd>
+                  </dl>
+                  <details>
+                    <summary>Observed owners</summary>
+                    <pre>{inspection.owners.join("\n")}</pre>
+                  </details>
+                  <p className="muted">
+                    Snapshots become stale. Recheck authority in the signing/execution client.
+                    Guards, modules, destination effects and receipt inclusion are not qualified
+                    here.
+                  </p>
+                </div>
+              )}
+            </section>
+          </>
+        )}
         <footer>
           No wallet · No signing · No transaction submission · No persistent storage
           <br />
-          Installed assets must be trusted. Completely offline use supports step 1 only.
+          Installed assets must be trusted. Completely offline use requires retained files or pasted
+          data.
         </footer>
       </div>
     </main>
