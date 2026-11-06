@@ -96,7 +96,7 @@ server.listen(0, "127.0.0.1");
 await once(server, "listening");
 const address = server.address();
 assert(address && typeof address !== "string");
-const origin = `http://127.0.0.1:${address.port}`;
+const port = address.port;
 let activeBrowser: Browser | undefined;
 let timedOut = false;
 const deadline = setTimeout(() => {
@@ -107,6 +107,7 @@ const deadline = setTimeout(() => {
 
 async function runEngine(engine: typeof chromium | typeof webkit) {
   assert(results.length < limits.contexts);
+  const origin = `http://${engine === webkit ? "localhost" : "127.0.0.1"}:${port}`;
   const attempt: Attempt = {
     engine: engine === chromium ? "chromium" : "webkit",
     rpcCalls: 0,
@@ -199,7 +200,16 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
       .getByLabel("EOA signature publisher address", { exact: true })
       .fill(scope.approvalPublisher);
     await range(scope.fromBlock, scope.toBlock);
-    await page.getByLabel("Discovery RPC URL", { exact: true }).fill(`${origin}/rpc`);
+    const endpoint = page.getByLabel("Discovery RPC URL", { exact: true });
+    await endpoint.fill("http://[::1]:8545/rpc-preflight-marker");
+    await read.click();
+    await page.getByRole("alert").waitFor();
+    await quiet(0);
+    assert(
+      !attempt.diagnostics.some((message) => message.includes("rpc-preflight-marker")),
+      "Unsupported RPC must be refused before a browser CSP fetch violation",
+    );
+    await endpoint.fill(`${origin}/rpc`);
     assert(await read.isEnabled());
     await link.fill(`${sharedLink(proposal)}?harmless-private-marker=1`);
     assert(await read.isDisabled());
@@ -269,6 +279,10 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     assert.equal(attempt.failure, undefined);
     assert.deepEqual(attempt.external, []);
     assert.deepEqual(attempt.pageErrors, []);
+    assert(
+      !attempt.diagnostics.some((message) => message.includes("connect-src")),
+      "Recovery RPCs must not trigger connect-src parse or fetch violations",
+    );
     assert.equal(timedOut, false);
     attempt.passed = true;
     await context.close();

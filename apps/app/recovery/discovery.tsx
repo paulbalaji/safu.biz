@@ -307,10 +307,10 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
         aria-describedby="discovery-rpc-help"
       />
       <p id="discovery-rpc-help" className="muted">
-        Use a public/browser-safe endpoint with CORS; never a private service credential. The
-        provider sees your IP and selected scope. The URL stays in this tab, never downloads. At
-        most 28 read-only calls, 1 MiB per response, 4 MiB total and 25 seconds per explicit page;
-        no retries, redirects, cookies or backfill.
+        Use HTTPS, or HTTP on localhost or 127.0.0.1. Use a public/browser-safe endpoint with CORS;
+        never a private service credential. The provider sees your IP and selected scope. The URL
+        stays in this tab, never downloads. At most 28 read-only calls, 1 MiB per response, 4 MiB
+        total and 25 seconds per explicit page; no retries, redirects, cookies or backfill.
       </p>
       <p className="muted">
         Each page additionally permits 32 matching logs, eight receipts and 1 MiB compact result

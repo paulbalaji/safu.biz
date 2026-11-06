@@ -19,7 +19,7 @@ export function recoveryRpcUrl(input: string) {
   try {
     if (input.length > 2048) throw new Error("URL is too long");
     const url = new URL(input);
-    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    const loopback = ["localhost", "127.0.0.1"].includes(url.hostname);
     if (
       (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
       url.username ||
@@ -29,7 +29,9 @@ export function recoveryRpcUrl(input: string) {
       throw new Error("Invalid URL");
     return url.href;
   } catch {
-    throw new Error("Use HTTPS, or loopback HTTP, without a username, password or fragment.");
+    throw new Error(
+      "Use HTTPS, or HTTP on localhost or 127.0.0.1, without a username, password or fragment.",
+    );
   }
 }
 

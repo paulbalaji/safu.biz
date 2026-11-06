@@ -95,6 +95,7 @@ describe("independent read-only RPC boundary", () => {
   it("refuses insecure remote URLs and embedded credentials without reflecting them", () => {
     for (const url of [
       "http://example.com",
+      "http://[::1]:8545",
       "https://user:secret@example.com",
       "file:///private",
       "https://example.com/#secret",
@@ -104,7 +105,25 @@ describe("independent read-only RPC boundary", () => {
       expect(() => recoveryRpcUrl(url)).toThrow("Use HTTPS");
     }
     expect(recoveryRpcUrl("http://127.0.0.1:8545")).toBe("http://127.0.0.1:8545/");
+    expect(recoveryRpcUrl("http://localhost:8545")).toBe("http://localhost:8545/");
+    expect(recoveryRpcUrl("https://[::1]:8545")).toBe("https://[::1]:8545/");
   });
+
+  it.each(["snapshot", "history"] as const)(
+    "refuses HTTP IPv6 before constructing a %s transport or fetching",
+    (purpose) => {
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      expect(() =>
+        recoveryRpcClient("http://[::1]:8545/private-marker", signal(), purpose),
+      ).toThrow(
+        new Error(
+          "Use HTTPS, or HTTP on localhost or 127.0.0.1, without a username, password or fragment.",
+        ),
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
 
   it("omits ambient credentials, prevents redirects/retries and caps requests", async () => {
     const fetch = vi.fn(
