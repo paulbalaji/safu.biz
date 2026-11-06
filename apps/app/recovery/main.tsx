@@ -12,6 +12,8 @@ import { download } from "./download.js";
 import { PublicationDiscovery } from "./discovery.js";
 import "./style.css";
 
+type RecoveryStep = "file" | "rpc";
+
 function Recovery() {
   const [text, setText] = useState("");
   const [rpc, setRpc] = useState("");
@@ -20,6 +22,7 @@ function Recovery() {
   const [busy, setBusy] = useState("");
   const [status, setStatus] = useState("No file opened. No network requests made.");
   const [error, setError] = useState("");
+  const [feedbackStep, setFeedbackStep] = useState<RecoveryStep>("file");
   const [theme, setTheme] = useState("dark");
   const [mode, setMode] = useState<"file" | "discovery">("file");
   const inputField = useRef<HTMLTextAreaElement>(null);
@@ -43,11 +46,16 @@ function Recovery() {
     setStatus("Cancelled. No further reads will start; late results are discarded.");
   }
 
-  async function run(label: string, work: (signal: AbortSignal) => Promise<() => void>) {
+  async function run(
+    step: RecoveryStep,
+    label: string,
+    work: (signal: AbortSignal) => Promise<() => void>,
+  ) {
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(25_000)]);
+    setFeedbackStep(step);
     setBusy(label);
     setError("");
     setObservation(undefined);
@@ -74,6 +82,7 @@ function Recovery() {
 
   function replaceInput(value: string) {
     cancel();
+    setFeedbackStep("file");
     setRecovered(undefined);
     setError("");
     if (
@@ -91,6 +100,27 @@ function Recovery() {
   const inspection = observation?.inspection;
   const currentApprovals =
     recovered?.approvals.filter((entry) => inspection?.owners.includes(entry.owner)) ?? [];
+
+  function feedback(step: RecoveryStep) {
+    const active = feedbackStep === step;
+    return (
+      <div id={`${step}-feedback`}>
+        <div
+          className="status"
+          role="status"
+          aria-live="polite"
+          aria-label={step === "file" ? "File recovery status" : "Independent RPC status"}
+        >
+          {active ? busy || status : ""}
+        </div>
+        {active && error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </div>
+    );
+  }
 
   return (
     <main data-theme={theme}>
@@ -175,12 +205,13 @@ function Recovery() {
                 id="file"
                 type="file"
                 accept=".json,application/json"
+                aria-describedby="file-feedback"
                 onChange={(event) => {
                   const file = event.currentTarget.files?.[0];
                   event.currentTarget.value = "";
                   if (!file) return;
                   setRecovered(undefined);
-                  void run("Reading file…", async (signal) => {
+                  void run("file", "Reading file…", async (signal) => {
                     const value = await readRecoveryFile(file, signal);
                     return () => {
                       setText(value);
@@ -198,7 +229,7 @@ function Recovery() {
                 autoComplete="off"
                 value={text}
                 onChange={(event) => replaceInput(event.target.value)}
-                aria-describedby="input-help"
+                aria-describedby="input-help file-feedback"
               />
               <p id="input-help" className="muted">
                 No original file? Find publications using an explicit independent RPC, known
@@ -210,7 +241,7 @@ function Recovery() {
                   disabled={Boolean(busy) || !text.trim()}
                   onClick={() => {
                     setRecovered(undefined);
-                    void run("Recovering offline…", async (signal) => {
+                    void run("file", "Recovering offline…", async (signal) => {
                       const value = await recoverOffline(text, signal);
                       return () => {
                         setRecovered(value);
@@ -227,21 +258,14 @@ function Recovery() {
                 <button className="quiet" onClick={() => replaceInput("")}>
                   Clear input
                 </button>
-                {busy && (
+                {busy && feedbackStep === "file" && (
                   <button className="quiet" onClick={cancel}>
                     Cancel
                   </button>
                 )}
               </div>
             </section>
-            <div className="status" role="status" aria-live="polite">
-              {busy || status}
-            </div>
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
+            {feedback("file")}
             {proposal && (
               <section className="panel" aria-labelledby="recovered-title">
                 <div className="section-title">
@@ -332,6 +356,7 @@ function Recovery() {
                 <h2 id="rpc-title">Check an independent RPC</h2>
                 <span className="tag">Optional network read</span>
               </div>
+              {feedback("rpc")}
               <p>
                 Use a trusted public or browser-safe endpoint with CORS support. Never paste a
                 private service credential. The provider sees your IP, Safe and transaction fields.
@@ -348,11 +373,12 @@ function Recovery() {
                 placeholder="https://… or http://127.0.0.1:8545"
                 onChange={(event) => {
                   cancel();
+                  setFeedbackStep("rpc");
                   setRpc(event.target.value);
                   setError("");
                   setStatus("RPC changed. Previous observation cleared; no automatic request.");
                 }}
-                aria-describedby="rpc-help"
+                aria-describedby="rpc-help rpc-feedback"
               />
               <p id="rpc-help" className="muted">
                 Use HTTPS, or HTTP on localhost or 127.0.0.1. Explicit check only. At most 16
@@ -364,7 +390,7 @@ function Recovery() {
                   disabled={Boolean(busy) || !proposal || !rpc.trim()}
                   onClick={() => {
                     if (!proposal) return;
-                    void run("Checking independent RPC…", async (signal) => {
+                    void run("rpc", "Checking independent RPC…", async (signal) => {
                       const value = await inspectIndependent(proposal, rpc, signal);
                       return () => {
                         setObservation(value);
@@ -377,7 +403,7 @@ function Recovery() {
                 >
                   Check current Safe snapshot
                 </button>
-                {busy && proposal && (
+                {busy && feedbackStep === "rpc" && (
                   <button className="quiet" onClick={cancel}>
                     Cancel check
                   </button>

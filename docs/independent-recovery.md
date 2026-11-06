@@ -196,6 +196,11 @@ HTTP. HTTPS IPv6 URLs remain eligible, subject to normal TLS/CORS requirements.
 This RPC boundary does not restrict IPv6 shared links, which are parsed only as
 local identity and never fetched.
 
+Progress, cancellation and refusal feedback stays with the active step: file
+feedback follows the retained input, while snapshot feedback appears inside the
+RPC section. Editing either input clears the other step's feedback without
+automatically reading, moving focus or changing the retained-file trust boundary.
+
 The read-only transport allows only chain ID, block number/header, contract calls,
 code and storage reads. It omits credentials/referrer, refuses redirects and has no
 retry, multicall, CCIP callback, automatic refresh or alternative endpoint. Each
