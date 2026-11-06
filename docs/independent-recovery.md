@@ -226,6 +226,63 @@ ended before its deadline; owned contexts/services were stopped. Native WebKit
 offline/device acceptance and browser method/request-count exhaustion remain
 unqualified. No signing, submission or execution was tested.
 
+The required `workspace-3` lane also runs a small built-page regression:
+`SAFU_RECOVERY_TRANSPORT_REPORT=/absolute/outside-repo/path pnpm exec tsx apps/app/test/recovery-transport.browser.ts`.
+It uses two fresh Chromium/WebKit contexts and a controlled failure-only RPC,
+not Anvil or fabricated successful discovery. A paced stream targets 4 MiB; the
+page must refuse it without coverage and close the producer before completion
+and before the request deadline. The fixture checks no automatic/follow-on read,
+external request, ambient cookie or referrer. Its two-minute CI step retains a
+one-minute fixture deadline and writes reports outside the checkout. Producer
+bytes remain server observations, not a browser memory or wire-byte limit.
+
+The CI-fixture follow-up exposed an intermittent limit in the initial fix:
+identical installed assets could refuse a response while WebKit's producer still
+finished all 4 MiB. Four separately bounded WebKit probes used weak references to
+observe the signal supplied to `fetch`, without adding listeners or retaining it.
+In both failures that signal was already collected when the per-fetch controller
+aborted; in both passes it remained alive and became aborted, closing the producer
+after 17 writes. The earlier successful qualification remains a scoped observation,
+not evidence that the composed-signal lifetime was reliable.
+
+The transport now passes the controller's own signal directly to `fetch` and
+explicitly forwards the existing attempt signal's abort event. That listener is
+removed in `finally`. Byte/header refusals abort before cancelling the body, and
+`pipeTo` still uses the existing attempt signal. Limits, methods and retry policy
+are unchanged. Served HTML/JS/CSS hashes are recorded by the regression so a
+source-restoration or build hypothesis can be checked against actual assets.
+
+Four direct-signal WebKit probes and three uninstrumented Chromium/WebKit pairs
+then passed: ten fresh contexts and ten RPCs, each closing after 17 writes /
+1,114,112 server-observed bytes. All four weak-reference probes observed the direct
+signal alive before abort and aborted afterward. The twelve earlier contexts,
+including the failed attempts and negative control, remain separately accounted.
+These repeated failure-only checks do not replace genuine discovery or deadline
+qualification. Unit regressions also require that the signal passed to `fetch`
+belongs directly to an aborting controller, rather than relying on whether a
+particular browser run happens to collect a composed signal.
+
+Independent requalification at `d2d2c356` then passed 44 runtime assertions using
+genuine owned-Anvil payloads in one fresh context per engine, without signal
+instrumentation. Installed and served HTML/JS/CSS matched; the entry was
+`index-5t1oCR1V.js`. Both engines passed streamed oversize early close, fifth-response
+aggregate refusal without a sixth read, request and operation deadlines, declared
+2-MiB header refusal before any server body attempt, and actual **Cancel range**
+on a stalled response. No refusal retained a page/coverage or issued follow-on
+work. Each restoration stayed quiet for one second; explicit baselines and final
+retries recovered two genuine proposals in eight reads each.
+
+The new campaign used 93/120 RPC tickets (30 setup and 63 browser), two contexts,
+and 11,649,926/20,971,520 charged RPC/setup body bytes. A wrong Cancel locator
+caused one extra genuine request that ended at its request deadline; it is counted
+and is not cancellation evidence. A subsequent bookkeeping closure error occurred
+after actual cancellation and was corrected without another request or context.
+Both helper errors remain recorded. Fifteen console diagnostics and two proxy
+listener warnings remain; there were no uncaught page errors or external, Worker,
+Safe Transaction Service or wallet requests. Execution ended within its deadline;
+owned contexts/services were stopped. This is one bounded genuine matrix per
+engine, not exhaustive reliability, native-offline/device or public-chain proof.
+
 ### Bounded owned-chain browser qualification — 6 November 2026
 
 The initial campaign used the built page at source `4471729`, with matching rebuilt

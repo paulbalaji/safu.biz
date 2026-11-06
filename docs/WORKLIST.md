@@ -2119,8 +2119,10 @@ the 24 browser cases now include zero, dust and large native balances.
       files and fresh-browser downloaded-handoff recovery also passed. Native
       WebKit offline file I/O, physical devices and cold links stay open; HTTP-deny
       isolation is not native-offline acceptance. Scoped browser response/aggregate
-      byte and deadline refusals passed, including a WebKit producer-cancellation
-      fix; browser method/request-count exhaustion remains unqualified.
+      byte and deadline refusals passed. Repeated WebKit tests subsequently exposed
+      a collected composed fetch signal; transport now retains a direct signal and
+      forwards deadlines/cancellation explicitly. Prior failures remain recorded;
+      browser method/request-count exhaustion remains unqualified.
 - [ ] Compare optional content-addressed offline selector shards against current
       online lookup. Preserve all candidate collisions, full-calldata validation,
       explicit incomplete coverage and bounded transfer/decompression/cache costs.

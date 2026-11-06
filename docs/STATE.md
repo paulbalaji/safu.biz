@@ -28,9 +28,13 @@ recovered genuine owned-chain proposals and historical signatures without origin
 files in Chromium/WebKit, with downloaded-handoff recovery in a fresh browser.
 Known chain/Safe/publishers/range and a reachable RPC are still required. Cold
 links and native WebKit offline/device acceptance remain open. Scoped browser byte
-and deadline refusals passed; explicit fetch abort fixed WebKit's paced-producer
-cancellation gap. Local recovery proves neither current authority nor public-chain
-outcomes, and observed transport costs are not network/process-memory caps.
+and deadline refusals passed, but repeated transport testing exposed a collected
+composed-signal lifetime after the initial fetch-abort fix. The transport now uses
+a directly retained fetch signal with explicit deadline/cancellation forwarding;
+repeated failure-only checks and a subsequent genuine-payload matrix passed in
+both engines. The before/after evidence and failed attempts remain recorded. Local recovery
+proves neither current authority nor public-chain outcomes, and observed transport
+costs are not network/process-memory caps.
 
 ## Release and evidence
 
