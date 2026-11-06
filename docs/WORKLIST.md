@@ -2014,9 +2014,11 @@ the 24 browser cases now include zero, dust and large native balances.
       no link-host requests. Actual App copy/native paste now has
       [headed Chromium qualification](independent-recovery.md#native-chromium-clipboard-handoff)
       with synthetic sources: complete ordinary desktop flow, approval-fragment
-      runtime checks and separate frozen-state narrow visual completion. Earlier
+      runtime checks and separate frozen-state narrow visual completion. A separate
+      [desktop WebKit pair](independent-recovery.md#native-webkit-clipboard-handoff)
+      passed actual approval-fragment copy/native paste through offline review. Earlier
       failed/post-stop attempts remain distinct. Link-only/unknown-publisher/range
-      recovery, native WebKit clipboard/offline file I/O, clipboard persistence after
+      recovery, native WebKit offline file I/O, clipboard persistence after
       browser-process exit and physical devices stay open; the link matrix is
       complementary, not exhaustive.
 - [ ] Complete physical-wallet execution/signing acceptance and public-network
