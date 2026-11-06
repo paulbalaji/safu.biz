@@ -283,6 +283,14 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
 try {
   await runEngine(chromium);
   await runEngine(webkit);
+} catch (error) {
+  const message = `${current?.engine ?? "setup"}: ${String(error)}`
+    .slice(0, 4000)
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  console.error(`::error title=Recovery link fixture::${message}`);
+  throw error;
 } finally {
   clearTimeout(deadline);
   server.closeAllConnections();
