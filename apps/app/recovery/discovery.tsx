@@ -257,7 +257,14 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
           <h3 ref={linkHeading} tabIndex={-1}>
             Link target
           </h3>
-          <p className="hash">{linkTarget.safeTxHash}</p>
+          <dl className="fields">
+            <dt>Chain</dt>
+            <dd>{linkTarget.chainId}</dd>
+            <dt>Safe</dt>
+            <dd>{linkTarget.safe}</dd>
+            <dt>Safe transaction hash</dt>
+            <dd>{linkTarget.safeTxHash}</dd>
+          </dl>
           <p className="muted">
             Chain and Safe below are fixed by this link. Clear the link target to edit them. Only a
             matching canonical proposal can be selected; no current authority is inferred.
