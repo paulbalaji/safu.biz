@@ -221,7 +221,7 @@ function Recovery() {
               <h2 id="recovered-title" ref={resultHeading} tabIndex={-1}>
                 Recovered transaction
               </h2>
-              <span className="tag">Not submitted</span>
+              <span className="tag">History unverified</span>
             </div>
             <p>
               Canonical hash checked locally. {recovered.approvals.length} EOA signature(s)
@@ -314,23 +314,30 @@ function Recovery() {
             Explicit check only. At most 16 read-only calls, 1 MiB per response, 4 MiB total and 25
             seconds. No retry, redirects, cookies or background refresh.
           </p>
-          <button
-            disabled={Boolean(busy) || !proposal || !rpc.trim()}
-            onClick={() => {
-              if (!proposal) return;
-              void run("Checking independent RPC…", async (signal) => {
-                const value = await inspectIndependent(proposal, rpc, signal);
-                return () => {
-                  setObservation(value);
-                  setStatus(
-                    "Independent snapshot checked. This is an observation, not permission to execute.",
-                  );
-                };
-              });
-            }}
-          >
-            Check current Safe snapshot
-          </button>
+          <div className="actions">
+            <button
+              disabled={Boolean(busy) || !proposal || !rpc.trim()}
+              onClick={() => {
+                if (!proposal) return;
+                void run("Checking independent RPC…", async (signal) => {
+                  const value = await inspectIndependent(proposal, rpc, signal);
+                  return () => {
+                    setObservation(value);
+                    setStatus(
+                      "Independent snapshot checked. This is an observation, not permission to execute.",
+                    );
+                  };
+                });
+              }}
+            >
+              Check current Safe snapshot
+            </button>
+            {busy && proposal && (
+              <button className="quiet" onClick={cancel}>
+                Cancel check
+              </button>
+            )}
+          </div>
           {inspection && (
             <div className="observation">
               <h3>RPC-reported snapshot · block {inspection.blockNumber}</h3>
@@ -353,7 +360,7 @@ function Recovery() {
                 <dd>
                   {inspection.threshold} of {inspection.owners.length}
                 </dd>
-                <dt>Recovered current-owner signatures</dt>
+                <dt>Signatures from observed owners</dt>
                 <dd>{currentApprovals.length} — not execution readiness</dd>
               </dl>
               <details>

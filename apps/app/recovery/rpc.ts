@@ -126,8 +126,10 @@ export async function inspectIndependent(proposal: SafeProposal, url: string, si
       readContract: client.readContract,
       getBlockNumber: async () => {
         const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
-        anchor = (await client.getBlock({ blockNumber, includeTransactions: false })).hash;
-        if (!anchor) throw new Error(refusal);
+        const block = await client.getBlock({ blockNumber, includeTransactions: false });
+        anchor = block.hash;
+        if (block.number !== blockNumber || !anchor || !/^0x[\da-fA-F]{64}$/.test(anchor))
+          throw new Error(refusal);
         return blockNumber;
       },
     });
@@ -144,7 +146,8 @@ export async function inspectIndependent(proposal: SafeProposal, url: string, si
       includeTransactions: false,
     });
     signal.throwIfAborted();
-    if (!anchor || after.hash !== anchor) throw new Error(refusal);
+    if (!anchor || after.hash !== anchor || after.number !== state.blockNumber)
+      throw new Error(refusal);
     return {
       inspection: serializeProposalInspection(state),
       blockHash: anchor,

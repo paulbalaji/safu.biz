@@ -148,4 +148,20 @@ describe("independent read-only RPC boundary", () => {
       inspectIndependent(proposal, "https://rpc.example/private-provider-token", signal()),
     ).rejects.not.toThrow("private-provider-token");
   });
+
+  it("rejects a mismatched block header before reading account state", async () => {
+    const replies = [
+      "0x7a69",
+      "0x3",
+      { number: "0x4", hash: numberToHex(4, { size: 32 }), transactions: [] },
+    ];
+    const fetch = vi.fn(
+      async () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: replies.shift() })),
+    );
+    vi.stubGlobal("fetch", fetch);
+    await expect(inspectIndependent(proposal, "https://rpc.example", signal())).rejects.toThrow(
+      "No current-state result was retained",
+    );
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
 });
