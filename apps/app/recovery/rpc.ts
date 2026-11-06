@@ -1,0 +1,158 @@
+import { createPublicClient, http } from "viem";
+import {
+  attestSafeRuntime,
+  inspectProposal,
+  serializeProposalInspection,
+  type SafeProposal,
+} from "@safu/core";
+
+export const RECOVERY_RPC_LIMITS = {
+  requests: 16,
+  responseBytes: 1024 * 1024,
+  totalBytes: 4 * 1024 * 1024,
+};
+const refusal =
+  "Independent RPC check failed. Check the endpoint, CORS, chain and supported Safe runtime. No current-state result was retained.";
+
+export function recoveryRpcUrl(input: string) {
+  try {
+    const url = new URL(input);
+    const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    if (
+      (url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
+      url.username ||
+      url.password ||
+      url.hash
+    )
+      throw new Error("Invalid URL");
+    return url.href;
+  } catch {
+    throw new Error("Use HTTPS, or loopback HTTP, without a username, password or fragment.");
+  }
+}
+
+/** One explicit read-only operation; no provider URL or upstream error reaches the result. */
+export function recoveryRpcClient(input: string, operationSignal: AbortSignal) {
+  const url = recoveryRpcUrl(input);
+  const signal = AbortSignal.any([operationSignal, AbortSignal.timeout(25_000)]);
+  let requests = 0;
+  let totalBytes = 0;
+  const methods = new Set([
+    "eth_chainId",
+    "eth_blockNumber",
+    "eth_call",
+    "eth_getCode",
+    "eth_getStorageAt",
+    "eth_getBlockByNumber",
+  ]);
+  return createPublicClient({
+    ccipRead: false,
+    batch: { multicall: false },
+    transport: http(url, {
+      retryCount: 0,
+      timeout: 10_000,
+      fetchFn: async (_input, init) => {
+        const attempt = AbortSignal.any([signal, ...(init?.signal ? [init.signal] : [])]);
+        try {
+          attempt.throwIfAborted();
+          const body = init?.body;
+          if (typeof body !== "string" || body.length > 512 * 1024) throw new Error(refusal);
+          const request: unknown = JSON.parse(body);
+          if (
+            typeof request !== "object" ||
+            request === null ||
+            !("method" in request) ||
+            typeof request.method !== "string" ||
+            !methods.has(request.method) ||
+            ++requests > RECOVERY_RPC_LIMITS.requests
+          )
+            throw new Error(refusal);
+          const response = await fetch(url, {
+            method: "POST",
+            body,
+            headers: { "content-type": "application/json" },
+            signal: attempt,
+            redirect: "error",
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            cache: "no-store",
+          });
+          const declared = response.headers.get("content-length");
+          if (
+            !response.ok ||
+            response.redirected ||
+            (declared !== null &&
+              (!/^[0-9]+$/.test(declared) || Number(declared) > RECOVERY_RPC_LIMITS.responseBytes))
+          ) {
+            await response.body?.cancel();
+            throw new Error(refusal);
+          }
+          if (!response.body) throw new Error(refusal);
+          const bytes = new Uint8Array(RECOVERY_RPC_LIMITS.responseBytes);
+          let size = 0;
+          await response.body.pipeTo(
+            new WritableStream<Uint8Array>({
+              write(chunk) {
+                totalBytes += chunk.byteLength;
+                if (
+                  chunk.byteLength > bytes.length - size ||
+                  totalBytes > RECOVERY_RPC_LIMITS.totalBytes
+                )
+                  throw new Error(refusal);
+                bytes.set(chunk, size);
+                size += chunk.byteLength;
+              },
+            }),
+            { signal: attempt },
+          );
+          attempt.throwIfAborted();
+          return new Response(bytes.subarray(0, size), {
+            headers: { "content-type": "application/json" },
+          });
+        } catch {
+          throw new Error(refusal);
+        }
+      },
+    }),
+  });
+}
+
+export async function inspectIndependent(proposal: SafeProposal, url: string, signal: AbortSignal) {
+  const client = recoveryRpcClient(url, signal);
+  try {
+    let anchor: string | null = null;
+    const state = await inspectProposal(proposal, {
+      getChainId: client.getChainId,
+      readContract: client.readContract,
+      getBlockNumber: async () => {
+        const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+        anchor = (await client.getBlock({ blockNumber, includeTransactions: false })).hash;
+        if (!anchor) throw new Error(refusal);
+        return blockNumber;
+      },
+    });
+    signal.throwIfAborted();
+    const runtime = await attestSafeRuntime({
+      client,
+      safe: proposal.safe,
+      expectedVersion: state.version,
+      blockNumber: state.blockNumber,
+      signal,
+    });
+    const after = await client.getBlock({
+      blockNumber: state.blockNumber,
+      includeTransactions: false,
+    });
+    signal.throwIfAborted();
+    if (!anchor || after.hash !== anchor) throw new Error(refusal);
+    return {
+      inspection: serializeProposalInspection(state),
+      blockHash: anchor,
+      variant: runtime.variant,
+    };
+  } catch {
+    throw new Error(refusal);
+  }
+}
+
+export type IndependentObservation = Awaited<ReturnType<typeof inspectIndependent>>;
