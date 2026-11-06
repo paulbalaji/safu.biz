@@ -252,6 +252,16 @@ removed in `finally`. Byte/header refusals abort before cancelling the body, and
 are unchanged. Served HTML/JS/CSS hashes are recorded by the regression so a
 source-restoration or build hypothesis can be checked against actual assets.
 
+Four direct-signal WebKit probes and three uninstrumented Chromium/WebKit pairs
+then passed: ten fresh contexts and ten RPCs, each closing after 17 writes /
+1,114,112 server-observed bytes. All four weak-reference probes observed the direct
+signal alive before abort and aborted afterward. The twelve earlier contexts,
+including the failed attempts and negative control, remain separately accounted.
+These repeated failure-only checks do not replace genuine discovery or deadline
+qualification. Unit regressions also require that the signal passed to `fetch`
+belongs directly to an aborting controller, rather than relying on whether a
+particular browser run happens to collect a composed signal.
+
 ### Bounded owned-chain browser qualification — 6 November 2026
 
 The initial campaign used the built page at source `4471729`, with matching rebuilt

@@ -23,7 +23,10 @@ const proposal = createProposal({
   },
 });
 const signal = () => new AbortController().signal;
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe("independent offline recovery", () => {
   it("recovers canonical bytes and real approvals without network access", async () => {
@@ -141,6 +144,7 @@ describe("independent read-only RPC boundary", () => {
   it.each(["snapshot", "history"] as const)(
     "aborts the %s fetch before cancelling an oversized stream",
     async (purpose) => {
+      const abort = vi.spyOn(AbortController.prototype, "abort");
       let transportSignal: AbortSignal | null | undefined;
       const cancelled = vi.fn();
       const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
@@ -160,6 +164,11 @@ describe("independent read-only RPC boundary", () => {
       const client = recoveryRpcClient("https://rpc.example", signal(), purpose);
       await expect(client.getChainId()).rejects.toThrow();
       expect(transportSignal?.aborted).toBe(true);
+      expect(
+        abort.mock.contexts.some(
+          (entry) => entry instanceof AbortController && entry.signal === transportSignal,
+        ),
+      ).toBe(true);
       expect(cancelled).toHaveBeenCalledExactlyOnceWith(true);
       expect(fetch).toHaveBeenCalledTimes(1);
     },
