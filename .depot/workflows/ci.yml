@@ -290,6 +290,9 @@ jobs:
         run: SAFU_CONTACTS_REPORT="$RUNNER_TEMP/safu-contacts" pnpm app:contacts
       - name: Run app:inbox
         run: SAFU_INBOX_OUTPUT="$RUNNER_TEMP/safu-inbox" pnpm app:inbox
+      - name: Refuse oversized recovery streams and stop their producers
+        timeout-minutes: 2
+        run: SAFU_RECOVERY_TRANSPORT_REPORT="$RUNNER_TEMP/safu-recovery-transport" pnpm exec tsx apps/app/test/recovery-transport.browser.ts
       - name: Run app:account-section-race (WebKit)
         run: SAFU_ACCOUNT_SECTION_BROWSER=webkit SAFU_ACCOUNT_RACE_REPORT="$RUNNER_TEMP/safu-account-section-race-webkit.json" pnpm app:account-section-race
       - name: Verify accepted manifests and locks stayed unchanged

@@ -215,12 +215,14 @@ describe("independent read-only RPC boundary", () => {
 
   it("cancels a pending response body and prevents a subsequent request", async () => {
     const controller = new AbortController();
-    const cancel = vi.fn();
+    let transportSignal: AbortSignal | null | undefined;
+    const cancel = vi.fn(() => expect(transportSignal?.aborted).toBe(true));
     let reachedFetch = () => {};
     const fetched = new Promise<void>((resolve) => {
       reachedFetch = resolve;
     });
-    const fetch = vi.fn(async () => {
+    const fetch = vi.fn(async (_input: unknown, init?: RequestInit) => {
+      transportSignal = init?.signal;
       reachedFetch();
       return new Response(new ReadableStream<Uint8Array>({ cancel }));
     });

@@ -226,6 +226,32 @@ ended before its deadline; owned contexts/services were stopped. Native WebKit
 offline/device acceptance and browser method/request-count exhaustion remain
 unqualified. No signing, submission or execution was tested.
 
+The required `workspace-3` lane also runs a small built-page regression:
+`SAFU_RECOVERY_TRANSPORT_REPORT=/absolute/outside-repo/path pnpm exec tsx apps/app/test/recovery-transport.browser.ts`.
+It uses two fresh Chromium/WebKit contexts and a controlled failure-only RPC,
+not Anvil or fabricated successful discovery. A paced stream targets 4 MiB; the
+page must refuse it without coverage and close the producer before completion
+and before the request deadline. The fixture checks no automatic/follow-on read,
+external request, ambient cookie or referrer. Its two-minute CI step retains a
+one-minute fixture deadline and writes reports outside the checkout. Producer
+bytes remain server observations, not a browser memory or wire-byte limit.
+
+The CI-fixture follow-up exposed an intermittent limit in the initial fix:
+identical installed assets could refuse a response while WebKit's producer still
+finished all 4 MiB. Four separately bounded WebKit probes used weak references to
+observe the signal supplied to `fetch`, without adding listeners or retaining it.
+In both failures that signal was already collected when the per-fetch controller
+aborted; in both passes it remained alive and became aborted, closing the producer
+after 17 writes. The earlier successful qualification remains a scoped observation,
+not evidence that the composed-signal lifetime was reliable.
+
+The transport now passes the controller's own signal directly to `fetch` and
+explicitly forwards the existing attempt signal's abort event. That listener is
+removed in `finally`. Byte/header refusals abort before cancelling the body, and
+`pipeTo` still uses the existing attempt signal. Limits, methods and retry policy
+are unchanged. Served HTML/JS/CSS hashes are recorded by the regression so a
+source-restoration or build hypothesis can be checked against actual assets.
+
 ### Bounded owned-chain browser qualification — 6 November 2026
 
 The initial campaign used the built page at source `4471729`, with matching rebuilt

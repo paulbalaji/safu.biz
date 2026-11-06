@@ -79,6 +79,14 @@ steps; it is not a general YAML or shell analyzer.
 | `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                               | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
 | `transactions-1` … `transactions-4` | Twenty-nine recovery, governance, Settings, activity, source-import, retained cold-link, intent and automation commands, including WebKit activity and SQLite/Worker fixtures           | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
+The `workspace-3` lane additionally gates the independently built recovery page's
+oversized-stream refusal in Chromium and WebKit. A controlled failure-only RPC
+pads a chain-ID reply toward 4 MiB; both browsers must refuse without coverage,
+stop the paced producer early and make no follow-on request. This uses no Anvil,
+wallet or external provider and does not establish chain or execution evidence.
+The step is capped at two minutes, with two contexts and a one-minute fixture
+deadline; it preserves all existing shard commands and aggregate gates.
+
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
 in their own sandbox; no artifacts or mutable caches are transferred between jobs.
