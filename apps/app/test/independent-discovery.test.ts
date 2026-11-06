@@ -10,7 +10,13 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
-import { readRecoveryHistory } from "../recovery/history.js";
+import {
+  readRecoveryHistory,
+  parseRecoveryLink,
+  matchesRecoveryLink,
+  MAX_RECOVERY_LINK_LENGTH,
+} from "../recovery/history.js";
+import { buildRoute, safeRoute } from "../src/account-routes.js";
 import { createRecoveryHandoff, recoverOffline } from "../recovery/input.js";
 import { recoveryRpcClient } from "../recovery/rpc.js";
 
@@ -44,6 +50,69 @@ const alternate = createProposal({
   chainId: scope.chainId,
   safe: scope.safe,
   transaction: { ...proposal.transaction, value: "8" },
+});
+const transactionPath = buildRoute(
+  safeRoute(proposal, "transactions", "pending", proposal.safeTxHash),
+);
+
+describe("independent recovery transaction links", () => {
+  it("extracts only the shared route identity without contacting its origin", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const expected = {
+      chainId: proposal.chainId,
+      safe: proposal.safe,
+      safeTxHash: proposal.safeTxHash,
+    };
+    for (const input of [
+      transactionPath,
+      `https://app.safu.biz${transactionPath}`,
+      `https://untrusted.example:8443${transactionPath}`,
+      `http://127.0.0.1:4173${transactionPath}`,
+      `http://[::1]:4173${transactionPath}`,
+      ` ${transactionPath} `,
+      `${transactionPath}#main`,
+      buildRoute(
+        safeRoute(proposal, "transactions", "pending", proposal.safeTxHash, owner.address),
+      ),
+    ])
+      expect(parseRecoveryLink(input)).toEqual(expected);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    `http://untrusted.example${transactionPath}`,
+    `javascript:alert(1)`,
+    `file://${transactionPath}`,
+    `https://user:private-marker@app.safu.biz${transactionPath}`,
+    `https://app.safu.biz${transactionPath}?key=private-marker`,
+    `${transactionPath}?`,
+    `https://app.safu.biz/unused/..${transactionPath}`,
+    `https://app.safu.biz/unused/%2e%2e${transactionPath}`,
+    `https://app.safu.biz/unused\\..${transactionPath}`,
+    transactionPath.replace("/safes/", "/%73afes/"),
+    transactionPath.replace("/31337/", "/031337/"),
+    `${transactionPath}#approval-not-an-address`,
+    `${transactionPath}#main#main`,
+    `${transactionPath}/extra`,
+    `//untrusted.example${transactionPath}`,
+    buildRoute(safeRoute(proposal, "transactions")),
+    `/safes/31337/${scope.safe}/transactions/history/incoming/${hash(50)}/log/0`,
+    " ".repeat(MAX_RECOVERY_LINK_LENGTH) + transactionPath,
+  ])("refuses ambiguous or non-transaction link %s without reflecting its contents", (input) => {
+    expect(() => parseRecoveryLink(input)).toThrow(
+      "Use a Safu transaction path or HTTPS (loopback HTTP) link without credentials or query parameters.",
+    );
+  });
+
+  it("requires the exact chain, Safe and hash rather than a matching nonce", () => {
+    const target = parseRecoveryLink(transactionPath);
+    expect(matchesRecoveryLink(target, proposal)).toBe(true);
+    expect(matchesRecoveryLink(target, alternate)).toBe(false);
+    expect(matchesRecoveryLink({ ...target, chainId: target.chainId + 1 }, proposal)).toBe(false);
+    expect(matchesRecoveryLink({ ...target, safe: owner.address }, proposal)).toBe(false);
+    expect(matchesRecoveryLink(undefined, alternate)).toBe(true);
+  });
 });
 const signature = await owner.signTypedData(safeTypedData(proposal));
 const proposalTopic = toEventSelector("ProposalPublished(address,bytes32,bytes32,bytes)");

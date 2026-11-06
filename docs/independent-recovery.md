@@ -60,6 +60,33 @@ deployed publicly by this feature; the owned local chain remains the qualificati
 surface. Intended publisher addresses are supplied by the user, not authenticated
 by this page.
 
+### Start from a shared transaction link
+
+Open **Use a shared transaction link**, paste the full link or local transaction
+path, and choose **Use transaction link**. Parsing is entirely local: the host is
+never contacted, trusted or used as the RPC. The existing App route parser and
+Core field schemas extract only chain ID, Safe and expected Safe transaction hash.
+HTTPS links and loopback HTTP links are accepted; credentials, queries, ambiguous
+normalization/encoding, non-transaction routes and oversized inputs are refused.
+Approval fragments are navigation hints, not signatures or owner authority.
+
+Applying a link fixes chain/Safe and restricts explicit selection to its matching
+canonical proposal. Known publishers, one-to-ten-block range and independent RPC
+are still required; the link contains neither transaction bytes nor a discovery
+location. Other proposals remain visible in the unfiltered bounded range/audit,
+but cannot be selected while the target is applied. No match is only a bounded
+observation, never proof of absence or no pending work.
+
+Editing, replacing or clearing the link cancels old work and clears previous
+results/selection; a nonempty unapplied link blocks reads. Clear the target to
+edit chain/Safe manually. Changing only the block range keeps a selected matching
+proposal for later historical-signature recovery. The raw link and its host are
+not persisted or exported, and nothing is fetched on paste or application. This
+does not recover a proposal that was never published, infer unknown publishers
+or ranges, or work without either retained bytes or a reachable independent RPC.
+
+### Select a published proposal
+
 Each returned proposal is a separate explicit choice, including competing
 transactions at the same nonce. Select one and either review it offline or read
 its historical EOA signatures. The signature range can differ from the proposal

@@ -5,7 +5,14 @@ import type {
 } from "@safu/core/publication-history";
 import { createRecoveryHandoff } from "./input.js";
 import { download } from "./download.js";
-import { readRecoveryHistory, type DiscoveredProposal } from "./history.js";
+import {
+  readRecoveryHistory,
+  parseRecoveryLink,
+  matchesRecoveryLink,
+  MAX_RECOVERY_LINK_LENGTH,
+  type DiscoveredProposal,
+  type RecoveryLinkTarget,
+} from "./history.js";
 
 const initialScope = {
   chainId: "",
@@ -59,6 +66,9 @@ function Coverage({ page }: { page: PublishedProposalsPage | PublishedEoaSignatu
 export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => void }) {
   const [scope, setScope] = useState(initialScope);
   const [rpc, setRpc] = useState("");
+  const [link, setLink] = useState("");
+  const [linkTarget, setLinkTarget] = useState<RecoveryLinkTarget>();
+  const [linkError, setLinkError] = useState("");
   const [proposals, setProposals] = useState<PublishedProposalsPage>();
   const [selected, setSelected] = useState<DiscoveredProposal>();
   const [approvals, setApprovals] = useState<PublishedEoaSignaturesPage>();
@@ -68,6 +78,9 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
   const operation = useRef<AbortController | undefined>(undefined);
   const resultHeading = useRef<HTMLHeadingElement>(null);
   const selectionHeading = useRef<HTMLHeadingElement>(null);
+  const linkHeading = useRef<HTMLHeadingElement>(null);
+  const linkField = useRef<HTMLInputElement>(null);
+  const pendingLink = Boolean(link.trim()) && !linkTarget;
 
   useEffect(() => {
     const stop = () => operation.current?.abort();
@@ -94,7 +107,34 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
     setStatus("Scope changed. No automatic request; previous range results cleared.");
   }
 
+  function applyLink() {
+    invalidate(true);
+    setLinkTarget(undefined);
+    setLinkError("");
+    try {
+      const target = parseRecoveryLink(link);
+      setScope({ ...scope, chainId: String(target.chainId), safe: target.safe });
+      setLinkTarget(target);
+      setStatus("Link target applied locally. Confirm publishers, range and RPC; no request made.");
+      requestAnimationFrame(() => linkHeading.current?.focus());
+    } catch {
+      setLinkError(
+        "Invalid transaction link. Use a Safu transaction path or HTTPS (loopback HTTP) link without credentials or query parameters.",
+      );
+    }
+  }
+
+  function clearLink() {
+    invalidate(true);
+    setLink("");
+    setLinkTarget(undefined);
+    setLinkError("");
+    setStatus("Link target cleared. Check the editable scope before reading; no request made.");
+    requestAnimationFrame(() => linkField.current?.focus());
+  }
+
   async function scan(includeApprovals: boolean) {
+    if (pendingLink) return;
     operation.current?.abort();
     const controller = new AbortController();
     operation.current = controller;
@@ -107,7 +147,10 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
     setProposals(undefined);
     if (!includeApprovals) setSelected(undefined);
     try {
-      if (!/^[1-9][0-9]{0,15}$/.test(scope.chainId) || (includeApprovals && !selected))
+      if (
+        !/^[1-9][0-9]{0,15}$/.test(scope.chainId) ||
+        (includeApprovals && (!selected || !matchesRecoveryLink(linkTarget, selected.proposal)))
+      )
         throw new Error("Invalid scope");
       const page = await readRecoveryHistory(
         { ...scope, chainId: Number(scope.chainId) },
@@ -141,7 +184,8 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
   }
 
   function openSelection() {
-    if (!selected || busy) return;
+    if (!selected || busy || pendingLink || !matchesRecoveryLink(linkTarget, selected.proposal))
+      return;
     try {
       const value = createRecoveryHandoff(selected.proposal, approvals?.approvals ?? []);
       onOpen(JSON.stringify(value));
@@ -168,6 +212,58 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
         endorsement, current approval or pending queue. An empty range does not mean no pending
         transactions.
       </p>
+      <details>
+        <summary>Use a shared transaction link</summary>
+        <label htmlFor="discovery-link">Shared transaction link or path</label>
+        <input
+          id="discovery-link"
+          ref={linkField}
+          value={link}
+          maxLength={MAX_RECOVERY_LINK_LENGTH}
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby="discovery-link-help"
+          onChange={(event) => {
+            invalidate(true);
+            setLink(event.target.value);
+            setLinkTarget(undefined);
+            setLinkError("");
+          }}
+        />
+        <p id="discovery-link-help" className="muted">
+          Only chain, Safe and transaction hash are used. The link host is never contacted or
+          trusted. An approval fragment is a navigation hint, not a signature or owner authority.
+          Publishers, block range and RPC must still be supplied explicitly.
+        </p>
+        <div className="actions">
+          <button disabled={!link.trim()} onClick={applyLink}>
+            Use transaction link
+          </button>
+          {(link || linkTarget) && (
+            <button className="quiet" onClick={clearLink}>
+              Clear link target
+            </button>
+          )}
+        </div>
+        {linkError && (
+          <p className="error" role="alert">
+            {linkError}
+          </p>
+        )}
+      </details>
+      {pendingLink && <p className="muted">Apply or clear the link before reading a range.</p>}
+      {linkTarget && (
+        <div className="selection">
+          <h3 ref={linkHeading} tabIndex={-1}>
+            Link target
+          </h3>
+          <p className="hash">{linkTarget.safeTxHash}</p>
+          <p className="muted">
+            Chain and Safe below are fixed by this link. Clear the link target to edit them. Only a
+            matching canonical proposal can be selected; no current authority is inferred.
+          </p>
+        </div>
+      )}
       <div className="scope-grid">
         {scopeFields.map(([field, label, maximum]) => (
           <div key={field}>
@@ -178,7 +274,9 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
               maxLength={maximum}
               spellCheck={false}
               autoComplete="off"
+              readOnly={Boolean(linkTarget) && (field === "chainId" || field === "safe")}
               onChange={(event) => {
+                if (linkTarget && (field === "chainId" || field === "safe")) return;
                 invalidate(field !== "fromBlock" && field !== "toBlock");
                 setScope({ ...scope, [field]: event.target.value });
               }}
@@ -214,11 +312,17 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
         approval range.
       </p>
       <div className="actions">
-        <button disabled={Boolean(busy) || !rpc.trim()} onClick={() => void scan(false)}>
+        <button
+          disabled={Boolean(busy) || !rpc.trim() || pendingLink}
+          onClick={() => void scan(false)}
+        >
           Read proposal range
         </button>
         {selected && (
-          <button disabled={Boolean(busy) || !rpc.trim()} onClick={() => void scan(true)}>
+          <button
+            disabled={Boolean(busy) || !rpc.trim() || pendingLink}
+            onClick={() => void scan(true)}
+          >
             Read signatures for selected proposal
           </button>
         )}
@@ -256,7 +360,7 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
             No owner authority is inferred.
           </p>
           <div className="actions">
-            <button disabled={Boolean(busy)} onClick={openSelection}>
+            <button disabled={Boolean(busy) || pendingLink} onClick={openSelection}>
               {approvals?.approvals.length
                 ? "Review proposal and signatures offline"
                 : "Review selected proposal offline"}
@@ -285,6 +389,15 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
                 {proposals.publications.length} valid proposal(s) in this RPC-reported range.
                 Competing proposals remain separate choices.
               </p>
+              {linkTarget && (
+                <p className="muted">
+                  {proposals.publications.some((entry) =>
+                    matchesRecoveryLink(linkTarget, entry.proposal),
+                  )
+                    ? "A canonical proposal matches the link target. Select it explicitly below."
+                    : "No proposal matches the link target in this bounded page. This is not proof of absence; choose any further range explicitly."}
+                </p>
+              )}
               <ul className="publication-list">
                 {proposals.publications.map((entry) => (
                   <li key={entry.proposal.safeTxHash}>
@@ -294,7 +407,13 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
                     </p>
                     <button
                       className="quiet"
+                      disabled={
+                        Boolean(busy) ||
+                        pendingLink ||
+                        !matchesRecoveryLink(linkTarget, entry.proposal)
+                      }
                       onClick={() => {
+                        if (pendingLink || !matchesRecoveryLink(linkTarget, entry.proposal)) return;
                         setSelected(entry);
                         setApprovals(undefined);
                         requestAnimationFrame(() => selectionHeading.current?.focus());

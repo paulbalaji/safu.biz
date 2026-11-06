@@ -115,9 +115,9 @@ function Recovery() {
             Keep the trust boundaries.
           </h1>
           <p>
-            Review retained files or explicitly find published transactions without the Safu domain,
-            coordinator or Safe Transaction Service. Nothing connects to a wallet, signs, publishes
-            or executes.
+            Review retained files or explicitly find published transactions, optionally starting
+            from a shared link, without the Safu domain, coordinator or Safe Transaction Service.
+            Nothing connects to a wallet, signs, publishes or executes.
           </p>
         </section>
         <div className="notice">
