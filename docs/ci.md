@@ -75,7 +75,7 @@ steps; it is not a general YAML or shell analyzer.
 | Job family                          | Work                                                                                                                                                                                    | Local build and tools                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI/release/publication/history demos, retained SQLite restart and global quota/cleanup proofs | Every workspace; pinned Foundry; full comparison history                   |
-| `workspace-1` … `workspace-3`       | Eighteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data and picker commands                                      | App and core; Chromium and WebKit; no Foundry                              |
+| `workspace-1` … `workspace-3`       | Nineteen route, account workspace, Overview, draft preview, section-race, Safe-switch, dialog-focus, review-exit, browser-data, picker and independent recovery commands                | App and core; Chromium and WebKit; no Foundry                              |
 | `composition-1` … `composition-2`   | Sixteen app smoke, review layout, wallet, token, send, alias, ABI and batch commands, including mixed Builder imports and Worker fixtures                                               | Service, app, core and contracts; pinned Foundry; Chromium and WebKit      |
 | `transactions-1` … `transactions-4` | Thirty-six recovery, governance, Settings, activity, source-import, retained cold-link, intent and automation commands, including WebKit activity and SQLite/Worker fixtures            | Service, CLI, app, core and contracts; pinned Foundry; Chromium and WebKit |
 
@@ -86,6 +86,19 @@ stop the paced producer early and make no follow-on request. This uses no Anvil,
 wallet or external provider and does not establish chain or execution evidence.
 The step is capped at two minutes, with two contexts and a one-minute fixture
 deadline; it preserves all existing shard commands and aggregate gates.
+
+A separate two-minute `workspace-3` step gates cold-link selection against the
+built recovery page. It shares controlled synthetic RPC observations and a local
+test-key signature with the discovery unit tests; it is not genuine chain or
+publisher evidence. Fresh Chromium/WebKit contexts check local-only link parsing,
+unapplied-link refusal, readonly identity, bounded no-match, exact selection among
+same-nonce proposals, range continuity and removal of an old selection/signature
+when replacing a link. The final actual offline handoff must contain only the
+replacement proposal. Each run is bounded to two contexts, a one-minute deadline,
+40 RPC calls and 512 KiB response bodies per engine. Quiet observations use finite
+250-ms windows. Reports retain served asset hashes and diagnostics outside the
+checkout; external requests and uncaught page errors fail the fixture. Existing
+transport refusal and aggregate gates remain separate and unchanged.
 
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
