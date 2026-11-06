@@ -675,3 +675,38 @@ compact evidence and its recovery recipe remain separate from source. No App
 change, deployment or production activation resulted. Matching-source Safe parity,
 physical devices/wallets, public-chain execution, destination receipt and recovery
 without the Safu domain remain open acceptance gates.
+
+## Controlled AW matching-source comparison — 6 November 2026
+
+Pristine Safe web source `6d27e4e97135b4012933af5c442c15720025cb27` and Safu
+`dedafb9aba8018c93ae17049e82a4550ec18a316` (built `index-DsFwq4u3.js`, SHA-256
+`182d7d5696088448e2e50d265600749dfe8ea632fcd80e2dfb21bc136e2a2ce1`) rendered the
+public Ethereum AW Safe from the nine frozen 5 November source bodies. Those bodies,
+timestamps and earlier Core/hash reconciliation were reused unchanged. This is a
+controlled comparison, not a single-time historical replay or live observation.
+
+Safu boot used the Worker's public Ethereum chain metadata, not the unavailable
+original `/api/chains` body. Upstream needed separately captured current public
+`eth_chainId` and AW `eth_getCode` responses; the code hash matched the earlier
+recorded proxy hash. Only the JSON-RPC envelope ID was adapted. Other RPC calls
+returned explicit errors, so Safe's SDK and blockchain connection stayed unavailable.
+Every non-local browser request was answered locally; none reached the network.
+
+The first campaign failed: restarts reset its context counter, giving 22 unique
+contexts against an 18-context cap. Its earned results are 115/114 History
+expansion, independent sibling state, keyboard activation, transaction-data
+controls and actual scrolling in Chromium/WebKit at 1280 px dark and 390 px light.
+Safu kept source-reported success distinct from checked outcomes. Errors, guard
+refusals, locator failures and a hidden-tab Queue miscount remain recorded.
+
+A separate follow-up reserved exactly two contexts persistently. Safu at 390 px
+light kept the active Queue at zero and showed nonce 90 only under earlier records
+outside it; Enter/Space, PageDown and visible focus worked without requests. Safe
+WebKit at 390 px showed an empty Queue after its ordinary blockchain-error toast was
+closed, then 115/114 History with an unobscured AW header. Safe hides the threshold
+badge at that width, so visible 3/7 is not qualified there.
+
+No Safu defect or product change resulted. Clean-console behavior, SDK/wallet
+connectivity, complete history, receipt/destination proof, physical devices and
+recovery without the Safu domain remain separate. Temporary upstream/runtime files
+were removed; compact evidence remains outside the repository.

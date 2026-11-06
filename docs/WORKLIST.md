@@ -81,6 +81,10 @@ other tracks investigate freshness and the normal SDK flow.
       errors or signing facts. The historical atlas inventory includes failed,
       gated and partial captures; image counts are not workflow completion or a
       promise that superseded raw media is still retained locally.
+      The [partial AW comparison](safe-route-parity/next-acceptance.md#controlled-aw-matching-source-comparison--6-november-2026)
+      paired pinned Safe with Safu on frozen public Queue/History bodies. It
+      isolated no Safu defect, but its first campaign exceeded the context cap and
+      connection-dependent upstream states remain unqualified.
 
 Acceptance: a reviewed journey with populated desktop/mobile states, recorded
 interaction results, no unintended row/disclosure shifts and no added API or wallet
