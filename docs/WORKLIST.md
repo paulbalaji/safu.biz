@@ -2117,8 +2117,10 @@ the 24 browser cases now include zero, dust and large native balances.
       Owned Chromium/WebKit recovery, genuine runtime/account checks and actual
       owner/nonce drift passed. Bounded known-scope discovery without original
       files and fresh-browser downloaded-handoff recovery also passed. Native
-      WebKit offline file I/O, physical devices, cold links and browser budget
-      exhaustion stay open; HTTP-deny isolation is not native-offline acceptance.
+      WebKit offline file I/O, physical devices and cold links stay open; HTTP-deny
+      isolation is not native-offline acceptance. Scoped browser response/aggregate
+      byte and deadline refusals passed, including a WebKit producer-cancellation
+      fix; browser method/request-count exhaustion remains unqualified.
 - [ ] Compare optional content-addressed offline selector shards against current
       online lookup. Preserve all candidate collisions, full-calldata validation,
       explicit incomplete coverage and bounded transfer/decompression/cache costs.
