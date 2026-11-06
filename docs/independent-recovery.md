@@ -172,7 +172,8 @@ capped follow-up used three contexts and 88 tickets. Combined work was 139/140 R
 tickets: 60 setup calls and 79 browser reads. Browser reads used only chain ID,
 logs, receipts and block headers, at most 13 calls per operation, 7,636 bytes per
 response and 27,439 bytes per operation. Proxy response bodies totalled 178,408
-bytes. These are observed costs, not browser budget-exhaustion qualification.
+bytes. These are observed costs, not browser budget-exhaustion qualification;
+the separate transport follow-up below exercises byte and deadline refusals.
 There were no browser submissions, wallet/backend/external requests or uncaught
 page errors. Twenty console entries included CSP/stylesheet/password advisories;
 console cleanliness is not claimed.
@@ -184,6 +185,46 @@ processed successfully. Owned contexts, browsers, controller, proxy and Anvil
 were stopped. This closes the bounded known-scope/no-original-file exercise,
 not publisher authenticity, provider completeness, current authority, signing,
 execution, destination outcomes, public finality or general domain-loss recovery.
+
+### Browser transport limits and cancellation — 6 November 2026
+
+The follow-up at `a437c74` used genuine owned-Anvil replies with labelled
+whitespace padding, pacing or delays. Chromium passed actual response-size,
+aggregate-byte, request-deadline and operation-deadline refusals, followed by
+explicit recovery. WebKit correctly refused an oversized response without a page
+or coverage, but its paced producer completed all 32 writes / 2,097,152 bytes.
+Chromium stopped after 17 writes / 1,114,112 bytes. Both used the same 42-byte
+chain-ID JSON followed by whitespace, no Content-Length and 64-KiB writes paced
+80ms apart. That failed WebKit cancellation assertion stopped the campaign; its
+two contexts and 68 RPC tickets remain a separate preserved attempt.
+
+Source `63af031` adds explicit per-fetch abort on byte-budget violations, before
+stream cancellation, and on transport failure. It preserves the existing
+operation/request signal for `pipeTo`, all limits and the no-retry policy. Focused
+tests require abort-before-cancel in both snapshot/history profiles and abort of
+the aggregate-limit request.
+
+The rebuilt installed page passed 23 post-fix runtime assertions. WebKit now
+stopped the same paced producer after 17 writes / 1,114,112 bytes, closing before
+completion at about 1.315 seconds; Chromium retained that behavior. WebKit also
+refused the fifth 900-KiB response before a sixth request, refused a delayed first
+reply in 10.475 seconds, and stopped a sequence of individually timely replies in
+25.168 seconds, cancelling the sixth before body bytes. No refusal retained a
+successful page/coverage or started follow-on work. Restoring normal transport
+alone caused no reads during each one-second observation; explicit retry recovered
+two genuine proposals in eight reads in both engines. Chromium's other three
+transport cases were not repeated after the fix.
+
+The post-fix campaign used two fresh contexts and 76/120 RPC tickets (30 setup,
+46 browser), with 7,023,733/20,971,520 charged RPC/setup response-body bytes. These
+are server/fixture observations, not exact browser consumption, total wire bytes
+or process-memory caps; the aggregate producer buffered all 4,608,000 bytes.
+There were no external, wallet, Worker or Safe Transaction Service requests and
+no uncaught page errors. Two corrected asset-preflight observer errors, two proxy
+listener warnings and twelve browser console entries remain recorded. Execution
+ended before its deadline; owned contexts/services were stopped. Native WebKit
+offline/device acceptance and browser method/request-count exhaustion remain
+unqualified. No signing, submission or execution was tested.
 
 ### Bounded owned-chain browser qualification — 6 November 2026
 

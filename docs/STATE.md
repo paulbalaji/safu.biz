@@ -27,8 +27,10 @@ owner/nonce drift checks passed. Explicit bounded publication discovery also
 recovered genuine owned-chain proposals and historical signatures without original
 files in Chromium/WebKit, with downloaded-handoff recovery in a fresh browser.
 Known chain/Safe/publishers/range and a reachable RPC are still required. Cold
-links, native WebKit offline/device acceptance and browser budget exhaustion remain
-open; local recovery proves neither current authority nor public-chain outcomes.
+links and native WebKit offline/device acceptance remain open. Scoped browser byte
+and deadline refusals passed; explicit fetch abort fixed WebKit's paced-producer
+cancellation gap. Local recovery proves neither current authority nor public-chain
+outcomes, and observed transport costs are not network/process-memory caps.
 
 ## Release and evidence
 
