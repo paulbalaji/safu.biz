@@ -47,8 +47,10 @@ owner membership, nonce, threshold, execution or destination outcome. Recovered
 approvals remain historical, even if a signer has since been removed. Losing the
 original proposal is recoverable from combined evidence. Without any retained
 files, an online bounded publication search is now available below; it still needs
-known publisher addresses and a block range. Cold shared links, complete history
-and recovery with neither files nor a reachable RPC remain unqualified.
+known publisher addresses and a block range. Canonical shared-link recovery with
+that known scope has bounded owned-chain qualification below. Link-only recovery
+without known publishers/ranges, complete history and recovery with neither files
+nor a reachable RPC remain unqualified.
 
 ## Find publications without original files
 
@@ -59,6 +61,79 @@ Core scanner. Nothing is fetched on opening or editing this form. No publisher i
 deployed publicly by this feature; the owned local chain remains the qualification
 surface. Intended publisher addresses are supplied by the user, not authenticated
 by this page.
+
+### Start from a shared transaction link
+
+Open **Use a shared transaction link**, paste the full link or local transaction
+path, and choose **Use transaction link**. Parsing is entirely local: the host is
+never contacted, trusted or used as the RPC. The existing App route parser and
+Core field schemas extract only chain ID, Safe and expected Safe transaction hash.
+HTTPS links and loopback HTTP links are accepted; credentials, queries, ambiguous
+normalization/encoding, non-transaction routes and oversized inputs are refused.
+Approval fragments are navigation hints, not signatures or owner authority.
+
+Applying a link fixes chain/Safe and restricts explicit selection to its matching
+canonical proposal. Known publishers, one-to-ten-block range and independent RPC
+are still required; the link contains neither transaction bytes nor a discovery
+location. Other proposals remain visible in the unfiltered bounded range/audit,
+but cannot be selected while the target is applied. No match is only a bounded
+observation, never proof of absence or no pending work.
+
+Editing, replacing or clearing the link cancels old work and clears previous
+results/selection; a nonempty unapplied link blocks reads. Clear the target to
+edit chain/Safe manually. Changing only the block range keeps a selected matching
+proposal for later historical-signature recovery. The raw link and its host are
+not persisted or exported, and nothing is fetched on paste or application. This
+does not recover a proposal that was never published, infer unknown publishers
+or ranges, or work without either retained bytes or a reachable independent RPC.
+
+#### Bounded owned-chain link qualification — 6 November 2026
+
+At `b3610376`, 60 scoped runtime assertions passed in one fresh Chromium context
+and one fresh WebKit context. Real owned-Anvil publishers supplied two competing
+nonce-zero proposals and genuine EOA signature publications. Original producer
+files were hashed/deleted before either context opened; only canonical link
+identity and explicit publisher/range/RPC metadata entered the page. Links came
+from App `buildRoute`/`safeRoute`, not an actual App clipboard interaction. Actual
+served JS/CSS matched installed assets; the entry was `index-DW5uW-KE.js`.
+
+Both engines passed zero-auto-read application, generic credential/query refusal,
+keyboard apply/clear focus, readonly identity, exact target-only selection,
+range-only selection continuity and held-work invalidation. Proposal scans found
+both genuine proposals in eight reads. Each held request closed on link editing;
+released replies were suppressed after transport close, with no stale result or
+follow-on read. This is not delivered-late-body or Cancel-button evidence.
+Restoring normal transport stayed quiet until an explicit new read.
+
+The complementary matrix covered canonical no-match and populated clear in
+Chromium, and approval-fragment input plus replacement of a selection with two
+historical approvals in WebKit. Those cases were not all repeated in both
+engines. Actual handoff/review controls under all-HTTP denial recovered proposal B
+with one signature in Chromium and proposal A with two signatures in WebKit,
+without additional RPC. Identity, all ten signed fields, Core/setup Safe-oracle
+hashes and downloaded signature bytes matched frozen genuine expectations.
+Audits stayed unfiltered; actual audit/handoff downloads omitted raw links,
+hosts, RPC URLs and harmless markers. Same-context desktop/narrow, light/dark
+captures showed complete target fields; these were not physical device tests.
+
+The campaign used two contexts, 106/120 RPC tickets (30 setup, 76 browser), and
+262,022/20,971,520 charged RPC/setup served-body bytes. Its 82 observed browser
+requests comprised six assets and 76 RPC calls; no external, Worker, Safe
+Transaction Service or wallet requests occurred. Execution ended at 16:28:22 UTC,
+before its 16:30:56 deadline. Source/observer counters are not exact client
+consumption, wire bytes or memory limits.
+
+Two zero-RPC/context-impact helper issues remain recorded: an incorrect source
+lookup and unavailable optional Pillow; existing ffmpeg handled media review
+without installation. The 23 console diagnostics comprise 18 WebKit stylesheet
+CSP refusals, two invalid IPv6 CSP-source diagnostics and three password-form
+notices. There were no uncaught page errors, not a clean-console qualification.
+Owned contexts/controller/proxy/Anvil were stopped and compact evidence verified;
+the shared static preview remained. This bounded matrix does not qualify unknown
+publisher/range recovery, actual clipboard UI, native WebKit offline/File I/O,
+physical wallets, current authority or public-chain execution/finality/outcomes.
+
+### Select a published proposal
 
 Each returned proposal is a separate explicit choice, including competing
 transactions at the same nonce. Select one and either review it offline or read

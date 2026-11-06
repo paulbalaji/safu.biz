@@ -26,15 +26,18 @@ hosted App deployment. Bounded owned Chromium/WebKit recovery and genuine
 owner/nonce drift checks passed. Explicit bounded publication discovery also
 recovered genuine owned-chain proposals and historical signatures without original
 files in Chromium/WebKit, with downloaded-handoff recovery in a fresh browser.
-Known chain/Safe/publishers/range and a reachable RPC are still required. Cold
-links and native WebKit offline/device acceptance remain open. Scoped browser byte
-and deadline refusals passed, but repeated transport testing exposed a collected
-composed-signal lifetime after the initial fetch-abort fix. The transport now uses
-a directly retained fetch signal with explicit deadline/cancellation forwarding;
-repeated failure-only checks and a subsequent genuine-payload matrix passed in
-both engines. The before/after evidence and failed attempts remain recorded. Local recovery
-proves neither current authority nor public-chain outcomes, and observed transport
-costs are not network/process-memory caps.
+Canonical App-route links also recovered genuine matching proposals in fresh
+Chromium/WebKit contexts without contacting the link host. Known publishers/range
+and a reachable RPC are still required; link-only/unknown-scope recovery, actual
+App clipboard UI and native WebKit offline/device acceptance remain open. Scoped
+browser byte and deadline refusals passed, but repeated transport testing exposed
+a collected composed-signal lifetime after the initial fetch-abort fix. The
+transport now uses a directly retained fetch signal with explicit
+deadline/cancellation forwarding; repeated failure-only checks and a subsequent
+genuine-payload matrix passed in both engines. The before/after evidence and
+failed attempts remain recorded. Local recovery proves neither current authority
+nor public-chain outcomes, and observed transport costs are not
+network/process-memory caps.
 
 ## Release and evidence
 

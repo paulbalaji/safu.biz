@@ -2008,8 +2008,12 @@ the 24 browser cases now include zero, dust and large native balances.
       proposal files, Safu domain or Safe Transaction Service.
       The [independent recovery page](independent-recovery.md) now qualifies
       genuine owned-chain publication discovery with a known scope and reachable
-      RPC, followed by actual handoff-file recovery in a fresh browser. Cold
-      shared links, native WebKit offline file I/O and physical devices stay open.
+      RPC, followed by actual handoff-file recovery in a fresh browser. Canonical
+      App-route links also passed bounded genuine matching-proposal recovery in
+      fresh Chromium/WebKit contexts, with original producer files deleted and
+      no link-host requests. Link-only/unknown-publisher/range recovery, actual
+      App clipboard UI, native WebKit offline file I/O and physical devices stay
+      open; the link matrix is complementary, not exhaustive.
 - [ ] Complete physical-wallet execution/signing acceptance and public-network
       transaction proof. Neither local tests nor green CI establish these.
 - [ ] Implement passkey/hardware contract-owner signing and mixed-owner recovery
