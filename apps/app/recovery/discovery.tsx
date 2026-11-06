@@ -102,6 +102,10 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
     }
   }, [busy]);
 
+  useEffect(() => {
+    if (proposals || approvals) resultHeading.current?.focus();
+  }, [proposals, approvals]);
+
   function cancel(event?: MouseEvent<HTMLButtonElement>) {
     restoreFocus.current =
       event && document.activeElement === event.currentTarget ? operationControl.current : null;
@@ -180,7 +184,6 @@ export function PublicationDiscovery({ onOpen }: { onOpen: (text: string) => voi
       setStatus(
         "Explicit range checked against this RPC only. Coverage and current authority remain limited.",
       );
-      requestAnimationFrame(() => resultHeading.current?.focus());
     } catch {
       if (operation.current === controller) {
         setError(

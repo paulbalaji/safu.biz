@@ -126,6 +126,12 @@ file-device/offline qualification. Six held chain-ID requests per engine must cl
 before five seconds, and one synthetic proposal scan supplies the selected-signature
 starting state. Limits are two contexts, 16 RPCs and 128 KiB RPC response bodies per
 engine, with a one-minute fixture deadline. Existing recovery gates remain unchanged.
+Offline and discovery result headings must also receive focus after rendering.
+A controlled override invokes a result-focus frame callback immediately, modelling
+the missing-ref ordering before commit rather than native frame timing. It is armed
+only around those two results and does not alter RPC timing. Failure annotations
+retain bounded heading/status text and the active element's tag/ID, never endpoint
+input values.
 
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites

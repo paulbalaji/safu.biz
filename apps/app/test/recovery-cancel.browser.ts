@@ -39,6 +39,8 @@ type Attempt = {
   diagnostics: string[];
   assets: Record<string, string>;
   failure?: string;
+  failureState?: { active: string; regions: string[] };
+  diagnosticFailure?: string;
   passed: boolean;
 };
 const results: Attempt[] = [];
@@ -139,6 +141,7 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
   results.push(attempt);
   const browser = await engine.launch({ headless: true, timeout: 15_000 });
   activeBrowser = browser;
+  let readFailureState: (() => Promise<{ active: string; regions: string[] }>) | undefined;
   try {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await context.addCookies([{ name: "ambient", value: "fixture-only", url: origin }]);
@@ -161,9 +164,28 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
           }, { once: true });
         });
       };
+      let earlyResultFrame = false;
+      window.addEventListener("begin-result-frame", () => { earlyResultFrame = true; });
+      window.addEventListener("end-result-frame", () => { earlyResultFrame = false; });
+      const nativeFrame = window.requestAnimationFrame;
+      window.requestAnimationFrame = function (callback) {
+        if (earlyResultFrame && String(callback).includes("focus")) {
+          earlyResultFrame = false;
+          callback(performance.now());
+          return 0;
+        }
+        return nativeFrame.call(window, callback);
+      };
     `,
     });
     const page = await context.newPage();
+    readFailureState = () =>
+      page.evaluate(() => ({
+        active: `${document.activeElement?.tagName}:${document.activeElement?.id}`,
+        regions: Array.from(document.querySelectorAll('h2,h3,[role="status"],[role="alert"]'))
+          .slice(0, 12)
+          .map((element) => (element.textContent ?? "").slice(0, 200)),
+      }));
     page.setDefaultTimeout(8000);
     page.on("pageerror", (error) => attempt.errors.push(error.message));
     page.on("console", (message) =>
@@ -227,8 +249,11 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     assert.equal(attempt.calls, 0);
 
     await text.fill(JSON.stringify(proposal));
+    attempt.phase = "offline-result";
+    await page.evaluate(() => window.dispatchEvent(new Event("begin-result-frame")));
     await page.getByRole("button", { name: "Review offline", exact: true }).click();
     await focus(page.getByRole("heading", { name: "Recovered transaction", exact: true }));
+    await page.evaluate(() => window.dispatchEvent(new Event("end-result-frame")));
     const rpc = page.getByLabel("Independent RPC URL", { exact: true });
     const check = page.getByRole("button", { name: "Check current Safe snapshot", exact: true });
     await rpc.fill(`${origin}/rpc`);
@@ -268,8 +293,10 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     await cancel("Cancel range", read);
     attempt.phase = "select-proposal";
     attempt.mode = "history";
+    await page.evaluate(() => window.dispatchEvent(new Event("begin-result-frame")));
     await read.click();
     await focus(page.getByRole("heading", { name: "Bounded discovery result", exact: true }));
+    await page.evaluate(() => window.dispatchEvent(new Event("end-result-frame")));
     await page
       .getByRole("button", {
         name: `Select proposal ${proposal.safeTxHash.slice(0, 10)}…`,
@@ -306,6 +333,11 @@ async function runEngine(engine: typeof chromium | typeof webkit) {
     await context.close();
   } catch (error) {
     attempt.failure ??= String(error);
+    try {
+      if (readFailureState) attempt.failureState = await readFailureState();
+    } catch (diagnosticError) {
+      attempt.diagnosticFailure = String(diagnosticError);
+    }
     throw error;
   } finally {
     await browser.close();
@@ -317,8 +349,8 @@ try {
   await runEngine(webkit);
 } catch (error) {
   const message =
-    `${current?.engine}: ${String(error)}; phase=${current?.phase}; calls=${current?.calls}`
-      .slice(0, 2000)
+    `${current?.engine}: ${String(error)}; phase=${current?.phase}; calls=${current?.calls}; UI=${JSON.stringify(current?.failureState ?? current?.diagnosticFailure)}`
+      .slice(0, 4000)
       .replaceAll("%", "%25")
       .replaceAll("\r", "%0D")
       .replaceAll("\n", "%0A");

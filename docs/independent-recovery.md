@@ -204,6 +204,8 @@ Explicit keyboard cancellation returns focus to the initiating file/read control
 only if Cancel held focus and its removal left focus on the document body. Input
 and scope edits that cancel work keep their own focus; no deferred animation-frame
 focus callback is added.
+Offline and discovery results receive focus after React commits their headings,
+rather than relying on an animation-frame callback to wait for rendering.
 
 The read-only transport allows only chain ID, block number/header, contract calls,
 code and storage reads. It omits credentials/referrer, refuses redirects and has no

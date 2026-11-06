@@ -49,6 +49,10 @@ function Recovery() {
     }
   }, [busy]);
 
+  useEffect(() => {
+    if (recovered) resultHeading.current?.focus();
+  }, [recovered]);
+
   function cancel(event?: MouseEvent<HTMLButtonElement>) {
     restoreFocus.current =
       event && document.activeElement === event.currentTarget ? operationControl.current : null;
@@ -264,7 +268,6 @@ function Recovery() {
                         setStatus(
                           "Offline recovery complete. Chain history and current Safe state remain unverified.",
                         );
-                        requestAnimationFrame(() => resultHeading.current?.focus());
                       };
                     });
                   }}
