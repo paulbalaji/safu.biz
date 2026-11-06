@@ -27,6 +27,23 @@ test("removes an existing App output tree and accepts an already clean tree", as
   }
 });
 
+test("recovery cleanup preserves the hosted app and recovery source", async () => {
+  const root = await fixture();
+  try {
+    await mkdir(join(root, "apps/app/recovery/dist"), { recursive: true });
+    await mkdir(join(root, "apps/app/dist"), { recursive: true });
+    await writeFile(join(root, "apps/app/recovery/dist/stale.js"), "old");
+    await writeFile(join(root, "apps/app/recovery/index.html"), "source");
+    await writeFile(join(root, "apps/app/dist/index.html"), "hosted");
+    assert.equal((await cleanBuildOutput(root, "recovery")).removed, true);
+    assert.equal((await cleanBuildOutput(root, "recovery")).removed, false);
+    assert.equal(await readFile(join(root, "apps/app/recovery/index.html"), "utf8"), "source");
+    assert.equal(await readFile(join(root, "apps/app/dist/index.html"), "utf8"), "hosted");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 for (const target of ["app", "site"]) {
   test(`${target} refuses a file or symlink in place of the generated output directory`, async () => {
     const root = await fixture();

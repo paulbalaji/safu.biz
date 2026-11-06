@@ -10,5 +10,5 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "test", "vite.config.ts"]
+  "include": ["src", "test", "recovery", "vite.config.ts", "vite.recovery.config.ts"]
 }

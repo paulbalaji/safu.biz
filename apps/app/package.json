@@ -5,9 +5,10 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "clean-build-outputs": "node ../../scripts/clean-build-output.mjs app",
+    "clean-build-outputs": "node ../../scripts/clean-build-output.mjs app && node ../../scripts/clean-build-output.mjs recovery",
     "dev": "vite --host 127.0.0.1",
-    "build": "vite build",
+    "build": "vite build && vite build --config vite.recovery.config.ts",
+    "preview:recovery": "vite preview --config vite.recovery.config.ts --host 127.0.0.1",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --maxWorkers=2 && node --test ../../scripts/clean-build-output.test.mjs",
     "preview": "vite preview --host 127.0.0.1"

@@ -183,6 +183,12 @@ Local-only full-proposal publication and separately relayed EOA signatures have
 [exact-receipt import and offline recovery](docs/approval-publication.md).
 The read-only `publication-scan` command discovers references in one explicit,
 bounded block range; see [history discovery](docs/publication-history.md).
+
+An independently installed [read-only recovery page](docs/independent-recovery.md)
+reviews retained files offline and optionally checks a user-entered independent
+RPC. Its separate static build needs neither the Safu domain nor Safe Transaction
+Service. It cannot sign, execute or discover missing files; a checked snapshot is
+not execution authority.
 No publisher is publicly deployed.
 Checking `VERSION()` and hash agreement does not attest
 an arbitrary deployment's bytecode. Read [the implementation state](docs/STATE.md)

@@ -2108,6 +2108,12 @@ the 24 browser cases now include zero, dust and large native balances.
       an explicitly entered independent RPC. Separate coordinator/indexer outages
       from RPC outage and completely offline operation; preserve fresh authority
       checks, bounded work and provider-credential privacy.
+      The [independent recovery page](independent-recovery.md) now has a separate
+      installed build, offline canonical/evidence review and bounded explicit RPC.
+      Owned Chromium/WebKit recovery, genuine runtime/account checks and actual
+      owner/nonce drift passed. Native WebKit offline file I/O, physical devices,
+      cold links/no-retained-file recovery and remaining browser budget cases stay
+      open; HTTP-deny isolation is not native-offline acceptance.
 - [ ] Compare optional content-addressed offline selector shards against current
       online lookup. Preserve all candidate collisions, full-calldata validation,
       explicit incomplete coverage and bounded transfer/decompression/cache costs.
