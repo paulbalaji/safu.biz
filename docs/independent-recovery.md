@@ -141,6 +141,67 @@ owned-chain evidence above. Its fixed context/request/body/deadline limits and
 finite quiet windows are documented in [CI](ci.md); it neither repeats nor expands
 the genuine campaign's qualification.
 
+#### Native Chromium clipboard handoff
+
+On 6 November 2026, headed Chromium at
+[`c65c0be`](https://github.com/paulbalaji/safu.biz/commit/c65c0be05258abaeeedc23eedec509b9ebef430e)
+exercised the actual App **Copy link** control and native Ctrl+V into fresh
+Recovery contexts. The App showed a frozen synthetic proposal and one unverified
+signature candidate; its API snapshots and recovery RPC publications were
+controlled fixtures, not chain observations. Desktop-light used an ordinary link;
+narrow-dark used the actual imported-owner permalink and its approval fragment.
+
+Each producer first copied its public synthetic Safe address successfully, avoiding
+any read of pre-existing clipboard contents. Natural Tab/Enter activated Copy link,
+then the producer context closed. The fresh consumer received the exact URL through
+native paste, applied its chain/Safe/full hash without RPC or producer-host
+requests, and explicitly read the supplied publisher range. Both proposals stayed
+visible, but only the
+target was selectable. The separate handoff and **Review offline** actions recovered
+all ten exact fields/hash and zero signatures. No signature range was read: an
+approval fragment did not carry the App's candidate into recovery. Clipboard APIs
+were not replaced or read directly; default write-granted/read-prompt permissions
+were unchanged. The browser process remained alive as clipboard owner.
+
+Thirty runtime assertions passed across four contexts. The desktop recording and
+viewport capture include the complete result and literal empty approvals. The
+narrow run then stopped on a screenshot-helper error: `.field` uses
+`display: contents`, so its wrapper has no bounding box. A separately bounded,
+one-context visual-only follow-up loaded the frozen zero-approval proposal through
+ordinary offline review. Three overlapping scrolled viewports show the identity,
+all ten labeled values, disclaimers and `[]`. This completes frozen-state visual
+coverage, not an uninterrupted narrow end-to-end replay; the original failure
+remains recorded.
+
+Earlier attempts remain separate. The first missed the second Review action;
+continuing its second case after that stop violated the plan, so those later
+observations are post-stop evidence, not clean qualification. Its static accounting
+also omitted setup provenance fetches. A subsequent run stopped after a five-second
+wait with one browser POST attempt but no fixture-server request. A two-context
+diagnostic isolated loader-dependent gating: injected navigation displayed Chrome's
+device-access prompt and refused after 10.062 seconds, while real HTTP navigation
+returned two proposals in 505 ms. No permission was granted or denied. Exact
+Chromium address-space internals and a prompt in the earlier recording were not
+established. The final native run used real HTTP; CSP and product limits stayed
+unchanged.
+
+The final native run used six App API calls/860 response-body bytes and twenty
+RPC calls/26,122 response-body bytes, within its 24-call-per-surface limits. Static
+precharge was 6,243,461 bytes against 12 MiB; 6,243,197 bytes had matching observed
+response hashes. One 264-byte favicon was emitted/charged without a browser-body
+observation, so universal client-response verification is not claimed. The
+527.845-second run stopped owned resources. The visual-only follow-up used zero
+API/RPC calls and 1,407,566 matched static bytes, cleaning up in 158.776 seconds.
+These are scoped body observations, not wire or process-memory caps. Four verbose
+Chromium password-form notices in the native run and one in the visual follow-up
+remain attributed; there were no uncaught page errors, not a clean-console claim.
+
+This qualifies neither native WebKit clipboard/offline behavior, clipboard
+persistence after full browser-process exit, physical devices/wallets, current
+Safe authority, public-chain execution or destination outcomes. Known
+publishers/ranges and a reachable RPC are still needed
+without retained bytes. No product code, hosted deployment or activation changed.
+
 ### Select a published proposal
 
 Each returned proposal is a separate explicit choice, including competing
