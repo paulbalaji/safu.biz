@@ -103,6 +103,17 @@ Chromium uses `127.0.0.1`, WebKit uses `localhost`, and both must reject HTTP IP
 RPC input before a request or CSP fetch violation. Invalid `connect-src` source
 diagnostics also fail this gate; other console diagnostics remain in the report.
 
+Selection focus must settle before editing the range, and the entered bounds are
+checked before reading. This prevents the selection's queued focus callback from
+interrupting the fixture's next input action.
+The WebKit signature phase holds its first two replies for five seconds each,
+within the unchanged ten-second request and 25-second operation limits. The test
+waits for a result or refusal (28 seconds including rendering margin), then
+requires exactly one historical signature; a refusal never counts as success.
+The one-minute whole-fixture deadline remains unchanged. Failure annotations
+include bounded UI status/selection text, entered range, phase and RPC count, not
+RPC input values.
+
 Each shard checks out the same workflow revision without persisted credentials and
 installs frozen JavaScript dependencies. Browser shards build their prerequisites
 in their own sandbox; no artifacts or mutable caches are transferred between jobs.
