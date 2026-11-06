@@ -23,8 +23,12 @@ An [independently installed recovery page](independent-recovery.md) now supports
 offline retained-file review and explicit independent RPC observations without
 the Safu domain or Safe Transaction Service. Its separate static build is not a
 hosted App deployment. Bounded owned Chromium/WebKit recovery and genuine
-owner/nonce drift checks passed; native WebKit offline/device acceptance and
-no-retained-file recovery remain open.
+owner/nonce drift checks passed. Explicit bounded publication discovery also
+recovered genuine owned-chain proposals and historical signatures without original
+files in Chromium/WebKit, with downloaded-handoff recovery in a fresh browser.
+Known chain/Safe/publishers/range and a reachable RPC are still required. Cold
+links, native WebKit offline/device acceptance and browser budget exhaustion remain
+open; local recovery proves neither current authority nor public-chain outcomes.
 
 ## Release and evidence
 

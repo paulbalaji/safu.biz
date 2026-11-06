@@ -131,8 +131,59 @@ checks. No file or RPC observation grants coordinator owner/module authority.
 
 Focused tests cover genuine-signature offline recovery, malformed input, byte
 limits, cancellation, restricted RPC methods/URLs, actual response limits, request
-budgets and credential-safe failures. Neither tests nor this installed page close
-physical-wallet, public-chain or no-retained-file recovery acceptance.
+budgets and credential-safe failures. The bounded discovery qualification below
+covers recovery without original files when the scope and reachable RPC are
+known; physical-wallet, public-chain and general cold-link acceptance stay open.
+
+### Bounded publication discovery — 6 November 2026
+
+Source `1a00ce1` was exercised with installed standalone assets, fresh browser
+storage, a genuine owned Safe 1.5.0 and first-party publishers on Anvil 31337.
+Producer inputs were deleted before browser creation. Core proposal hashes
+matched the deployed Safe oracle. Chromium and WebKit recovered two competing
+nonce-zero proposals from blocks 6–7, preserved the explicit selection while
+changing heights, and recovered its two genuine historical EOA signatures from
+blocks 8–10. The selected proposal receipt was outside that later range.
+
+Opening/editing the form made no request. Moving the selection into retained
+input did not automatically review it. Explicit offline review matched chain,
+Safe, hash and all ten signed fields, retained both signatures and still said
+**History unverified**. The actual 5,049-byte combined handoff downloaded in
+WebKit recovered alone in fresh Chromium at 390px with every HTTP request denied;
+its re-export was byte-identical. The 7,087-byte range audit retained its scope,
+anchor and proposal/approval references without the RPC URL or marker. It was
+not treated as combined receipt evidence.
+
+Genuine empty ranges retained incomplete-coverage language. Identity edits
+cleared selection; delayed cancellation and scope/RPC/mode replacement discarded
+late work. Actual wrong-chain responses and labelled failure-only selected-hash,
+anchor/reorg and out-of-range corruptions installed no successful page or
+coverage. No invented successful RPC response was used. Provider markers were
+absent from inspected app errors, downloads and browser storage.
+
+Populated desktop-dark, desktop-light and narrow-light views passed representative
+pixel/keyboard review, including audit/calldata scrolling, Tab escape and lower
+download controls. This was not every engine/theme combination: narrow WebKit
+resized its desktop-light context. Native WebKit offline file I/O and device
+acceptance remain unqualified; HTTP-deny isolation is not native-offline proof.
+
+The interrupted original attempt used one context and 51 RPC tickets; a separately
+capped follow-up used three contexts and 88 tickets. Combined work was 139/140 RPC
+tickets: 60 setup calls and 79 browser reads. Browser reads used only chain ID,
+logs, receipts and block headers, at most 13 calls per operation, 7,636 bytes per
+response and 27,439 bytes per operation. Proxy response bodies totalled 178,408
+bytes. These are observed costs, not browser budget-exhaustion qualification.
+There were no browser submissions, wallet/backend/external requests or uncaught
+page errors. Twenty console entries included CSP/stylesheet/password advisories;
+console cleanliness is not claimed.
+
+Original recording-processing failure and follow-up helper, window-resize and
+metadata-counter errors remain preserved as tooling failures, not product
+successes. The follow-up ended before its deadline and its primary recording
+processed successfully. Owned contexts, browsers, controller, proxy and Anvil
+were stopped. This closes the bounded known-scope/no-original-file exercise,
+not publisher authenticity, provider completeness, current authority, signing,
+execution, destination outcomes, public finality or general domain-loss recovery.
 
 ### Bounded owned-chain browser qualification — 6 November 2026
 
