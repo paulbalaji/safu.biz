@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -22,6 +22,13 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
 import { publisherDeploymentSchema } from "@safu/core/publication-coordination";
+import {
+  stopOwnedProcess as stop,
+  trackOwnedProcess,
+  type OwnedProcessHandle,
+} from "./owned-process.js";
+
+export { stop as stopLocalCoordinationProcess };
 
 // Public development accounts. This command owns its loopback Anvil and never
 // reads a private key, RPC URL or publisher address from the environment.
@@ -41,13 +48,17 @@ const setup = parseAbi([
   "function setup(address[] owners,uint256 threshold,address to,bytes data,address fallbackHandler,address paymentToken,uint256 payment,address paymentReceiver)",
 ]);
 
-interface OwnedProcess {
-  child: ChildProcess;
+interface OwnedProcess extends OwnedProcessHandle {
   healthy(): void;
   output(): string;
 }
-function start(command: string, args: string[], env = process.env): OwnedProcess {
-  const child = spawn(command, args, { env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+function start(command: string, args: string[], env = process.env, ipc = false): OwnedProcess {
+  const child = spawn(command, args, {
+    env,
+    detached: true,
+    stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
+  });
+  const owned = trackOwnedProcess(child);
   let failure: Error | undefined;
   let output = "";
   child.on("error", (error) => {
@@ -59,7 +70,7 @@ function start(command: string, args: string[], env = process.env): OwnedProcess
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
   return {
-    child,
+    ...owned,
     output: () => output,
     healthy() {
       if (failure) throw failure;
@@ -67,29 +78,6 @@ function start(command: string, args: string[], env = process.env): OwnedProcess
         throw new Error(`Owned ${command} exited: ${output}`);
     },
   };
-}
-async function stop(owned: OwnedProcess | undefined) {
-  const child = owned?.child;
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
-  const pid = child.pid;
-  const exited = once(child, "exit");
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(-pid, name);
-    } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await Promise.race([
-      exited,
-      delay(3000).then(() => {
-        throw new Error("Owned process did not stop");
-      }),
-    ]);
-  }
 }
 async function port() {
   const server = createServer();
@@ -344,9 +332,14 @@ async function main() {
       await Promise.race([once(process, "SIGINT"), once(process, "SIGTERM")]);
     }
   } finally {
-    await stop(worker);
-    await stop(anvil);
+    try {
+      await stop(worker);
+    } finally {
+      await stop(anvil);
+    }
     await rm(directory, { recursive: true, force: true });
   }
 }
-await main();
+export { start as startLocalCoordinationProcess };
+
+if (import.meta.main) await main();

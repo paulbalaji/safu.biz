@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -39,6 +39,9 @@ import {
 import { createBatchProposal, type BatchAction } from "@safu/core/batch";
 import { z } from "zod";
 import { runNativeBatchWorkerBrowser } from "../apps/app/test/native-batch-worker.browser.js";
+import { stopOwnedProcess as stopNativeBatchProcess, trackOwnedProcess } from "./owned-process.js";
+
+export { stopNativeBatchProcess };
 
 // Owned Anvil only. Worker, browser, RPC, signatures and transfers are real.
 // anvil_setCode installs official helper runtime locally; no public deployment is claimed.
@@ -85,12 +88,9 @@ export function startNativeBatchProcess(
     stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  const owned = trackOwnedProcess(child);
   let output = "";
   let failure: Error | undefined;
-  let closed = false;
-  child.once("close", () => {
-    closed = true;
-  });
   child.on("error", (error) => {
     failure = error;
   });
@@ -100,8 +100,7 @@ export function startNativeBatchProcess(
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
   return {
-    child,
-    closed: () => closed,
+    ...owned,
     logs: () => output,
     healthy() {
       if (failure) throw failure;
@@ -109,43 +108,6 @@ export function startNativeBatchProcess(
         throw new Error(`${command} exited: ${output}`);
     },
   };
-}
-function groupExists(child: ChildProcess) {
-  if (child.pid === undefined) return false;
-  if (process.platform === "win32") return child.exitCode === null && child.signalCode === null;
-  try {
-    process.kill(-child.pid, 0);
-    return true;
-  } catch (error) {
-    if (record(error) && error.code === "ESRCH") return false;
-    throw error;
-  }
-}
-export async function stopNativeBatchProcess(running: ReturnType<typeof startNativeBatchProcess>) {
-  const { child } = running;
-  const pid = child.pid;
-  function signal(kind: NodeJS.Signals) {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else if (pid !== undefined) process.kill(-pid, kind);
-    } catch (error) {
-      if (!record(error) || error.code !== "ESRCH") throw error;
-    }
-  }
-  async function settled(deadline: number): Promise<boolean> {
-    if (!groupExists(child) && running.closed()) return true;
-    if (Date.now() >= deadline) return false;
-    await delay(50);
-    return settled(deadline);
-  }
-  signal("SIGTERM");
-  if (!(await settled(Date.now() + 3000))) {
-    signal("SIGKILL");
-    assert.ok(
-      await settled(Date.now() + 3000),
-      "Owned native batch process group or output pipes remain open",
-    );
-  }
 }
 const workerReadySchema = z.strictObject({
   event: z.literal("DEV_SERVER_READY"),

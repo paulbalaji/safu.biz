@@ -1477,17 +1477,24 @@ the 24 browser cases now include zero, dust and large native balances.
       partial-quorum, complete-quorum and refused states; keep custom/refund,
       provenance, ownership and submission warnings visible when relevant.
       Measure the primary action's position rather than page height alone.
-- [ ] When owner policy changes during Review, make the primary action return to
+- [x] When owner policy changes during Review, make the primary action return to
       Settings instead of offering a fee-payer connection that cannot unblock it.
       Preserve the policy refusal and require a new proposal/inspection. Cover
       connected and disconnected wallets without sending a wallet request.
-- [ ] Share bounded owned-process cleanup across local campaign scripts. Twelve
-      detached launchers currently wait only for the direct child after signaling
-      its group; two bulk fixtures additionally claim all owned children stopped.
+      This remedy already landed in [PR #197](https://github.com/paulbalaji/safu.biz/pull/197).
+      Current governance regressions cover before/after signing, execution
+      preparation and disconnected unsigned/collected states; this was a stale
+      backlog entry, not a new product change or physical-wallet qualification.
+- [ ] Share bounded owned-process cleanup across remaining local campaign scripts.
+      Some detached launchers still return after only the direct child exits.
       Require direct close and absent process group, escalate within fixed bounds
       and cover parent-exit/grandchild-survival. Preserve earlier reports; their
-      product oracles do not independently prove process-group cleanup. Migrate
-      the explicit claimants and new App proof first, then the remaining copies.
+      product oracles do not independently prove process-group cleanup. Native
+      batch's three-second TERM/three-second KILL group-and-pipe check is now
+      shared with the local coordinator, including its restart path. Lifecycle
+      regressions exercise surviving descendants with inherited or already closed
+      parent pipes and TERM-resistant groups through both consumers. Other
+      launcher migrations remain separate; no production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
