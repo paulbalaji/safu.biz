@@ -49,12 +49,69 @@ network/process-memory caps.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                                                     |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CI baseline | [PR #313](https://github.com/paulbalaji/safu.biz/pull/313), source `091421bc3e24fdc04f40279e7797f49ccc4c91f3`, main `35c37e23438802218d44129605d1125017b71163`; all sixteen PR and sixteen distinct main checks passed.                                    |
-| App         | [PR #312](https://github.com/paulbalaji/safu.biz/pull/312) with #313 fixture diagnostics, main `35c37e23438802218d44129605d1125017b71163`, tree `b54851a7490869fa5d2040165455f9e523858e3b`, Worker `191bf6e6-a95e-482c-a540-18431ec07f5a` at 100% traffic. |
-| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic.                               |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                                         |
+| Surface     | Current verified state                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #328](https://github.com/paulbalaji/safu.biz/pull/328), source `aaf908734f69ea7ddfbbfb764cd316d510960bad`, main `69f8fb1161f12cde56fd5cdd4f2228bf058ff6f0`; all sixteen PR and sixteen distinct main checks passed.      |
+| App         | [PR #328](https://github.com/paulbalaji/safu.biz/pull/328), main `69f8fb1161f12cde56fd5cdd4f2228bf058ff6f0`, tree `3b953c87f770df95bff7d92b2a8ef231fe25c931`, Worker `46781888-90dc-400a-8eeb-25ab3421a9f5` at 100% traffic. |
+| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic. |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                           |
+
+### Closed release #328: exact-field keyboard selection
+
+Calldata, submission hashes, incoming-transfer hashes and the manual Safe-address
+fallback share guarded, deferred selection. The field must remain connected and
+focused when the animation frame runs. Nearest scrolling then respects the existing
+mobile scroll margin; click selection is preserved. No RPC, signing, storage,
+contract, CSS or authority policy changed.
+
+Natural Tab reproduced an empty calldata selection in headed WebKit. After that
+fix, independent narrow WebKit testing found a fully selected incoming hash hidden
+behind fixed navigation. The old-build exposure regression fails and the final
+candidate passes viewport and strict hit-target checks. Independent fresh-build
+qualification passed six Chromium and seven WebKit observations across separately
+preserved desktop-dark/narrow-light runs. The final narrow WebKit trace moved the
+incoming field up 99 CSS pixels without a post-focus manual scroll. Its native
+range selects all 66 characters, while pixels show a selected substring; only the
+source note's first line is visible. Restored references remain unverified and
+incoming details remain source-only.
+
+The initial Activity Details CI failure remains separate from its local immediate
+selection-assertion reproduction. Its two assertions now wait for settled native
+keyboard selection, with bounded failure annotations. The original CI assertion
+was unavailable. Earlier controller-command and viewport setup failures remain
+recorded, not counted as passes. The final WebKit run explicitly set and verified
+both viewport dimensions without OS maximization; the historical sizing cause is
+not claimed proven.
+
+All sixteen source and sixteen merged-main checks passed. An uncached merged build
+matched all 118 qualified App/service files, including 57 App files. One guarded,
+prebuilt App-only deployment with provisioning disabled created deployment
+`8e871216-665e-419c-8164-03955008a7e2` at `2026-11-07T20:08:38.909687Z`.
+Provider readback preserved the three Durable Object namespace identities, secret
+bindings, empty production RPC map, CPU limit, compatibility date, asset routing
+and provider settings. Marketing was unchanged. The previous App Worker
+`191bf6e6-a95e-482c-a540-18431ec07f5a` is the recorded, unexercised rollback.
+
+All 64 bounded HTTP reads passed, totaling 1,566,050 response-body bytes: 56 exact
+non-HTML assets, root/deep-link shells, security/cache headers, health, 31-chain
+metadata and disabled Native/compatibility/publication routes. Removing only the
+exact previously qualified 367-byte Cloudflare beacon insertion reproduced the
+local HTML; raw served HTML is not claimed byte-identical.
+
+A separate real-HTTP Chromium run passed empty Home, visible theme roundtrips,
+empty Import, natural Network-to-address focus, 31 chain choices, disabled empty
+submission and return navigation at 1280×844 dark and 390×844 light. Two contexts
+made 24 same-origin responses totaling 2,842,742 decoded body bytes, with one
+metadata response each. Two CSP-refused analytics attempts remain recorded; there
+is no clean-console claim. Browser and runtime cleanup finished within the
+360-second campaign bound; packaging was timed separately.
+
+Live empty-shell acceptance is distinct from the controlled populated-selection
+checks. Neither establishes physical-device/native Safari behavior, native
+clipboard permission, physical-wallet approval, current Safe authority,
+public-chain execution/finality or destination receipt/outcome. Native,
+owner-API, publication and read-diagnostic activation remain disabled. Recovery's
+separate installed build was not deployed as a hosted surface.
 
 ### Closed release #312/#313: shared copy feedback
 
