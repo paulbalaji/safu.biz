@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -43,6 +43,7 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
 import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Public local-development accounts. These keys must never hold real assets.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -91,17 +92,18 @@ function devKey(index: number): Hex {
   assert.ok(key);
   return toHex(key);
 }
-function cli(args: string[], options: { key?: Hex; failure?: RegExp } = {}) {
+const ownedCliChildren = new Set<OwnedProcessHandle>();
+
+async function cli(args: string[], options: { key?: Hex; failure?: RegExp } = {}) {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (options.key) env.SAFU_PRIVATE_KEY = options.key;
-  const result = spawnSync(process.execPath, [resolve("apps/cli/dist/index.js"), ...args], {
-    env,
-    encoding: "utf8",
-    timeout: 40_000,
-    maxBuffer: 3 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
+  const result = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...args],
+    { env, timeoutMs: 40_000, maxOutputBytes: 3 * 1024 * 1024 },
+  );
   assert.equal(result.signal, null, "CLI child must settle without a terminating signal");
   if (options.failure) {
     assert.equal(result.status, 1, "CLI should refuse the selected operation");
@@ -357,7 +359,7 @@ async function main() {
       assert.deepEqual(before.approved, [0n, 0n, 0n]);
       const publication = publicationOutputSchema.parse(
         JSON.parse(
-          cli(
+          await cli(
             [
               "publication-publish",
               "--proposal",
@@ -376,15 +378,16 @@ async function main() {
       const references: PublicationReference[] = [];
       async function publishRecord(index: number) {
         const signatureFile = join(originalDirectory, `owner-${index}.json`);
-        cli(["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", signatureFile], {
-          key: devKey(index),
-        });
+        await cli(
+          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", signatureFile],
+          { key: devKey(index) },
+        );
         const entries = signaturesSchema.parse(JSON.parse(await readFile(signatureFile, "utf8")));
         assert.equal(entries.length, 1);
         records.push(...entries);
         const published = publicationOutputSchema.parse(
           JSON.parse(
-            cli(
+            await cli(
               [
                 "approval-publication-publish",
                 "--proposal",
@@ -446,7 +449,7 @@ async function main() {
       const signaturesFile = join(directory, `${label}-recovered-signatures.json`);
       const imported = onlineOutputSchema.parse(
         JSON.parse(
-          cli([
+          await cli([
             "approval-publication-import",
             "--references",
             manifestFile,
@@ -496,7 +499,7 @@ async function main() {
       })
       .parse(
         JSON.parse(
-          cli(
+          await cli(
             [
               "execute",
               "--proposal",
@@ -547,24 +550,25 @@ async function main() {
     });
     const removalFile = join(directory, "removal.json");
     await writeJson(removalFile, removal);
-    const removalSignatures = (
-      await Promise.all(
-        [1, 3].map(async (index) => {
-          const file = join(directory, `removal-owner-${index}.json`);
-          cli(["sign", "--proposal", removalFile, "--rpc-url", rpcUrl, "--out", file], {
-            key: devKey(index),
-          });
-          return signaturesSchema.parse(JSON.parse(await readFile(file, "utf8")));
-        }),
-      )
-    ).flat();
+    const removalSignatures = await [1, 3].reduce<Promise<OwnerSignature[]>>(
+      async (previous, index) => {
+        const signatures = await previous;
+        const file = join(directory, `removal-owner-${index}.json`);
+        await cli(["sign", "--proposal", removalFile, "--rpc-url", rpcUrl, "--out", file], {
+          key: devKey(index),
+        });
+        signatures.push(...signaturesSchema.parse(JSON.parse(await readFile(file, "utf8"))));
+        return signatures;
+      },
+      Promise.resolve<OwnerSignature[]>([]),
+    );
     const removalSignaturesFile = join(directory, "removal-signatures.json");
     await writeJson(removalSignaturesFile, removalSignatures);
     const removed = z
       .object({ transactionHash: publicationReferenceSchema.shape.transactionHash })
       .parse(
         JSON.parse(
-          cli(
+          await cli(
             [
               "execute",
               "--proposal",
@@ -605,7 +609,7 @@ async function main() {
     assert.equal(oldOwner.currentOwner, false);
     const payerNonce = await client.getTransactionCount({ address: payer.address });
     const destination = await client.getBalance({ address: recipient });
-    cli(
+    await cli(
       [
         "execute",
         "--proposal",
@@ -628,7 +632,7 @@ async function main() {
     await rm(historical.signaturesFile);
     await stopOwnedProcess(ownedAnvil);
     const offlinePrimaryRaw: unknown = JSON.parse(
-      cli([
+      await cli([
         "approval-publication-recover",
         "--evidence",
         recovered.evidenceFile,
@@ -644,7 +648,7 @@ async function main() {
     assert.deepEqual(offline.signatures, first.records);
     for (const record of offline.publications) assert.equal("currentOwner" in record, false);
     const offlineRaw: unknown = JSON.parse(
-      cli([
+      await cli([
         "approval-publication-recover",
         "--evidence",
         historical.evidenceFile,
@@ -716,7 +720,11 @@ async function main() {
         .join(", ")}`,
     );
   } finally {
-    await stopOwnedProcess(ownedAnvil);
+    try {
+      await stopOwnedCommands(ownedCliChildren);
+    } finally {
+      await stopOwnedProcess(ownedAnvil);
+    }
     await rm(directory, { recursive: true, force: true });
   }
 }

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -37,7 +37,12 @@ import {
 import { z } from "zod";
 import { approvalReferencesSchema } from "@safu/core/approval-publication";
 import { runRecoveryEvidenceWorkerBrowser } from "../apps/app/test/recovery-evidence-worker.browser.js";
-import { stopOwnedProcess as stop, trackOwnedProcess } from "./owned-process.js";
+import {
+  stopOwnedProcess as stop,
+  trackOwnedProcess,
+  type OwnedProcessHandle,
+} from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Owned local Anvil only; actual publishers, CLI, Worker, browser and Safe execution.
 // Only normalized combined evidence survives the producer-file deletion.
@@ -113,24 +118,24 @@ function devKey(index: number): Hex {
   assert.ok(key);
   return toHex(key);
 }
-function cli(args: string[], key?: Hex) {
+const ownedCliChildren = new Set<OwnedProcessHandle>();
+
+async function cli(args: string[], key?: Hex) {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (key) env.SAFU_PRIVATE_KEY = key;
-  const result = spawnSync(process.execPath, [resolve("apps/cli/dist/index.js"), ...args], {
-    env,
-    encoding: "utf8",
-    timeout: 40_000,
-    maxBuffer: 3 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
+  const result = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...args],
+    { env, timeoutMs: 40_000, maxOutputBytes: 3 * 1024 * 1024 },
+  );
   assert.equal(result.signal, null);
   assert.equal(result.status, 0, result.stderr);
   return result.stdout;
 }
-function cliJson(args: string[], key?: Hex) {
-  const output: unknown = JSON.parse(cli(args, key));
-  return output;
+async function cliJson(args: string[], key?: Hex): Promise<unknown> {
+  return JSON.parse(await cli(args, key));
 }
 async function main() {
   assert.equal(process.versions.node, "26.12.1");
@@ -343,7 +348,7 @@ async function main() {
       const publication = z
         .object({ reference: publicationReferenceSchema })
         .parse(
-          cliJson(
+          await cliJson(
             [
               "publication-publish",
               "--proposal",
@@ -374,7 +379,7 @@ async function main() {
             { mode: 0o600 },
           );
         } else
-          cli(
+          await cli(
             ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", file],
             devKey(index),
           );
@@ -386,7 +391,7 @@ async function main() {
         const published = z
           .object({ reference: publicationReferenceSchema })
           .parse(
-            cliJson(
+            await cliJson(
               [
                 "approval-publication-publish",
                 "--proposal",
@@ -413,7 +418,7 @@ async function main() {
       const recovered = z
         .object({ proposal: z.unknown(), signatures: signaturesSchema, evidence: z.unknown() })
         .parse(
-          cliJson([
+          await cliJson([
             "approval-publication-import",
             "--references",
             manifestFile,
@@ -643,19 +648,23 @@ async function main() {
     );
   } finally {
     try {
-      await browser?.close();
+      await stopOwnedCommands(ownedCliChildren);
     } finally {
       try {
-        if (worker) await stop(worker);
+        await browser?.close();
       } finally {
         try {
-          if (anvil) await stop(anvil);
+          if (worker) await stop(worker);
         } finally {
-          if (proxy.listening) {
-            proxy.closeAllConnections();
-            await new Promise<void>((done, reject) =>
-              proxy.close((error) => (error ? reject(error) : done())),
-            );
+          try {
+            if (anvil) await stop(anvil);
+          } finally {
+            if (proxy.listening) {
+              proxy.closeAllConnections();
+              await new Promise<void>((done, reject) =>
+                proxy.close((error) => (error ? reject(error) : done())),
+              );
+            }
           }
         }
       }
