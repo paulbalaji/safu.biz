@@ -41,6 +41,7 @@ import {
 } from "../packages/core/src/index.js";
 import { boundedRpcTransport } from "../apps/cli/src/rpc-transport.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public Anvil accounts only. This fixture never accepts a provider, fork or key.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -108,6 +109,7 @@ const child = spawn(
   ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
   { stdio: "ignore" },
 );
+const ownedAnvil = trackOwnedProcess(child, "child");
 let startupError: Error | undefined;
 child.on("error", (error) => {
   startupError = error;
@@ -581,12 +583,5 @@ try {
   abort.abort();
   process.removeListener("SIGINT", stop);
   process.removeListener("SIGTERM", stop);
-  if (child.exitCode === null && child.signalCode === null && child.pid) {
-    child.kill("SIGTERM");
-    await Promise.race([once(child, "exit"), delay(2000)]);
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-      await once(child, "exit");
-    }
-  }
+  await stopOwnedProcess(ownedAnvil);
 }

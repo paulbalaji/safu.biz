@@ -4,25 +4,30 @@ import { setTimeout as delay } from "node:timers/promises";
 
 export interface OwnedProcessHandle {
   child: ChildProcess;
+  scope: "group" | "child";
   closed(): boolean;
 }
 
-// Register immediately after spawn; POSIX children must lead their own detached group.
-export function trackOwnedProcess(child: ChildProcess): OwnedProcessHandle {
+// Register immediately after spawn; group scope requires a detached POSIX group leader.
+export function trackOwnedProcess(
+  child: ChildProcess,
+  scope: OwnedProcessHandle["scope"] = "group",
+): OwnedProcessHandle {
   let closed = false;
   child.once("close", () => {
     closed = true;
   });
-  return { child, closed: () => closed };
+  return { child, scope, closed: () => closed };
 }
 
 function missingProcess(error: unknown) {
   return error instanceof Error && "code" in error && error.code === "ESRCH";
 }
 
-function groupExists(child: ChildProcess) {
+function processExists(child: ChildProcess, scope: OwnedProcessHandle["scope"]) {
   if (child.pid === undefined) return false;
-  if (process.platform === "win32") return child.exitCode === null && child.signalCode === null;
+  if (scope === "child" || process.platform === "win32")
+    return child.exitCode === null && child.signalCode === null;
   try {
     process.kill(-child.pid, 0);
     return true;
@@ -38,18 +43,18 @@ export async function stopOwnedProcess(
 ) {
   if (!running) return;
   const owned = running;
-  const { child } = owned;
+  const { child, scope } = owned;
   const pid = child.pid;
   function signal(kind: NodeJS.Signals) {
     try {
-      if (process.platform === "win32") child.kill(kind);
+      if (scope === "child" || process.platform === "win32") child.kill(kind);
       else if (pid !== undefined) process.kill(-pid, kind);
     } catch (error) {
       if (!missingProcess(error)) throw error;
     }
   }
   async function settled(deadline: number): Promise<boolean> {
-    if (!groupExists(child) && owned.closed()) return true;
+    if (!processExists(child, scope) && owned.closed()) return true;
     if (Date.now() >= deadline) return false;
     await delay(50);
     return settled(deadline);
@@ -59,5 +64,5 @@ export async function stopOwnedProcess(
     if (await settled(Date.now() + 3000)) return;
   }
   signal("SIGKILL");
-  assert.ok(await settled(Date.now() + 3000), "Owned process group or output pipes remain open");
+  assert.ok(await settled(Date.now() + 3000), "Owned processes or output pipes remain open");
 }

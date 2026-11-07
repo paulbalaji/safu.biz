@@ -32,6 +32,7 @@ import {
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public Anvil development mnemonic. Never use these accounts on a public chain.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -107,6 +108,7 @@ async function main() {
     ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
     { stdio: ["ignore", "ignore", "pipe"] },
   );
+  const ownedAnvil = trackOwnedProcess(anvil, "child");
   let startupError: Error | undefined;
   anvil.on("error", (error: Error) => {
     startupError = error;
@@ -371,11 +373,7 @@ async function main() {
       `${JSON.stringify({ network: "isolated Anvil", safe, threshold: "2 of 3", hashOracleCases: oracleCases.length, verified: ["native destination balance", "ERC20 destination balance", "MultiSend destination effects", "consumed nonce refused for every transaction"], receipts: { native, erc20, batch } }, null, 2)}\n`,
     );
   } finally {
-    if (anvil.exitCode === null && anvil.pid) {
-      anvil.kill("SIGTERM");
-      await Promise.race([once(anvil, "exit"), delay(2000)]);
-      if (anvil.exitCode === null) anvil.kill("SIGKILL");
-    }
+    await stopOwnedProcess(ownedAnvil);
     await rm(directory, { recursive: true, force: true });
   }
 }
