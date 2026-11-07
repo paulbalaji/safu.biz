@@ -235,6 +235,11 @@ observed the internal gateway-to-object response and complete error body at abou
 five seconds; the external held-upload complete-response gate still failed. The raw action retains its
 permit until the shared body reader settles; a late body cannot pass the native
 abort guard into admission or RPC. The phase timer ends before inspection starts.
+Authorized content-type and declared-size refusals now request cancellation of
+their untouched body. The fixed 415/413 response does not await that cancellation,
+but its raw action retains the existing work permit until the original promise
+settles, including rejection. This is native-controller ownership, not a change
+to shared-reader, gateway authentication or public-ingress policy.
 The shared body reader and its 1 MiB cap remain unchanged; requesting cancellation
 does not prove the underlying source has stopped. RPC uses the shared configured-chain transport: server-selected
 URLs, five-second transport timeout, no retries/redirect following, read-only

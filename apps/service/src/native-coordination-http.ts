@@ -507,6 +507,17 @@ export class NativeCoordinationController {
                     ? nativeCoordinationSubmissionSchema.parse(value)
                     : nativeCoordinationConfirmationSchema.parse(value);
         } catch (error) {
+          if (
+            error instanceof ApiError &&
+            (error.code === "content_type" || error.code === "body_too_large") &&
+            request.body &&
+            !request.bodyUsed &&
+            !request.body.locked
+          ) {
+            // Return the refusal now; retain the raw permit through cancellation settlement.
+            bodyResponse.abort(error);
+            await request.body.cancel(error);
+          }
           if (error instanceof z.ZodError)
             throw new ApiError(400, "native_request", "Invalid request");
           throw error;
