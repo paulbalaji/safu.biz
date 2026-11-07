@@ -28,6 +28,7 @@ import {
   type SafeProposal,
 } from "../packages/core/src/index.js";
 import { simulateDraftSafeTransaction } from "../packages/core/src/draft-simulation.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public disposable Anvil accounts. No external RPC, persistent fork, key or service.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -60,6 +61,7 @@ const child = spawn(
   ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
   { stdio: ["ignore", "pipe", "pipe"] },
 );
+const ownedAnvil = trackOwnedProcess(child, "child");
 const stopOwnedChild = () => {
   child.kill("SIGTERM");
 };
@@ -335,15 +337,10 @@ try {
     );
   }
 } finally {
-  if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-    child.kill("SIGTERM");
-    const timer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-    }, 2000);
-    timer.unref();
-    await once(child, "exit");
-    clearTimeout(timer);
+  try {
+    await stopOwnedProcess(ownedAnvil);
+  } finally {
+    process.removeListener("SIGINT", stopOwnedChild);
+    process.removeListener("SIGTERM", stopOwnedChild);
   }
-  process.removeListener("SIGINT", stopOwnedChild);
-  process.removeListener("SIGTERM", stopOwnedChild);
 }

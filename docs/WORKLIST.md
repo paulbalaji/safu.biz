@@ -1524,8 +1524,13 @@ the 24 browser cases now include zero, dust and large native balances.
       uses the shared three-second TERM and three-second KILL phases, waits for
       child close, and keeps ordinary-demo scratch if shutdown fails. Two direct
       child regressions cover graceful and TERM-resistant exits without claiming
-      descendant-group cleanup. Other direct-child launcher migrations remain
-      separate. No production behavior changes.
+      descendant-group cleanup. Draft, Safe-extension and multi-version Anvil
+      fixtures also use direct-child scope. Draft interruption listeners are
+      removed even after stop failure; multi-version Anvil shutdown is attempted
+      even when bridge closure fails, with scratch deletion after the full cleanup
+      chain. The extension fixture now participates in script type checking.
+      Other direct-child launcher migrations remain separate. No production
+      behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
