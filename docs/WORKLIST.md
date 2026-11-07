@@ -1518,7 +1518,14 @@ the 24 browser cases now include zero, dust and large native balances.
       records child close events, and skips scratch deletion if final process or
       bridge cleanup fails. Its child-count, request and report limits are unchanged.
       The Geth fixture retains its existing bounded individual/group/pipe check;
-      remaining launcher audit work stays separate. No production behavior changes.
+      all fourteen tracked detached launchers are covered by these two paths.
+      Ordinary and nested Anvil demos now opt into direct-child scope without
+      changing their non-detached launch or interruption behavior. Their teardown
+      uses the shared three-second TERM and three-second KILL phases, waits for
+      child close, and keeps ordinary-demo scratch if shutdown fails. Two direct
+      child regressions cover graceful and TERM-resistant exits without claiming
+      descendant-group cleanup. Other direct-child launcher migrations remain
+      separate. No production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -13,7 +14,7 @@ import {
   startLocalCoordinationProcess,
   stopLocalCoordinationProcess,
 } from "./local-coordination.js";
-import type { OwnedProcessHandle } from "./owned-process.js";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 
 const readyServer = `
   const server = require('node:http').createServer((_, response) => response.end('owned'));
@@ -22,6 +23,46 @@ const readyServer = `
   })));
   process.on('SIGTERM', () => server.close(() => process.exit(0)));
 `;
+
+for (const resistant of [false, true]) {
+  test(
+    `direct child shutdown ${resistant ? "escalates a TERM-resistant child" : "settles graceful exit"}`,
+    { timeout: 10_000, skip: process.platform === "win32" },
+    async (t) => {
+      const child = spawn(
+        process.execPath,
+        [
+          "-e",
+          `process.on('SIGTERM', () => { ${resistant ? "" : "process.exit(0);"} });
+           process.send('ready'); setInterval(() => {}, 1000);`,
+        ],
+        { env: {}, detached: false, stdio: ["ignore", "pipe", "pipe", "ipc"] },
+      );
+      const running = trackOwnedProcess(child, "child");
+      t.after(async () => {
+        child.kill("SIGKILL");
+        const deadline = Date.now() + 1000;
+        async function settled(): Promise<void> {
+          if (running.closed()) return;
+          assert.ok(Date.now() < deadline, "Emergency direct-child cleanup did not settle");
+          await delay(10);
+          await settled();
+        }
+        await settled();
+      });
+      const [message] = await once(child, "message", { signal: AbortSignal.timeout(1000) });
+      assert.equal(message, "ready");
+      const pid = child.pid;
+      assert.ok(pid);
+      assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
+      await stopOwnedProcess(running);
+      assert.ok(running.closed());
+      assert.equal(child.exitCode, resistant ? null : 0);
+      assert.equal(child.signalCode, resistant ? "SIGKILL" : null);
+      assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    },
+  );
+}
 
 test(
   "actual bound IPC port differs from an already owned ephemeral listener",
