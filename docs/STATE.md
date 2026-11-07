@@ -179,6 +179,14 @@ in contrast to the existing caller/prevalidated-slot drift case. These are synth
 local execution fixtures, not nested-signing UI, contract-owner or public-chain
 acceptance.
 
+The ordinary owned CLI demo also covers imported native/token gas-refund fields.
+Successful payments match Safe events and balance changes; refused native refunds
+and underfunded token refunds roll back destination effects and the Safe nonce.
+An inner failure can still consume the nonce and pay a refund without destination
+delivery. The CLI refuses these failure cases before submission; separately
+labelled owned raw transactions check their onchain outcomes. Browser refund
+execution remains disabled, and no public-chain or physical-wallet claim is made.
+
 ### Closed release #285: pnpm security refresh
 
 pnpm 12.16.1 is pinned consistently across local development, CI and browser-image
