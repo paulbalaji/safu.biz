@@ -1494,12 +1494,20 @@ the 24 browser cases now include zero, dust and large native balances.
       shared with the local coordinator, including its restart path. Lifecycle
       regressions exercise surviving descendants with inherited or already closed
       parent pipes and TERM-resistant groups through both consumers (18 cases
-      already qualified in PR #315). Four additional owned Worker fixtures
+      already qualified in
+      [PR #315](https://github.com/paulbalaji/safu.biz/pull/315)). Four additional
+      owned Worker fixtures
       (Contract ABI, Token Discovery, Safe Import and Recovery Evidence) now use
       the shared tracker and stop helper; Contract ABI's two mid-flow restarts
       also use it. These are consumer adoptions, distinct from the 18 shared
-      lifecycle cases. Other launcher migrations remain separate; no production
-      behavior changes.
+      lifecycle cases. Three stateful local Worker/SQLite fixtures (Import Job,
+      Retained Imports and Retained Import Objects) now retain their handle if
+      shutdown rejects, clearing it only after bounded settlement. The crash
+      path uses direct SIGKILL-first cleanup with bounded settlement and no
+      preceding TERM. Shared lifecycle coverage comprises 20 cases: the prior
+      18 TERM-first cases plus two SIGKILL-first cases. These synthetic local
+      fixtures are not chain-execution proof. Other launcher migrations remain
+      separate; no production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

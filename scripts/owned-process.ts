@@ -32,7 +32,10 @@ function groupExists(child: ChildProcess) {
   }
 }
 
-export async function stopOwnedProcess(running: OwnedProcessHandle | undefined) {
+export async function stopOwnedProcess(
+  running: OwnedProcessHandle | undefined,
+  initialSignal: "SIGTERM" | "SIGKILL" = "SIGTERM",
+) {
   if (!running) return;
   const owned = running;
   const { child } = owned;
@@ -51,9 +54,10 @@ export async function stopOwnedProcess(running: OwnedProcessHandle | undefined) 
     await delay(50);
     return settled(deadline);
   }
-  signal("SIGTERM");
-  if (!(await settled(Date.now() + 3000))) {
-    signal("SIGKILL");
-    assert.ok(await settled(Date.now() + 3000), "Owned process group or output pipes remain open");
+  if (initialSignal === "SIGTERM") {
+    signal("SIGTERM");
+    if (await settled(Date.now() + 3000)) return;
   }
+  signal("SIGKILL");
+  assert.ok(await settled(Date.now() + 3000), "Owned process group or output pipes remain open");
 }

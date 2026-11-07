@@ -1,7 +1,7 @@
 import { parseActivityFixtureStore } from "../apps/app/test/safe-import-fixture.js";
 import { openActivityCategory, openActivityStorage } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, writeFile, readFile, rm, mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -27,6 +27,7 @@ import {
 
 import { normalizeSafeImportPage } from "@safu/core/safe-import";
 import { parseDecodingEvidence } from "@safu/core/decoding-evidence";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 // Actual workerd + SQLite + alarms. ONLY the fixed Safe source fetch is injected.
 // No RPC, wallet, chain transaction, production secret, or public source request.
 const sourceLedger: {
@@ -40,7 +41,7 @@ const sourceLedger: {
 const directory = await mkdtemp(join(tmpdir(), "safu-import-job-"));
 const reportPath = resolve(process.env.SAFU_IMPORT_JOB_REPORT ?? join(directory, "proof.json"));
 const appDist = resolve(process.env.SAFU_IMPORT_JOB_APP_DIST ?? "apps/app/dist");
-let worker: { child: ChildProcess; healthy: () => void } | undefined;
+let worker: (OwnedProcessHandle & { healthy: () => void }) | undefined;
 let bridgeStarted = false;
 let origin = "";
 let bridgeOrigin = "";
@@ -198,28 +199,9 @@ async function eventually<T>(action: () => Promise<T>, duration = 30000): Promis
   return attempt();
 }
 async function stop() {
-  const child = worker?.child;
+  const current = worker;
+  await stopOwnedProcess(current);
   worker = undefined;
-  if (!child || child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-  const pid = child.pid;
-  const closed = once(child, "exit");
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(-pid, name);
-    } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  signal("SIGTERM");
-  if (!(await Promise.race([closed.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await Promise.race([
-      closed,
-      delay(3000).then(() => {
-        throw new Error("Owned Worker did not stop");
-      }),
-    ]);
-  }
 }
 async function start() {
   const entry = join(directory, "entry.ts");
@@ -274,6 +256,7 @@ export default {fetch(request,env,ctx){if(new URL(request.url).pathname==="/fixt
     ],
     { env, stdio: ["ignore", "pipe", "pipe"], detached: true },
   );
+  const owned = trackOwnedProcess(child);
   let output = "";
   let failure: Error | undefined;
   child.on("error", (error) => {
@@ -286,7 +269,7 @@ export default {fetch(request,env,ctx){if(new URL(request.url).pathname==="/fixt
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
   worker = {
-    child,
+    ...owned,
     healthy() {
       if (failure) throw failure;
       if (child.exitCode !== null || child.signalCode !== null)
@@ -1562,12 +1545,15 @@ try {
   throw error;
 } finally {
   for (const done of held.values()) done();
-  await stop();
-  if (bridgeStarted) {
-    bridge.closeAllConnections();
-    await new Promise<void>((done, fail) =>
-      bridge.close((error) => (error ? fail(error) : done())),
-    );
+  try {
+    await stop();
+  } finally {
+    if (bridgeStarted) {
+      bridge.closeAllConnections();
+      await new Promise<void>((done, fail) =>
+        bridge.close((error) => (error ? fail(error) : done())),
+      );
+    }
   }
   if (!reportPath.startsWith(directory + "/"))
     await rm(directory, { recursive: true, force: true });
