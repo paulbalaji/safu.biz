@@ -1513,8 +1513,12 @@ the 24 browser cases now include zero, dust and large native balances.
       final cleanup fails. The native-coordination runtime fixture now uses the
       same group-and-pipe settlement while preserving its shared stop promise,
       interruption signals and runtime budgets. Its handle remains available on
-      shutdown rejection, and source snapshots include the shared helper. Other
-      launcher migrations remain separate; no production behavior changes.
+      shutdown rejection, and source snapshots include the shared helper. The
+      owned-chain API Kit fixture also tracks each launch through shared shutdown,
+      records child close events, and skips scratch deletion if final process or
+      bridge cleanup fails. Its child-count, request and report limits are unchanged.
+      The Geth fixture retains its existing bounded individual/group/pipe check;
+      remaining launcher audit work stays separate. No production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,
