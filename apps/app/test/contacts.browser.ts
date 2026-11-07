@@ -61,6 +61,18 @@ const errors: string[] = [];
 const external: string[] = [];
 const wallet: unknown[] = [];
 const results: unknown[] = [];
+let currentContext = "setup";
+
+process.on("uncaughtExceptionMonitor", (error) => {
+  const detail = `${currentContext}: ${error.stack ?? error.message}`;
+  const message = (
+    detail.length <= 4000 ? detail : `${detail.slice(0, 3000)}\n...\n${detail.slice(-995)}`
+  )
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  console.error(`::error title=Contacts fixture::${message}`);
+});
 
 async function serial<T>(values: readonly T[], action: (value: T) => Promise<void>) {
   await values.reduce<Promise<void>>(async (previous, value) => {
@@ -377,11 +389,13 @@ async function chooseContact(page: Page, button: string) {
 
 try {
   await serial([chromium, webkit], async (engine) => {
+    currentContext = engine.name();
     const contactTabKey =
       engine.name() === "webkit" && process.platform === "darwin" ? "Alt+Tab" : "Tab";
     const browser = await engine.launch();
     try {
       await serial([1280, 390, 320], async (width) => {
+        currentContext = `${engine.name()}-${width}`;
         const context = await browser.newContext({ viewport: { width, height: 900 } });
         const calls: { method: string; path: string }[] = [];
         const captured: { state: string; path: string }[] = [];
@@ -1879,6 +1893,7 @@ try {
 } finally {
   server.close();
 }
+currentContext = "aggregate";
 assert.deepEqual(errors, []);
 assert.deepEqual(external, []);
 assert.deepEqual(wallet, []);

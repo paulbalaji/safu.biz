@@ -79,6 +79,12 @@ selected after natural keyboard navigation. Late completions and navigation must
 not revive stale copy feedback.
 These clipboard outcomes are controlled; they are not native OS clipboard proof.
 
+The Contacts fixture emits failure annotations with its active engine/width or
+setup/aggregate phase. It observes uncaught failures without handling them or
+changing their exit status. Error stacks retain their beginning and end within a
+4,000-character bound before annotation escaping; fixture coverage and timeouts
+are unchanged.
+
 | Job family                          | Work                                                                                                                                                                                    | Local build and tools                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI/release/publication/history demos, retained SQLite restart and global quota/cleanup proofs | Every workspace; pinned Foundry; full comparison history                   |
