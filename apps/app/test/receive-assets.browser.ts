@@ -737,6 +737,60 @@ try {
                   .getByRole("heading", { name: "Assets", level: 1, exact: true })
                   .waitFor();
               });
+              const headerCopy = page.getByTestId("safe-context").locator(".address-copy");
+              clipboardMode = "success";
+              await headerCopy.click();
+              await page.locator(".copy-notice").waitFor();
+              clipboardMode = "failed";
+              await headerCopy.click();
+              await page
+                .getByRole("alert")
+                .filter({ hasText: "Could not copy the address." })
+                .waitFor();
+              assert.equal(
+                await page.locator(".copy-notice").count(),
+                0,
+                "A failed copy cannot retain an earlier success notice",
+              );
+              const manualAddress = page.getByRole("textbox", {
+                name: "Safe address for manual copy",
+              });
+              assert.equal(await manualAddress.inputValue(), safe);
+              await headerCopy.focus();
+              const tabToManualAddress = async (remaining: number): Promise<void> => {
+                if (await manualAddress.evaluate((node) => node === document.activeElement)) return;
+                if (remaining === 0) return;
+                await page.keyboard.press("Tab");
+                await tabToManualAddress(remaining - 1);
+              };
+              await tabToManualAddress(4);
+              await frames(page);
+              assert.equal(
+                await manualAddress.evaluate((node) => node === document.activeElement),
+                true,
+                "Manual address is naturally keyboard reachable",
+              );
+              assert.deepEqual(
+                await manualAddress.evaluate((node) => {
+                  if (!(node instanceof HTMLTextAreaElement))
+                    throw new Error("Manual address is a selectable text field");
+                  return [node.readOnly, node.selectionStart, node.selectionEnd];
+                }),
+                [true, 0, safe.length],
+              );
+              assert.equal(await page.getByTestId("app-error").count(), 0);
+              await page.screenshot({
+                path: resolve(output, `${engine.name()}-${width}-header-copy-refused.png`),
+                fullPage: false,
+              });
+              clipboardMode = "held";
+              await headerCopy.click();
+              assert(pendingCopy);
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
+              assert.equal(await page.locator(".copy-notice").count(), 0);
+              takePendingCopy().resolve();
+              await page.locator(".copy-notice").waitFor();
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
               // The shared header copy must also fence account/route changes and newer attempts.
               clipboardMode = "held";
               await page.getByTestId("safe-context").locator(".address-copy").click();
@@ -751,6 +805,8 @@ try {
               );
               await frames(page);
               assert.equal(await page.getByTestId("app-error").count(), 0);
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
+              assert.equal(await page.locator(".copy-notice").innerText(), "Address copied.");
               clipboardMode = "held";
               await page.getByTestId("safe-context").locator(".address-copy").click();
               assert(pendingCopy);
@@ -764,6 +820,7 @@ try {
               await frames(page);
               assert.equal(await page.locator(".copy-notice").count(), 0);
               assert.equal(await page.getByTestId("app-error").count(), 0);
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
               await settleAutomaticAccountReads(page);
               // Returning to the same URL must not revive feedback from an abandoned route.
               const beforeTabs = calls.length;
@@ -789,12 +846,22 @@ try {
                 0,
                 "Abandoned copy cannot report failure after a tab roundtrip",
               );
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
               assert.equal(await page.locator(".copy-notice").count(), 0);
               assert.equal(
                 calls.length,
                 beforeTabs,
                 "Same-account tab roundtrip adds no API reads",
               );
+              clipboardMode = "failed";
+              await headerCopy.click();
+              await page.getByTestId("copy-error").waitFor();
+              await page.getByRole("link", { name: "Contacts", exact: true }).click();
+              await page
+                .getByRole("heading", { name: "Contacts", level: 1, exact: true })
+                .waitFor();
+              assert.equal(await page.getByTestId("copy-error").count(), 0);
+              assert.equal(calls.length, beforeTabs, "Copy feedback adds no API reads");
             }
             results.push({
               engine: engine.name(),
