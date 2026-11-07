@@ -459,3 +459,42 @@ The new selector is added after the original external HTTP CI control. The first
 local check caught a new shadowed timer identifier; only that local name changed,
 with no baseline refresh or weaker assertion. Required checks passed on the
 qualified code. CI, merge, production deployment and activation remain separate.
+
+### Authorized header cancellation — 7 November 2026
+
+The native controller now requests cancellation after an untouched-body 415/413
+refusal. Its fixed error response does not wait for cleanup, but the raw action
+retains its work permit until the original cancellation promise settles. Deferred
+fulfillment and rejection both recover the corresponding permit; two held
+cancellations still produce `429/native_busy`. These paths start no inspection
+or execution-detail reads and retain no proposals or alarms. The shared reader,
+authentication gateway and existing budgets are unchanged.
+
+The early-refusal consumer now observes the original DO body's `cancel` method
+only under its existing selector. It passes through the same reason and returned
+promise without initiating cancellation itself. Both positive observer-installation
+and cancellation-start/fulfillment records are required. The existing post-refusal
+stats request now captures those records before the caller's safety destroy;
+cleanup cannot supply credit retroactively. No extra HTTP request or body read was
+added, and the original no-pipe-start check remains.
+
+The fresh local profile passed thirteen HTTP requests, 4,672 decoded response bytes
+and zero outbound calls. Both authorized refusals recorded cancellation fulfillment
+before client safety cleanup, with unchanged canonical state, one existing rate
+attempt each and successful metadata recovery. Missing authentication still returns
+401 without entering the object; its raw body settlement remains unqualified.
+The default profile also passed twelve HTTP requests, 4,583 decoded response bytes
+and zero outbound calls. Both retained their thirteen source/Core fingerprints.
+
+Restoring only the old controller failed both new unit cases because cancellation
+was never called. The external negative also failed with its observer installed
+but no cancellation-start/fulfillment events. These failed controls remain separate
+from the positive runs. The affected HTTP test file passed all 68 cases; build and
+quality checks passed after replacing two new serial test-body parses with
+`Promise.all` to satisfy lint, without changing behavior or refreshing a baseline.
+
+This qualifies original cancellation-promise settlement for the two measured local
+authorized header refusals, not physical producer termination, transport-close
+initiator, unauthenticated-body cleanup, public ingress/proxies or billed resource
+limits. The whole early-refusal cleanup gate remains open. No production deployment
+or activation occurred; Native coordination and compatibility remain disabled.

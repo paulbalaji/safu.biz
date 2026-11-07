@@ -565,11 +565,20 @@ The optional normal-Miniflare consumer passed thirteen HTTP requests with exact
 401/415/413 full responses before ending the uploads, zero outbound RPCs, positive
 body-pipe observer traces, unchanged canonical state, exact observed rate
 increments and metadata recovery. Client writes totalled three bytes; server
-consumption, raw body settlement and broader cleanup remain unqualified. The
+consumption, raw body settlement and broader cleanup were unqualified in that capture. The
 original timeout/disconnect consumer separately passed twelve HTTP requests.
 Independent actual review and final CI/release checks are separate. Production
 Native/API routes and publishers remain off. See the
 [external ingress record](native-external-ingress-qualification.md).
+
+A [7 November follow-up](native-external-ingress-qualification.md#authorized-header-cancellation--7-november-2026)
+adds explicit native-controller cancellation for untouched-body 415/413 refusals
+without delaying their responses. Raw work permits remain held through cancellation
+settlement. The local consumer observed each original cancellation promise fulfill
+before client safety cleanup; old-controller negatives failed and both positive
+transport profiles passed. Authentication-refusal cleanup, physical producer stop,
+public ingress and the whole cleanup gate remain unqualified. No production
+deployment or activation occurred.
 
 ### Closed release #271: browsable contact chooser
 
