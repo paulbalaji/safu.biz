@@ -51,6 +51,7 @@ import {
   nativeCoordinationSubmissionSchema,
 } from "@safu/core/native-coordination";
 import { z } from "zod";
+import { stopOwnedProcess, trackOwnedProcess } from "../../../scripts/owned-process.ts";
 
 assert.equal(process.versions.node, "26.12.1");
 const retainedListPaginationProfile = process.argv[2] === "--retained-list-pagination-safe130l2";
@@ -139,6 +140,7 @@ const wranglerEntry = join(wranglerRoot, "wrangler-dist/cli.js");
 const inputFiles = [
   "apps/service/test/native-coordination.worker.ts",
   "apps/service/test/native-coordination-owned-chain.fixture.mjs",
+  "scripts/owned-process.ts",
   ...(safe130L2Profile
     ? Object.values(safe130L2Artifacts).map((artifact) => artifact.path)
     : [
@@ -241,6 +243,7 @@ const children = [],
   functional = [],
   rpc = [],
   checkpoints = [];
+const ownedProcesses = new WeakMap();
 let readyCalls = 0,
   checkpointCalls = 0,
   rpcRequestBytes = 0,
@@ -299,11 +302,21 @@ function launch(command, args, childEnvironment = environment) {
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
-  const record = { pid: child.pid, executable: command, exit: null, diagnostic: Buffer.alloc(0) };
+  ownedProcesses.set(child, trackOwnedProcess(child));
+  const record = {
+    pid: child.pid,
+    executable: command,
+    exit: null,
+    close: null,
+    diagnostic: Buffer.alloc(0),
+  };
   processes.push(record);
   children.push(child);
   child.once("exit", (code, signal) => {
     record.exit = { code, signal };
+  });
+  child.once("close", (code, signal) => {
+    record.close = { code, signal };
   });
   child.once("error", () => stop.abort(new Error("Owned child failed")));
   let bytes = 0;
@@ -319,37 +332,10 @@ function launch(command, args, childEnvironment = environment) {
   return child;
 }
 async function terminate(child) {
-  if (!child?.pid) return;
-  const exists = () => {
-    try {
-      process.kill(-child.pid, 0);
-      return true;
-    } catch (error) {
-      if (error.code === "ESRCH") return false;
-      throw error;
-    }
-  };
-  const signal = (value) => {
-    try {
-      process.kill(-child.pid, value);
-    } catch (error) {
-      if (error.code !== "ESRCH") throw error;
-    }
-  };
-  async function waitGone(deadline) {
-    if (!exists() || Date.now() >= deadline) return;
-    await delay(25);
-    await waitGone(deadline);
-  }
-  if (exists()) signal("SIGTERM");
-  const deadline = Date.now() + 3000;
-  await waitGone(deadline);
-  if (exists()) {
-    signal("SIGKILL");
-    const reap = Date.now() + 3000;
-    await waitGone(reap);
-  }
-  assert.equal(exists(), false, "Owned group must settle");
+  if (!child) return;
+  const running = ownedProcesses.get(child);
+  assert(running, "Owned child must be tracked at launch");
+  await stopOwnedProcess(running);
 }
 const interrupt = () => stop.abort(new Error("Owned chain fixture interrupted or exceeded 120s"));
 process.once("SIGTERM", interrupt);
@@ -2920,10 +2906,12 @@ try {
   } catch (error) {
     cleanupFailures.push({ stage: "bridge-close", error });
   }
-  try {
-    await rm(directory, { recursive: true, force: true });
-  } catch (error) {
-    cleanupFailures.push({ stage: "temporary-directory-remove", error });
+  if (cleanupFailures.length === 0) {
+    try {
+      await rm(directory, { recursive: true, force: true });
+    } catch (error) {
+      cleanupFailures.push({ stage: "temporary-directory-remove", error });
+    }
   }
   if (cleanupFailures.length)
     failure = new AggregateError(
