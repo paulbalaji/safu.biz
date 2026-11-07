@@ -6,6 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
 import {
   concatHex,
   createWalletClient,
@@ -16,6 +17,7 @@ import {
   numberToHex,
   parseAbi,
   parseEther,
+  parseEventLogs,
   toHex,
   zeroAddress,
   type Address,
@@ -29,6 +31,15 @@ import {
   safeAbi,
   safeTransactionArgs,
   multiSendAbi,
+  ownerSignatureSchema,
+  proposalSchema,
+  validateAndPackSignatures,
+  encodeExecuteTransaction,
+  readSafeExecutionOutcome,
+  assertSafeExecutionReceipt,
+  safeExecutionEventsAbi,
+  browserExecutionPolicyReason,
+  prepareSafeExecution,
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
@@ -89,7 +100,7 @@ function keyFor(index: number): Hex {
 
 const ownedCliChildren = new Set<OwnedProcessHandle>();
 
-async function cli(args: string[], key?: Hex, expectedSuccess = true): Promise<string> {
+async function cli(args: string[], key?: Hex, expected: true | RegExp = true): Promise<string> {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (key !== undefined) env.SAFU_PRIVATE_KEY = key;
@@ -99,8 +110,12 @@ async function cli(args: string[], key?: Hex, expectedSuccess = true): Promise<s
     [resolve("apps/cli/dist/index.js"), ...args],
     { env, timeoutMs: 30_000, maxOutputBytes: 2 * 1024 * 1024 },
   );
-  if (expectedSuccess && result.status !== 0) throw new Error(`CLI failed: ${result.stderr}`);
-  if (!expectedSuccess) assert.notEqual(result.status, 0, "CLI should have refused this operation");
+  if (expected === true) {
+    if (result.status !== 0) throw new Error(`CLI failed: ${result.stderr}`);
+  } else {
+    assert.equal(result.status, 1, "CLI should have refused this operation");
+    assert.match(result.stderr, expected);
+  }
   return result.stdout;
 }
 
@@ -241,6 +256,27 @@ async function main() {
       }),
     );
 
+    async function collectSignatures(name: string, proposalFile: string) {
+      const signatureFiles = [join(directory, `${name}-1.json`), join(directory, `${name}-2.json`)];
+      await signatureFiles.reduce(async (previous, filename, index) => {
+        await previous;
+        await cli(
+          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", filename],
+          keyFor(index + 1),
+        );
+      }, Promise.resolve());
+      const signatureData: unknown[] = await Promise.all(
+        signatureFiles.map(async (filename) => JSON.parse(await readFile(filename, "utf8"))),
+      );
+      const signatures = signatureData.flatMap((entries) => {
+        if (!Array.isArray(entries)) throw new Error("Invalid signature file");
+        return entries;
+      });
+      const signatureFile = join(directory, `${name}-signatures.json`);
+      await writeFile(signatureFile, JSON.stringify(signatures), { mode: 0o600 });
+      return signatureFile;
+    }
+
     async function execute(name: string, to: Address, value: bigint, data: Hex, operation: 0 | 1) {
       const proposalFile = join(directory, `${name}.json`);
       const nonce = await client.readContract({
@@ -267,23 +303,7 @@ async function main() {
         "--out",
         proposalFile,
       ]);
-      const signatureFiles = [join(directory, `${name}-1.json`), join(directory, `${name}-2.json`)];
-      await signatureFiles.reduce(async (previous, filename, index) => {
-        await previous;
-        await cli(
-          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", filename],
-          keyFor(index + 1),
-        );
-      }, Promise.resolve());
-      const signatureData: unknown[] = await Promise.all(
-        signatureFiles.map(async (filename) => JSON.parse(await readFile(filename, "utf8"))),
-      );
-      const signatures = signatureData.flatMap((entries) => {
-        if (!Array.isArray(entries)) throw new Error("Invalid signature file");
-        return entries;
-      });
-      const signatureFile = join(directory, `${name}-signatures.json`);
-      await writeFile(signatureFile, JSON.stringify(signatures), { mode: 0o600 });
+      const signatureFile = await collectSignatures(name, proposalFile);
       await cli(
         [
           "simulate",
@@ -313,7 +333,7 @@ async function main() {
       await cli(
         ["execute", "--proposal", proposalFile, "--signatures", signatureFile, "--rpc-url", rpcUrl],
         keyFor(0),
-        false,
+        /nonce does not match/,
       );
       return result;
     }
@@ -373,8 +393,240 @@ async function main() {
       await client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
       3n,
     );
+
+    const refundRecipient = mnemonicToAccount(DEV_MNEMONIC, { addressIndex: 5 }).address;
+    const refusingRecipient = await deploy("NativeBatchRecipient.sol/NativeBatchRecipient.json");
+    const refundToken = await deployedAddress(
+      await wallet.deployContract({
+        abi: tokenAbi,
+        bytecode: await bytecode("TestToken.sol/TestToken.json"),
+        args: [safe, 1_000_000_000n],
+      }),
+    );
+    const refunds: {
+      scenario: string;
+      transactionHash: Hex;
+      safeTxHash: Hex;
+      receiptStatus: "success" | "reverted";
+      outcome: "included" | "inner-failure" | "reverted";
+      submission: "CLI" | "owned-raw-oracle";
+      gasToken: Address;
+      payment: string;
+    }[] = [];
+
+    async function verifyRefund(
+      name: string,
+      gasToken: Address,
+      refundReceiver: Address,
+      to: Address,
+      value: bigint,
+      expected: "included" | "inner-failure" | RegExp,
+    ) {
+      const observedToken = gasToken === zeroAddress ? refundToken : gasToken;
+      async function state() {
+        const [
+          nonce,
+          safeNative,
+          destinationNative,
+          refundNative,
+          refusingNative,
+          safeToken,
+          refundedToken,
+        ] = await Promise.all([
+          client.readContract({ address: safe, abi: safeAbi, functionName: "nonce" }),
+          client.getBalance({ address: safe }),
+          client.getBalance({ address: recipient }),
+          client.getBalance({ address: refundRecipient }),
+          client.getBalance({ address: refusingRecipient }),
+          client.readContract({
+            address: observedToken,
+            abi: tokenAbi,
+            functionName: "balanceOf",
+            args: [safe],
+          }),
+          client.readContract({
+            address: observedToken,
+            abi: tokenAbi,
+            functionName: "balanceOf",
+            args: [refundRecipient],
+          }),
+        ]);
+        return {
+          nonce,
+          safeNative,
+          destinationNative,
+          refundNative,
+          refusingNative,
+          safeToken,
+          refundedToken,
+        };
+      }
+      const beforeRefund = await state();
+      if (gasToken === token) assert(beforeRefund.safeToken < 21_000n);
+      const proposal = createProposal({
+        chainId: 31337,
+        safe,
+        transaction: {
+          to,
+          value: String(value),
+          data: "0x",
+          operation: 0,
+          safeTxGas: "100000",
+          baseGas: "21000",
+          gasPrice: "1",
+          gasToken,
+          refundReceiver,
+          nonce: String(beforeRefund.nonce),
+        },
+      });
+      assert.equal(
+        await client.readContract({
+          address: safe,
+          abi: safeAbi,
+          functionName: "getTransactionHash",
+          args: [...safeTransactionArgs(proposal.transaction), beforeRefund.nonce],
+        }),
+        proposal.safeTxHash,
+      );
+      assert.match(browserExecutionPolicyReason(proposal) ?? "", /without Safe gas refunds/);
+      const proposalFile = join(directory, `${name}.json`);
+      await writeFile(proposalFile, JSON.stringify(proposal), { mode: 0o600 });
+      const signatureFile = await collectSignatures(name, proposalFile);
+      const signatures = z
+        .array(ownerSignatureSchema)
+        .parse(JSON.parse(await readFile(signatureFile, "utf8")));
+      const packed = await validateAndPackSignatures(
+        proposal,
+        signatures,
+        owners.map((owner) => owner.address),
+        2,
+      );
+      const data = encodeExecuteTransaction(proposal, packed);
+      const args = ["--proposal", proposalFile, "--signatures", signatureFile, "--rpc-url", rpcUrl];
+      const payerNonce = await client.getTransactionCount({ address: deployer.address });
+      if (expected instanceof RegExp) {
+        await assert.rejects(
+          prepareSafeExecution(proposal, signatures, client, deployer.address, {
+            requireRuntimeAttestation: true,
+          }),
+          expected,
+        );
+      }
+      const refusal =
+        expected instanceof RegExp
+          ? /^safu: RPC request failed\. Inspect any accepted transaction before retrying\.\n$/
+          : /Safe simulation did not return success/;
+      await cli(["simulate", ...args], keyFor(0), expected === "included" ? true : refusal);
+      let transactionHash: Hex;
+      if (expected === "included") {
+        const result = z
+          .object({
+            status: z.literal("included"),
+            transactionHash: proposalSchema.shape.safeTxHash,
+            safeTxHash: proposalSchema.shape.safeTxHash,
+          })
+          .parse(JSON.parse(await cli(["execute", ...args], keyFor(0))));
+        assert.equal(result.safeTxHash, proposal.safeTxHash);
+        transactionHash = result.transactionHash;
+      } else {
+        await cli(["execute", ...args], keyFor(0), refusal);
+        assert.deepEqual(await state(), beforeRefund);
+        assert.equal(await client.getTransactionCount({ address: deployer.address }), payerNonce);
+        transactionHash = await wallet.sendTransaction({
+          to: safe,
+          data,
+          gas: 1_500_000n,
+          gasPrice: await client.getGasPrice(),
+        });
+      }
+      const receipt = await client.waitForTransactionReceipt({ hash: transactionHash });
+      const sent = await client.getTransaction({ hash: transactionHash });
+      assert.equal(sent.to?.toLowerCase(), safe.toLowerCase());
+      assert.equal(sent.input, data);
+      assert.equal(
+        (await client.getBlock({ blockNumber: receipt.blockNumber })).hash,
+        receipt.blockHash,
+      );
+      let payment = 0n;
+      if (expected instanceof RegExp) {
+        assert.equal(receipt.status, "reverted");
+        assert(
+          receipt.gasUsed < 1_500_000n,
+          "Refund refusal must not be an outer out-of-gas failure",
+        );
+        assert.equal(receipt.logs.length, 0);
+        assert.deepEqual(await state(), beforeRefund);
+      } else {
+        assert.equal(receipt.status, "success");
+        assert.equal(readSafeExecutionOutcome(proposal, "1.5.0", receipt).status, expected);
+        if (expected === "included") assertSafeExecutionReceipt(proposal, "1.5.0", receipt);
+        else
+          assert.throws(
+            () => assertSafeExecutionReceipt(proposal, "1.5.0", receipt),
+            /Safe execution failed/,
+          );
+        const events = parseEventLogs({
+          abi: safeExecutionEventsAbi("1.5.0"),
+          logs: receipt.logs,
+        }).filter(
+          (log) => getAddress(log.address) === safe && log.args.txHash === proposal.safeTxHash,
+        );
+        assert.equal(events.length, 1);
+        const event = events[0];
+        assert(event);
+        assert.equal(
+          event.eventName,
+          expected === "included" ? "ExecutionSuccess" : "ExecutionFailure",
+        );
+        payment = event.args.payment;
+        assert(payment >= 21_000n);
+        const nativePayment = gasToken === zeroAddress ? payment : 0n;
+        const tokenPayment = gasToken === zeroAddress ? 0n : payment;
+        const delivered = expected === "included" ? value : 0n;
+        assert.deepEqual(await state(), {
+          ...beforeRefund,
+          nonce: beforeRefund.nonce + 1n,
+          safeNative: beforeRefund.safeNative - delivered - nativePayment,
+          destinationNative: beforeRefund.destinationNative + delivered,
+          refundNative: beforeRefund.refundNative + nativePayment,
+          safeToken: beforeRefund.safeToken - tokenPayment,
+          refundedToken: beforeRefund.refundedToken + tokenPayment,
+        });
+        await cli(["execute", ...args], keyFor(0), /nonce does not match/);
+      }
+      assert.equal(await client.getTransactionCount({ address: deployer.address }), payerNonce + 1);
+      refunds.push({
+        scenario: name,
+        transactionHash,
+        safeTxHash: proposal.safeTxHash,
+        receiptStatus: receipt.status,
+        outcome: expected instanceof RegExp ? "reverted" : expected,
+        submission: expected === "included" ? "CLI" : "owned-raw-oracle",
+        gasToken,
+        payment: payment.toString(),
+      });
+    }
+    await verifyRefund("native-refund", zeroAddress, refundRecipient, recipient, 17n, "included");
+    await verifyRefund("token-refund", refundToken, refundRecipient, recipient, 19n, "included");
+    await verifyRefund(
+      "native-refund-refused",
+      zeroAddress,
+      refusingRecipient,
+      recipient,
+      23n,
+      /GS011/,
+    );
+    await verifyRefund("token-refund-underfunded", token, refundRecipient, recipient, 29n, /GS012/);
+    await verifyRefund(
+      "inner-failure-with-refund",
+      zeroAddress,
+      refundRecipient,
+      refusingRecipient,
+      31n,
+      "inner-failure",
+    );
     process.stdout.write(
-      `${JSON.stringify({ network: "isolated Anvil", safe, threshold: "2 of 3", hashOracleCases: oracleCases.length, verified: ["native destination balance", "ERC20 destination balance", "MultiSend destination effects", "consumed nonce refused for every transaction"], receipts: { native, erc20, batch } }, null, 2)}\n`,
+      `${JSON.stringify({ network: "isolated Anvil", safe, threshold: "2 of 3", hashOracleCases: oracleCases.length + refunds.length, verified: ["native destination balance", "ERC20 destination balance", "MultiSend destination effects", "consumed nonce refused for every consumed transaction", "native and ERC20 refund payments", "refund refusal rolls back destination effects and nonce", "inner failure can consume nonce and pay a refund"], receipts: { native, erc20, batch }, refunds }, null, 2)}\n`,
     );
   } finally {
     try {
