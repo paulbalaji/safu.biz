@@ -30,12 +30,12 @@ wallet approval, execution, the Safe outcome and destination receipt, and recove
 without the Safu domain. The device/public-chain portion is a separate acceptance
 gate; owned-chain fixtures do not complete it.
 
-The current deployed baseline is PR #312 with #313 fixture diagnostics (`35c37e2`),
-with sixteen #313 source and sixteen distinct main checks passed. Shared copy
-feedback, manual address fallback and scoped live Chromium shell checks are
-qualified; the earlier Contacts CI failure remains unexplained. Marketing remains
+The last verified deployed App baseline is PR #328 (`69f8fb1`), with sixteen
+source and sixteen distinct main checks passed. Populated Chromium/WebKit
+keyboard-selection checks and scoped live Chromium shell checks are qualified
+separately; physical-wallet/device acceptance remains open. Marketing remains
 #282. See the
-[release record](STATE.md#closed-release-312313-shared-copy-feedback)
+[release record](STATE.md#closed-release-328-exact-field-keyboard-selection)
 and refresh mutable provider state before another rollout. Earlier completed
 sharing, marketing, response-loss, Receive and governance-focus work is not new
 backlog.
@@ -105,6 +105,9 @@ and capture scope, then deliver coherent fixes through the release gates.
       agree; history remains partial and outcomes source-reported. Desktop Chromium
       and resized 390 px captures are not fresh-mobile, physical-wallet, independent
       receipt or destination proof. See the [dated evidence and limitations](safe-route-parity/next-acceptance.md#live-ethereum-aw-pending-and-history--5-november-2026).
+      A separate [7 November read-service probe](safe-route-parity/next-acceptance.md#public-aw-receipt-corroboration--7-november-2026)
+      corroborated those two receipt references and Safe hashes; it is not browser,
+      historical-runtime/quorum, destination or finality acceptance.
 - [x] Exercise execution followed by refresh, background-tab return, reconnect,
       account switching, competing tabs, failed refresh and a burst beyond the
       current window. Reuse `pnpm app:visible-queue-refresh`,

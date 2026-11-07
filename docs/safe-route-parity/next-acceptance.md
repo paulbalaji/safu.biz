@@ -710,3 +710,43 @@ No Safu defect or product change resulted. Clean-console behavior, SDK/wallet
 connectivity, complete history, receipt/destination proof, physical devices and
 recovery without the Safu domain remain separate. Temporary upstream/runtime files
 were removed; compact evidence remains outside the repository.
+
+## Public AW receipt corroboration — 7 November 2026
+
+A separate read-only probe corroborated the two previously reported AW executions
+through the deployed Safu `/api/execution` endpoint at 21:47 UTC. It made two GET
+calls with no scripted retries, a 25-second deadline and a 256 KiB decoded-body
+ceiling per call. Both returned HTTP 200, `no-store` JSON and `mined` evidence. No hosted
+Safe source was reacquired, and the 5 November observations remain frozen.
+
+The read service checks chain identity, transaction/receipt identity and the
+receipt block against the RPC's canonical block at that height. Its response
+contains filtered Safe outcome logs, not the complete RPC receipt. This probe
+parsed those responses with shared Core, checked the expected Safe and zero outer
+value, and matched the earlier reported execution hashes and block numbers.
+Decoded `execTransaction` calldata re-encoded byte-for-byte. Rebuilding proposals
+from those arguments plus the earlier reported nonces reproduced both recorded
+Safe transaction hashes. The nonce is not an `execTransaction` argument: it was
+reused from the earlier source record, not recovered from transaction-position
+state.
+
+| Source nonce | Execution receipt block | Corroborated block hash                                              | Inner calldata bytes |
+| ------------ | ----------------------- | -------------------------------------------------------------------- | -------------------- |
+| 115          | 26,291,353              | `0x353d3d86e5a6df1a32ddc33823321734a2de65eb4150090b3bc2c1f15e4e4dde` | 2,724                |
+| 114          | 26,291,344              | `0x8902932f9105d0a40bea9b25f70769b833bacabec7efcd574c1f3e28f0992d15` | 11,652               |
+
+Each receipt reported success and contained one matching Safe outcome log.
+`readSafeExecutionOutcome` returned `included` under the earlier source-reported
+Safe 1.3.0 version. This is version-conditioned interpretation, not a historical
+runtime attestation. The decoded response bodies were 7,787 and 25,644 bytes;
+their retained bytes match these captured SHA-256 values:
+
+- Nonce 115: `1392fce2bccea3a305a19b25ca32e9244f074c55a14877c5b637af151d643fc9`.
+- Nonce 114: `c8ea09857c2b7b86e5be0d712ac888d1baa4de835f7ed0fc360447016206dd7b`.
+
+This adds RPC-backed receipt corroboration through Safu's deployed read service,
+not a separately queried provider or a browser workflow. It does not establish
+historical runtime, owner/quorum authority, signature validity, destination effects
+or finality, and does not upgrade the App's imported History labels. No wallet,
+proposal, signing, submission, deployment or activation action occurred. The
+earlier UI/SDK limitations and incomplete-history boundaries remain unchanged.

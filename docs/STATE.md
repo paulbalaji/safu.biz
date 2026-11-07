@@ -18,6 +18,12 @@ A bounded [live Ethereum AW comparison](safe-route-parity/next-acceptance.md#liv
 now covers hosted Queue/History, two executed source records and independent
 Core field/hash agreement. It preserves stale-source, incomplete-history and
 source-reported outcome boundaries; no wallet or destination acceptance is implied.
+A separate [7 November receipt probe](safe-route-parity/next-acceptance.md#public-aw-receipt-corroboration--7-november-2026)
+corroborated those two execution references through the deployed RPC read service:
+block-consistent receipts, canonical calldata roundtrips and the recorded Safe
+hashes agreed. Success-event interpretation remains conditioned on the reported
+Safe version; no historical runtime/quorum, destination or finality claim is made.
+This did not change the App's imported History labels or exercise a browser flow.
 
 An [independently installed recovery page](independent-recovery.md) now supports
 offline retained-file review and explicit independent RPC observations without
