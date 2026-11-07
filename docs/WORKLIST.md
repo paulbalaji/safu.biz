@@ -1,6 +1,6 @@
 # Product worklist
 
-Updated 2026-11-06. This is the working backlog, not a list of shipped promises.
+Updated 2026-11-07. This is the working backlog, not a list of shipped promises.
 Check off delivery only after its stated verification and release gates pass.
 Detailed implementation evidence and public-chain limits live in [STATE](STATE.md).
 
@@ -30,10 +30,12 @@ wallet approval, execution, the Safe outcome and destination receipt, and recove
 without the Safu domain. The device/public-chain portion is a separate acceptance
 gate; owned-chain fixtures do not complete it.
 
-The current implementation baseline is merged PR #290 (`17edfb6`), with sixteen
-source and sixteen distinct main checks passed. The #289 Settings Refresh change
-is deployed after the #290 fixture repair; Marketing remains #282. See the
-[release record](STATE.md#closed-release-289290-settings-refresh-and-activity-qualification)
+The current deployed baseline is PR #312 with #313 fixture diagnostics (`35c37e2`),
+with sixteen #313 source and sixteen distinct main checks passed. Shared copy
+feedback, manual address fallback and scoped live Chromium shell checks are
+qualified; the earlier Contacts CI failure remains unexplained. Marketing remains
+#282. See the
+[release record](STATE.md#closed-release-312313-shared-copy-feedback)
 and refresh mutable provider state before another rollout. Earlier completed
 sharing, marketing, response-loss, Receive and governance-focus work is not new
 backlog.

@@ -1,7 +1,7 @@
 # Implementation state
 
-Updated 6 November 2026. This page describes supported behavior, the deployed
-release and remaining gates. The current release table records the 5 November
+Updated 7 November 2026. This page describes supported behavior, the deployed
+release and remaining gates. The current release table records the 7 November
 App deployment and provider readback; Marketing remains unchanged from 28 October.
 The [implementation history](STATE-HISTORY.md)
 preserves the earlier record, including failed attempts and superseded candidates.
@@ -49,12 +49,80 @@ network/process-memory caps.
 
 ## Release and evidence
 
-| Surface     | Current verified state                                                                                                                                                                                                                                 |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| CI baseline | [PR #290](https://github.com/paulbalaji/safu.biz/pull/290), source `12a5f7b554fe48f8fccd0db30590c0a05a191a20`, main `17edfb6689703a0cd12f5c3492f2f415b91e2a33`; all sixteen PR and sixteen distinct main checks passed.                                |
-| App         | [PR #289](https://github.com/paulbalaji/safu.biz/pull/289) with the #290 test repair, main `17edfb6689703a0cd12f5c3492f2f415b91e2a33`, tree `5068d92616564087c24e8372d0af444c34b4ac04`, Worker `0c25fda1-9c02-46b0-9e0c-3d4933a916ca` at 100% traffic. |
-| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic.                           |
-| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                                     |
+| Surface     | Current verified state                                                                                                                                                                                                                                     |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CI baseline | [PR #313](https://github.com/paulbalaji/safu.biz/pull/313), source `091421bc3e24fdc04f40279e7797f49ccc4c91f3`, main `35c37e23438802218d44129605d1125017b71163`; all sixteen PR and sixteen distinct main checks passed.                                    |
+| App         | [PR #312](https://github.com/paulbalaji/safu.biz/pull/312) with #313 fixture diagnostics, main `35c37e23438802218d44129605d1125017b71163`, tree `b54851a7490869fa5d2040165455f9e523858e3b`, Worker `191bf6e6-a95e-482c-a540-18431ec07f5a` at 100% traffic. |
+| Marketing   | [PR #282](https://github.com/paulbalaji/safu.biz/pull/282), main `35a7a5ad49fe89593e66c8854e476c8814a746e0`, tree `b44b9dd4ddd12e0ed6cd5ec81ec9e214c7837936`, Worker `2fc02bb4-8a99-401d-a9d9-f563c49228f6` at 100% traffic.                               |
+| Toolchain   | Repository pins: Node 26.12.1, pnpm 12.16.1, Foundry 1.5.0, cf 1.0.0-beta.23 and Wrangler 4.153.0.                                                                                                                                                         |
+
+### Closed release #312/#313: shared copy feedback
+
+Shared-header copy attempts clear prior success/failure feedback and keep copy
+errors separate from unrelated App errors. Address refusal exposes the complete
+read-only Safe address; link refusal retains the address-bar fallback. Attempt,
+scope and route fences prevent late completions from restoring stale feedback.
+Receive keeps its separate copy state. No API/wallet calls, permissions, CSP,
+timeouts or production activation changed.
+
+The old build reproduced stale success after refusal. Independent testing then
+found that headed WebKit naturally focused the fallback without selecting its
+address. Selection now waits one animation frame and requires the field still to
+be connected and focused. The updated natural-Tab regression failed against the
+old build and passed in all twelve Chromium/WebKit fixture contexts. Local build
+and quality checks and the independent 32-assertion WebKit/Chromium follow-up
+passed. The initial 33-pass/one-failure run remains separate. Clipboard refusals
+were controlled; rapid tab-away, native permissions and physical devices are not
+qualified by these checks.
+
+All sixteen #312 source checks passed, but its first main run failed Contacts and
+two aggregates. The exact Contacts fixture passed locally in six contexts; the
+inaccessible CI failure remains unexplained. #313 adds bounded, escaped fatal-error
+annotations without changing fixture behavior or exit status. A pre-browser fault
+probe preserved exit one and exactly one annotation with 4,000 decoded characters. All sixteen
+#313 source and main checks passed before rollout.
+
+The uncached merged build matched all 118 qualified App/service output files,
+including 57 App files. One guarded, prebuilt App-only deployment followed, with
+provisioning disabled. Deployment `82c0de92-fbe7-4432-a47f-e1f6001b83be` was created
+at `2026-11-07T01:22:23.50862Z`. Provider readback preserved all three Durable Object
+namespace identities, secret bindings, empty production RPC map, CPU limit,
+compatibility date, asset routing and provider settings. Marketing stayed at its
+recorded version. Rollback Worker `0c25fda1-9c02-46b0-9e0c-3d4933a916ca` was recorded
+but not exercised.
+
+HTTP readback matched all 56 non-HTML App files byte-for-byte. An initial probe
+stopped at `/index.html`'s 307 redirect to `/`; a separate HEAD probe returned 403
+and is not accepted as a successful read. A subsequent root probe stopped because
+the served HTML exceeded the local file length. A bounded diagnostic established
+the exact difference: one 367-byte Cloudflare beacon script/newline insertion in
+the 1,020-byte local shell. Removing only that insertion reproduced the qualified
+source exactly; raw served HTML is not claimed byte-identical to the local file.
+The final 49-request follow-up reused fifteen previously matched asset results,
+checked the remaining 41 assets, root/deep-link shell, security/cache headers,
+health, 31-chain public metadata and disabled Native/compatibility/publication
+routes. Its complete response bodies totalled 66,607 bytes, not the entire
+multi-attempt campaign's transfer. Original stopped probes remain preserved.
+
+The first live desktop run stopped when a coordinate theme click had no visible
+effect while the screenshot and tool DOM identified different pages. Input-routing
+versus product cause remains unisolated. Runtime cleanup finished in 150.925 s;
+packaging finished at 273.330 s against its 240 s deadline, retained as an overrun.
+A separately bounded, explicitly Page-targeted follow-up passed 22 assertions at
+actual inner viewports 1280×844 dark and 390×844 light: visible theme switching,
+empty Import, keyboard focus, 31 network choices, disabled empty submission and
+return to empty Home. It used one document navigation and one 2,931-byte metadata
+response per context; eleven static responses per context totalled 1,418,382
+bytes including the document. Full cleanup/archive verification finished in
+150.664 s within its separate 360 s bound. The earlier failure is not relabelled.
+
+Optional analytics remains CSP-blocked; no clean-console claim is made. No Safe
+RPC, wallet connection, entered address, import submission, signature or
+transaction occurred. Native coordination/owner-API/publication/read-diagnostic
+activation stays off.
+This is live VM Chromium shell evidence, not WebKit/device, current-authority,
+physical-wallet, public-execution or destination-outcome acceptance. The separately
+built recovery page remains independent of this hosted deployment.
 
 ### Closed release #289/#290: Settings Refresh and activity qualification
 
