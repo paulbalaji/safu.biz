@@ -416,6 +416,9 @@ jobs:
       - name: Verify native batch Worker readiness and owned cleanup
         timeout-minutes: 2
         run: pnpm exec tsx --test scripts/native-batch-worker-readiness.test.ts
+      - name: Verify bounded owned command completion
+        timeout-minutes: 2
+        run: pnpm exec tsx --test scripts/owned-command.test.ts
       - name: Run app:native-batch-worker
         timeout-minutes: 3
         run: pnpm app:native-batch-worker

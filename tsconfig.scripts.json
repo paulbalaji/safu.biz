@@ -34,6 +34,7 @@
     "scripts/publication-history.ts",
     "scripts/native-batch-worker-smoke.ts",
     "scripts/native-batch-worker-readiness.test.ts",
+    "scripts/owned-command.test.ts",
     "apps/app/test/native-batch-worker.browser.ts",
     "apps/app/test/mixed-batch.browser.ts",
     "apps/app/test/recovery-evidence.browser.ts",

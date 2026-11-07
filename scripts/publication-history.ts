@@ -42,6 +42,7 @@ import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
 import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Public Anvil development accounts; never fund these keys on public networks.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -123,37 +124,20 @@ async function freePort() {
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
   return address.port;
 }
+const ownedCliChildren = new Set<OwnedProcessHandle>();
 async function cli(args: string[], key?: Hex) {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (key) env.SAFU_PRIVATE_KEY = key;
-  const child = spawn(process.execPath, [resolve("apps/cli/dist/index.js"), ...args], {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const ownedCli = trackOwnedProcess(child, "child");
-  let stdout = "",
-    stderr = "",
-    bytes = 0;
-  const exited = once(child, "close");
-  const timer = setTimeout(() => child.kill("SIGKILL"), 40_000);
-  const append = (chunk: Buffer, stream: "out" | "err") => {
-    bytes += chunk.byteLength;
-    if (bytes > 3 * 1024 * 1024) child.kill("SIGKILL");
-    else if (stream === "out") stdout += chunk.toString("utf8");
-    else stderr += chunk.toString("utf8");
-  };
-  child.stdout.on("data", (chunk: Buffer) => append(chunk, "out"));
-  child.stderr.on("data", (chunk: Buffer) => append(chunk, "err"));
-  try {
-    const [code, signal] = await exited;
-    assert.equal(signal, null, "Fresh CLI child must settle without signal");
-    assert.equal(code, 0, `Fresh CLI failed: ${stderr}`);
-    return { stdout, stderr };
-  } finally {
-    clearTimeout(timer);
-    await stopOwnedProcess(ownedCli);
-  }
+  const { stdout, stderr, status, signal } = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...args],
+    { env, timeoutMs: 40_000, maxOutputBytes: 3 * 1024 * 1024 },
+  );
+  assert.equal(signal, null, "Fresh CLI child must settle without signal");
+  assert.equal(status, 0, `Fresh CLI failed: ${stderr}`);
+  return { stdout, stderr };
 }
 async function main() {
   assert.equal(process.versions.node, "26.12.1", "Use Node from .nvmrc");
@@ -747,15 +731,19 @@ async function main() {
     );
   } finally {
     try {
-      const activeProxy = proxy;
-      if (activeProxy) {
-        activeProxy.closeAllConnections();
-        await new Promise<void>((done, fail) =>
-          activeProxy.close((error) => (error ? fail(error) : done())),
-        );
-      }
+      await stopOwnedCommands(ownedCliChildren);
     } finally {
-      await stopOwnedProcess(ownedAnvil);
+      try {
+        const activeProxy = proxy;
+        if (activeProxy) {
+          activeProxy.closeAllConnections();
+          await new Promise<void>((done, fail) =>
+            activeProxy.close((error) => (error ? fail(error) : done())),
+          );
+        }
+      } finally {
+        await stopOwnedProcess(ownedAnvil);
+      }
     }
     await rm(directory, { recursive: true, force: true });
   }
