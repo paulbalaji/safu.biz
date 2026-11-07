@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -49,7 +49,8 @@ import {
   type SafeVersion,
 } from "@safu/core";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
-import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Public Anvil development accounts. Never fund these keys on a public network.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -96,17 +97,18 @@ function devKey(index: number): Hex {
   if (!key) throw new Error("No local development key");
   return toHex(key);
 }
-function cli(args: string[], key?: Hex, refusal?: RegExp) {
+const ownedCliChildren = new Set<OwnedProcessHandle>();
+
+async function cli(args: string[], key?: Hex, refusal?: RegExp) {
   const env = { ...process.env };
   delete env.SAFU_PRIVATE_KEY;
   if (key) env.SAFU_PRIVATE_KEY = key;
-  const result = spawnSync(process.execPath, [resolve("apps/cli/dist/index.js"), ...args], {
-    encoding: "utf8",
-    env,
-    timeout: 30_000,
-    maxBuffer: 3 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
+  const result = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...args],
+    { env, timeoutMs: 30_000, maxOutputBytes: 3 * 1024 * 1024 },
+  );
   if (refusal) {
     assert.equal(result.status, 1, "CLI should refuse the operation");
     assert.match(result.stderr, refusal);
@@ -314,7 +316,7 @@ async function main() {
       await writeFile(original, JSON.stringify(proposal));
       const published = publicationOutput.parse(
         JSON.parse(
-          cli(
+          await cli(
             [
               "publication-publish",
               "--proposal",
@@ -373,7 +375,7 @@ async function main() {
       );
       await rm(original);
       const imported = join(directory, `${version}-${layer}-imported.json`);
-      cli([
+      await cli([
         "publication-import",
         "--chain-id",
         "31337",
@@ -395,27 +397,28 @@ async function main() {
       const offline = z
         .object({ historyStatus: z.literal("unverified-offline") })
         .parse(
-          JSON.parse(cli(["publication-recover", "--evidence", evidence, "--out", recovered])),
+          JSON.parse(
+            await cli(["publication-recover", "--evidence", evidence, "--out", recovered]),
+          ),
         );
       assert.equal(offline.historyStatus, "unverified-offline");
       assert.deepEqual(parseProposal(JSON.parse(await readFile(recovered, "utf8"))), proposal);
       const signatureFiles = [1, 2].map((index) =>
         join(directory, `${version}-${layer}-owner${index}.json`),
       );
-      const signatures = (
-        await Promise.all(
-          signatureFiles.map(async (file, index) => {
-            cli(
-              ["sign", "--proposal", recovered, "--rpc-url", rpcUrl, "--out", file],
-              devKey(index + 1),
-            );
-            const entries = z
-              .array(ownerSignatureSchema)
-              .parse(JSON.parse(await readFile(file, "utf8")));
-            return entries;
-          }),
-        )
-      ).flat();
+      const signatures = await signatureFiles.reduce<
+        Promise<z.infer<typeof ownerSignatureSchema>[]>
+      >(async (previous, file, index) => {
+        const entries = await previous;
+        await cli(
+          ["sign", "--proposal", recovered, "--rpc-url", rpcUrl, "--out", file],
+          devKey(index + 1),
+        );
+        entries.push(
+          ...z.array(ownerSignatureSchema).parse(JSON.parse(await readFile(file, "utf8"))),
+        );
+        return entries;
+      }, Promise.resolve<z.infer<typeof ownerSignatureSchema>[]>([]));
       const signatureFile = join(directory, `${version}-${layer}-signatures.json`);
       const approvals = signatures.reverse();
       await writeFile(signatureFile, JSON.stringify(approvals));
@@ -431,7 +434,7 @@ async function main() {
       const execution = officialRuntime
         ? z
             .object({ status: z.literal("included"), transactionHash: hashSchema })
-            .parse(JSON.parse(cli(["execute", ...executionArguments], devKey(0))))
+            .parse(JSON.parse(await cli(["execute", ...executionArguments], devKey(0))))
         : await (async () => {
             const stateBeforeRefusal = await Promise.all([
               client.getTransactionCount({ address: deployer.address }),
@@ -440,8 +443,8 @@ async function main() {
               client.getBalance({ address: recipient }),
             ]);
             const unsupported = /unsupported Safe runtime attestation context/;
-            cli(["simulate", ...executionArguments], devKey(0), unsupported);
-            cli(["execute", ...executionArguments], devKey(0), unsupported);
+            await cli(["simulate", ...executionArguments], devKey(0), unsupported);
+            await cli(["execute", ...executionArguments], devKey(0), unsupported);
             assert.deepEqual(
               await Promise.all([
                 client.getTransactionCount({ address: deployer.address }),
@@ -705,7 +708,11 @@ async function main() {
     if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } finally {
-    await stopOwnedProcess(ownedAnvil);
+    try {
+      await stopOwnedCommands(ownedCliChildren);
+    } finally {
+      await stopOwnedProcess(ownedAnvil);
+    }
     await rm(directory, { recursive: true, force: true });
   }
 }

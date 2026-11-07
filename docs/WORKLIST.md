@@ -1541,6 +1541,14 @@ the 24 browser cases now include zero, dust and large native balances.
       cleanup keeps the handle for final teardown; bridge and Anvil cleanup are
       still attempted, and scratch is only removed after the full chain succeeds.
       A dedicated lifecycle suite is included in CI and script type checking.
+      Publication, approval-recovery, Recovery Worker and ordinary demo fixtures
+      now route CLI commands through the shared bounded async runner with their
+      existing 30–40-second/2–3-MiB budgets and private-key environment filtering.
+      CLI children drain before fixture resource cleanup; cleanup failures preserve
+      scratch. Signature-producing CLI operations remain serial and ordered. The
+      runner owns each direct CLI child, not its descendants; no claim is made
+      that current CLI processes resist TERM. These owned local fixtures do not
+      qualify physical-wallet behavior or public-chain finality.
       No production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -32,7 +32,8 @@ import {
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
-import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Public Anvil development mnemonic. Never use these accounts on a public chain.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -86,14 +87,18 @@ function keyFor(index: number): Hex {
   return toHex(key);
 }
 
-function cli(args: string[], key?: Hex, expectedSuccess = true): string {
-  const result = spawnSync(process.execPath, [resolve("apps/cli/dist/index.js"), ...args], {
-    encoding: "utf8",
-    env: { ...process.env, ...(key === undefined ? {} : { SAFU_PRIVATE_KEY: key }) },
-    timeout: 30_000,
-    maxBuffer: 2 * 1024 * 1024,
-  });
-  if (result.error) throw result.error;
+const ownedCliChildren = new Set<OwnedProcessHandle>();
+
+async function cli(args: string[], key?: Hex, expectedSuccess = true): Promise<string> {
+  const env = { ...process.env };
+  delete env.SAFU_PRIVATE_KEY;
+  if (key !== undefined) env.SAFU_PRIVATE_KEY = key;
+  const result = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...args],
+    { env, timeoutMs: 30_000, maxOutputBytes: 2 * 1024 * 1024 },
+  );
   if (expectedSuccess && result.status !== 0) throw new Error(`CLI failed: ${result.stderr}`);
   if (!expectedSuccess) assert.notEqual(result.status, 0, "CLI should have refused this operation");
   return result.stdout;
@@ -243,7 +248,7 @@ async function main() {
         abi: safeAbi,
         functionName: "nonce",
       });
-      cli([
+      await cli([
         "propose",
         "--chain-id",
         "31337",
@@ -263,14 +268,13 @@ async function main() {
         proposalFile,
       ]);
       const signatureFiles = [join(directory, `${name}-1.json`), join(directory, `${name}-2.json`)];
-      await Promise.all(
-        signatureFiles.map(async (filename, index) => {
-          cli(
-            ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", filename],
-            keyFor(index + 1),
-          );
-        }),
-      );
+      await signatureFiles.reduce(async (previous, filename, index) => {
+        await previous;
+        await cli(
+          ["sign", "--proposal", proposalFile, "--rpc-url", rpcUrl, "--out", filename],
+          keyFor(index + 1),
+        );
+      }, Promise.resolve());
       const signatureData: unknown[] = await Promise.all(
         signatureFiles.map(async (filename) => JSON.parse(await readFile(filename, "utf8"))),
       );
@@ -280,7 +284,7 @@ async function main() {
       });
       const signatureFile = join(directory, `${name}-signatures.json`);
       await writeFile(signatureFile, JSON.stringify(signatures), { mode: 0o600 });
-      cli(
+      await cli(
         [
           "simulate",
           "--proposal",
@@ -293,7 +297,7 @@ async function main() {
         keyFor(0),
       );
       const result: unknown = JSON.parse(
-        cli(
+        await cli(
           [
             "execute",
             "--proposal",
@@ -306,7 +310,7 @@ async function main() {
           keyFor(0),
         ),
       );
-      cli(
+      await cli(
         ["execute", "--proposal", proposalFile, "--signatures", signatureFile, "--rpc-url", rpcUrl],
         keyFor(0),
         false,
@@ -373,7 +377,11 @@ async function main() {
       `${JSON.stringify({ network: "isolated Anvil", safe, threshold: "2 of 3", hashOracleCases: oracleCases.length, verified: ["native destination balance", "ERC20 destination balance", "MultiSend destination effects", "consumed nonce refused for every transaction"], receipts: { native, erc20, batch } }, null, 2)}\n`,
     );
   } finally {
-    await stopOwnedProcess(ownedAnvil);
+    try {
+      await stopOwnedCommands(ownedCliChildren);
+    } finally {
+      await stopOwnedProcess(ownedAnvil);
+    }
     await rm(directory, { recursive: true, force: true });
   }
 }
