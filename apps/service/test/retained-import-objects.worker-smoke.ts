@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
@@ -22,6 +22,11 @@ import {
 import { safeImportPageSchema } from "@safu/core/safe-import";
 import { retainedReservationSchema } from "../src/retained-import-admission.js";
 import { numberToHex, zeroAddress } from "viem";
+import {
+  stopOwnedProcess,
+  trackOwnedProcess,
+  type OwnedProcessHandle,
+} from "../../../scripts/owned-process.js";
 
 // Actual local SQLite-backed objects, native namespace calls, process restarts.
 // All inputs are synthetic; no provider, wallet, Safe index or Cloudflare account.
@@ -37,7 +42,7 @@ const origin = `http://127.0.0.1:${port}`;
 await new Promise<void>((finish, fail) =>
   portServer.close((error) => (error ? fail(error) : finish())),
 );
-let child: ChildProcess | undefined;
+let running: OwnedProcessHandle | undefined;
 let output = "";
 let now = Date.now();
 const firstNow = now;
@@ -46,37 +51,15 @@ let stateDirectory = "state";
 let dynamicClock = false;
 let clockOffset = 0;
 async function stop() {
-  const current = child;
-  child = undefined;
-  if (!current?.pid || current.exitCode !== null || current.signalCode !== null) return;
-  const pid = current.pid;
-  const closed = once(current, "exit");
-  const signal = (name: NodeJS.Signals) => {
-    try {
-      process.kill(-pid, name);
-    } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  signal("SIGTERM");
-  if (!(await Promise.race([closed.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await Promise.race([
-      closed,
-      delay(3000).then(() => {
-        throw new Error("Owned fixture Worker did not stop");
-      }),
-    ]);
-  }
+  await stopOwnedProcess(running);
+  running = undefined;
 }
 async function crash() {
-  const current = child;
-  child = undefined;
-  if (!current?.pid || current.exitCode !== null || current.signalCode !== null)
+  const current = running;
+  if (!current?.child.pid || current.child.exitCode !== null || current.child.signalCode !== null)
     throw new Error("Missing owned Worker to crash");
-  const closed = once(current, "exit");
-  process.kill(-current.pid, "SIGKILL");
-  await closed;
+  await stopOwnedProcess(current, "SIGKILL");
+  running = undefined;
 }
 async function start() {
   const config = join(directory, "wrangler.json");
@@ -136,7 +119,7 @@ async function start() {
     ],
     { cwd: directory, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
-  child = worker;
+  running = trackOwnedProcess(worker);
   let failure: Error | undefined;
   worker.on("error", (error) => {
     failure = error;

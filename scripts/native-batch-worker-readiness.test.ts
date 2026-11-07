@@ -173,6 +173,19 @@ launchers.forEach(({ name, start, stop }) => {
     );
   });
 
+  test(`${name}: forced cleanup skips graceful termination`, { timeout: 10_000 }, async (t) => {
+    if (process.platform === "win32") return t.skip("POSIX owned process-group qualification");
+    const running = start(process.execPath, ["-e", readyServer], {}, true);
+    t.after(() => forceGroupClosed(running));
+    await nativeBatchWorkerOrigin(running, Date.now() + 1000);
+    await stop(running, "SIGKILL");
+    assert.equal(running.child.signalCode, "SIGKILL");
+    assert.ok(running.closed());
+    const pid = running.child.pid;
+    assert.ok(pid);
+    assert.throws(() => process.kill(-pid, 0), { code: "ESRCH" });
+  });
+
   test(`${name}: cleanup escalates a SIGTERM-resistant group`, { timeout: 10_000 }, async (t) => {
     if (process.platform === "win32") return t.skip("POSIX owned process-group qualification");
     const running = start(
