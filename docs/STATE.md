@@ -239,10 +239,21 @@ acceptance.
 The ordinary owned CLI demo also covers imported native/token gas-refund fields.
 Successful payments match Safe events and balance changes; refused native refunds
 and underfunded token refunds roll back destination effects and the Safe nonce.
+Funded false-return and malformed one-byte-return tokens also refuse the refund;
+legacy empty-return tokens succeed with independently checked payment balances.
+Direct token calls establish the exact return bytes without persisting effects.
+The malformed-return token can transfer in isolation, but its refund transfer and
+the original destination transfer both roll back when Safe rejects its return data.
 An inner failure can still consume the nonce and pay a refund without destination
 delivery. The CLI refuses these failure cases before submission; separately
 labelled owned raw transactions check their onchain outcomes. Browser refund
 execution remains disabled, and no public-chain or physical-wallet claim is made.
+
+The refund-return CI run exposed a separate token-browser fixture ordering error:
+its source symbol reset to `TEST` before assertions still expecting the long label.
+The fixture now retains that label through the geometry checks and exercises a
+held refresh before them. Product freshness policy and request limits are unchanged;
+the historical CI refresh timing is not established by this controlled case.
 
 ### Closed release #285: pnpm security refresh
 

@@ -44,8 +44,11 @@ Safe. It prints transaction receipts and gas used, then stops its local chain an
 removes temporary files.
 
 It also imports native/token gas-refund proposals into the CLI and checks payments
-against onchain events and balances. Refused refunds and an inner failure that
-still pays a refund are submitted only by the owned raw oracle, after CLI refusal;
+against onchain events and balances, including successful legacy empty-return
+tokens and refusal of funded false-return or malformed one-byte-return tokens.
+Direct token calls verify those return bytes without persisting effects. Refused
+refunds and an inner failure that still pays a refund are submitted only by the
+owned raw oracle, after CLI refusal;
 these are not successful CLI executions. Browser refund execution remains disabled.
 
 The demo uses public development accounts. It does not send transactions to a

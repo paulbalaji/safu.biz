@@ -403,6 +403,21 @@ async function main() {
         args: [safe, 1_000_000_000n],
       }),
     );
+    async function deployRefundToken(
+      name: "GuidedTransferToken" | "RefundReturnToken",
+      mode: boolean,
+    ) {
+      return deployedAddress(
+        await wallet.deployContract({
+          abi: parseAbi(["constructor(address holder,uint256 amount,bool mode)"]),
+          bytecode: await bytecode(`${name}.sol/${name}.json`),
+          args: [safe, 1_000_000_000n, mode],
+        }),
+      );
+    }
+    const falseRefundToken = await deployRefundToken("GuidedTransferToken", true);
+    const emptyRefundToken = await deployRefundToken("RefundReturnToken", false);
+    const shortRefundToken = await deployRefundToken("RefundReturnToken", true);
     const refunds: {
       scenario: string;
       transactionHash: Hex;
@@ -412,6 +427,7 @@ async function main() {
       submission: "CLI" | "owned-raw-oracle";
       gasToken: Address;
       payment: string;
+      tokenTransferReturnData?: Hex;
     }[] = [];
 
     async function verifyRefund(
@@ -421,6 +437,7 @@ async function main() {
       to: Address,
       value: bigint,
       expected: "included" | "inner-failure" | RegExp,
+      expectedTokenReturnData?: Hex,
     ) {
       const observedToken = gasToken === zeroAddress ? refundToken : gasToken;
       async function state() {
@@ -463,6 +480,23 @@ async function main() {
       }
       const beforeRefund = await state();
       if (gasToken === token) assert(beforeRefund.safeToken < 21_000n);
+      let tokenTransferReturnData: Hex | undefined;
+      if (expectedTokenReturnData !== undefined) {
+        assert.notEqual(gasToken, zeroAddress);
+        assert(beforeRefund.safeToken >= 1_000_000n, "Return-shape cases must have funded refunds");
+        const result = await client.call({
+          account: safe,
+          to: gasToken,
+          data: encodeFunctionData({
+            abi: tokenAbi,
+            functionName: "transfer",
+            args: [refundReceiver, 1n],
+          }),
+        });
+        tokenTransferReturnData = result.data ?? "0x";
+        assert.equal(tokenTransferReturnData, expectedTokenReturnData);
+        assert.deepEqual(await state(), beforeRefund, "Token eth_call must not persist effects");
+      }
       const proposal = createProposal({
         chainId: 31337,
         safe,
@@ -604,6 +638,7 @@ async function main() {
         submission: expected === "included" ? "CLI" : "owned-raw-oracle",
         gasToken,
         payment: payment.toString(),
+        ...(tokenTransferReturnData === undefined ? {} : { tokenTransferReturnData }),
       });
     }
     await verifyRefund("native-refund", zeroAddress, refundRecipient, recipient, 17n, "included");
@@ -617,6 +652,33 @@ async function main() {
       /GS011/,
     );
     await verifyRefund("token-refund-underfunded", token, refundRecipient, recipient, 29n, /GS012/);
+    await verifyRefund(
+      "token-refund-false-return",
+      falseRefundToken,
+      refundRecipient,
+      recipient,
+      31n,
+      /GS012/,
+      numberToHex(0, { size: 32 }),
+    );
+    await verifyRefund(
+      "token-refund-empty-return",
+      emptyRefundToken,
+      refundRecipient,
+      recipient,
+      37n,
+      "included",
+      "0x",
+    );
+    await verifyRefund(
+      "token-refund-short-return",
+      shortRefundToken,
+      refundRecipient,
+      recipient,
+      41n,
+      /GS012/,
+      "0x01",
+    );
     await verifyRefund(
       "inner-failure-with-refund",
       zeroAddress,

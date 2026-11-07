@@ -490,8 +490,6 @@ try {
   await page.getByTestId("edit-transaction").click();
   await page.getByTestId("cancel-transaction").click();
   await page.setViewportSize({ width: 1280, height: 900 });
-  symbol = "TEST";
-  decimals = 18;
   const prior = requests.length;
   // A second tab adds an address in another scope; a fresh mutation must retain it.
   const second = await context.newPage();
@@ -524,6 +522,27 @@ try {
   assert.ok(
     requests.slice(prior).every((entry) => entry.safe === safe && entry.chainId === 1),
     "Other saved Safe preferences are never scanned",
+  );
+  const symbolRefreshGate = gate();
+  held = { safe, release: symbolRefreshGate.promise };
+  heldRelease = () => symbolRefreshGate.release();
+  await page.getByTestId("refresh-tokens").click();
+  await page.waitForFunction(
+    (address) =>
+      document
+        .querySelector(`[data-testid="token-row"][data-token="${address}"]`)
+        ?.getAttribute("aria-busy") === "true",
+    token,
+  );
+  symbolRefreshGate.release();
+  held = undefined;
+  heldRelease = undefined;
+  await page.waitForFunction(
+    (address) =>
+      document
+        .querySelector(`[data-testid="token-row"][data-token="${address}"]`)
+        ?.getAttribute("aria-busy") === "false",
+    token,
   );
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
@@ -560,6 +579,8 @@ try {
     assert.equal(requests.length, symbolReads, "Measuring a token label adds no reads");
     await page.screenshot({ path: join(output, `token-assets-${width}.png`), fullPage: true });
   }, Promise.resolve());
+  symbol = "TEST";
+  decimals = 18;
   // Identical token addresses on another Safe/network must not reuse the old snapshot.
   await page.setViewportSize({ width: 1280, height: 900 });
   const oldSafeGate = gate();
