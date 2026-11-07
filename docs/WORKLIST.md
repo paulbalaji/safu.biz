@@ -1510,7 +1510,10 @@ the 24 browser cases now include zero, dust and large native balances.
       also use shared shutdown and now belong to the script type-check gate.
       Incoming Transfers retains its handle until shutdown succeeds and attempts
       bridge closure even when stopping fails. Both preserve scratch state when
-      final cleanup fails. Native-coordination interruption handling and other
+      final cleanup fails. The native-coordination runtime fixture now uses the
+      same group-and-pipe settlement while preserving its shared stop promise,
+      interruption signals and runtime budgets. Its handle remains available on
+      shutdown rejection, and source snapshots include the shared helper. Other
       launcher migrations remain separate; no production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
