@@ -1,6 +1,6 @@
 import { revealExactTransactionFields } from "../apps/app/test/account-ui-fixture.js";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -45,6 +45,7 @@ import {
   runContractAbiWorkerBrowser,
   runGuidedContractWorkerBrowser,
 } from "../apps/app/test/contract-abi-worker.browser.js";
+import { stopOwnedProcess as stop, trackOwnedProcess } from "./owned-process.js";
 
 // Owned Anvil only. ABI and empty directory sources are synthetic; Worker/RPC/browser are real.
 const account = mnemonicToAccount("test test test test test test test test test test test junk");
@@ -73,9 +74,6 @@ const cloneAbi = parseAbi([
   "function echo(bytes value) pure returns(bytes)",
   "function fail(uint256 code) pure",
 ]);
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 function rawRevertData(error: unknown): Hex {
   if (!(error instanceof BaseError)) throw error;
   const reverted = error.walk((cause) => cause instanceof ContractFunctionRevertedError);
@@ -99,6 +97,7 @@ function start(command: string, args: string[], env = process.env) {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  const owned = trackOwnedProcess(child);
   let output = "";
   let failure: Error | undefined;
   child.on("error", (error) => {
@@ -110,30 +109,12 @@ function start(command: string, args: string[], env = process.env) {
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
   return {
-    child,
+    ...owned,
     healthy() {
       if (failure) throw failure;
       if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
     },
   };
-}
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  const pid = child.pid;
-  function signal(kind: NodeJS.Signals) {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
-    } catch (error) {
-      if (!record(error) || error.code !== "ESRCH") throw error;
-    }
-  }
-  const exited = once(child, "exit");
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await exited;
-  }
 }
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
   try {
@@ -674,7 +655,7 @@ async function main() {
     assert.equal(symbol, "NEXT");
     const guidedRpc = ledger.splice(0);
     // A new real Worker isolate preserves every admission limit for the added phase.
-    await stop(worker.child);
+    await stop(worker);
     worker = undefined;
     worker = launchWorker();
     const implementationWorker = worker;
@@ -888,7 +869,7 @@ async function main() {
     await page.close();
     await guidedPage.close();
     // Measure the new UI action in its own isolate without changing rate policies.
-    await stop(worker.child);
+    await stop(worker);
     worker = undefined;
     worker = launchWorker();
     const browserImplementationWorker = worker;
@@ -1230,19 +1211,19 @@ async function main() {
       await browser?.close();
     } finally {
       try {
-        if (worker) await stop(worker.child);
+        if (worker) await stop(worker);
       } finally {
         try {
-          if (anvil) await stop(anvil.child);
+          if (anvil) await stop(anvil);
         } finally {
           if (proxy.listening) {
             proxy.closeAllConnections();
             await new Promise<void>((done) => proxy.close(() => done()));
           }
-          await rm(directory, { recursive: true, force: true });
         }
       }
     }
+    await rm(directory, { recursive: true, force: true });
   }
 }
 await main();

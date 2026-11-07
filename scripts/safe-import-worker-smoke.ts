@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -30,6 +30,7 @@ import {
 } from "@safu/core";
 import { z } from "zod";
 import { runSafeImportWorkerBrowser } from "../apps/app/test/safe-import-worker.browser.js";
+import { stopOwnedProcess as stop, trackOwnedProcess } from "./owned-process.js";
 
 // Actual Worker/default RPC/Anvil and official Safe. ONLY Safe-source fetch is injected.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -63,6 +64,7 @@ function start(command: string, args: string[], env = process.env) {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  const owned = trackOwnedProcess(child);
   let output = "",
     failure: Error | undefined;
   child.on("error", (error) => {
@@ -74,30 +76,12 @@ function start(command: string, args: string[], env = process.env) {
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
   return {
-    child,
+    ...owned,
     healthy() {
       if (failure) throw failure;
       if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
     },
   };
-}
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.signalCode !== null || child.pid === undefined) return;
-  const pid = child.pid;
-  const signal = (kind: NodeJS.Signals) => {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
-    } catch (error) {
-      if (!object(error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  const exited = once(child, "exit");
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await exited;
-  }
 }
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
   try {
@@ -636,12 +620,12 @@ async function main() {
     } finally {
       try {
         phase("worker-stopping");
-        if (worker) await stop(worker.child);
+        if (worker) await stop(worker);
         phase("worker-stopped");
       } finally {
         try {
           phase("anvil-stopping");
-          if (anvil) await stop(anvil.child);
+          if (anvil) await stop(anvil);
           phase("anvil-stopped");
         } finally {
           phase("bridge-closing");
@@ -652,11 +636,11 @@ async function main() {
             );
           }
           phase("bridge-closed");
-          await rm(directory, { recursive: true, force: true });
-          phase("temporary-directory-removed");
         }
       }
     }
+    await rm(directory, { recursive: true, force: true });
+    phase("temporary-directory-removed");
   }
 }
 await main();

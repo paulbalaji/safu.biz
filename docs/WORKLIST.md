@@ -1493,8 +1493,13 @@ the 24 browser cases now include zero, dust and large native balances.
       batch's three-second TERM/three-second KILL group-and-pipe check is now
       shared with the local coordinator, including its restart path. Lifecycle
       regressions exercise surviving descendants with inherited or already closed
-      parent pipes and TERM-resistant groups through both consumers. Other
-      launcher migrations remain separate; no production behavior changes.
+      parent pipes and TERM-resistant groups through both consumers (18 cases
+      already qualified in PR #315). Four additional owned Worker fixtures
+      (Contract ABI, Token Discovery, Safe Import and Recovery Evidence) now use
+      the shared tracker and stop helper; Contract ABI's two mid-flow restarts
+      also use it. These are consumer adoptions, distinct from the 18 shared
+      lifecycle cases. Other launcher migrations remain separate; no production
+      behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

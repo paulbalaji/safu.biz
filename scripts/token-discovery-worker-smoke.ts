@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -27,6 +27,7 @@ import {
   runTokenDiscoveryWorkerBrowser,
   type DiscoveryScenario,
 } from "../apps/app/test/token-discovery.browser.js";
+import { stopOwnedProcess as stop, trackOwnedProcess } from "./owned-process.js";
 
 // Owned Anvil only. Only the two Alchemy token-index methods are mocked.
 // All eth_* state/hash reads reach the real local chain unchanged.
@@ -69,6 +70,7 @@ function start(command: string, args: string[], env = process.env) {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  const owned = trackOwnedProcess(child);
   let output = "";
   let failure: Error | undefined;
   child.on("error", (error) => {
@@ -80,30 +82,12 @@ function start(command: string, args: string[], env = process.env) {
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
   return {
-    child,
+    ...owned,
     healthy() {
       if (failure) throw failure;
       if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
     },
   };
-}
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  const pid = child.pid;
-  function signal(kind: NodeJS.Signals) {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
-    } catch (error) {
-      if (!record(error) || error.code !== "ESRCH") throw error;
-    }
-  }
-  const exited = once(child, "exit");
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3000).then(() => false)]))) {
-    signal("SIGKILL");
-    await exited;
-  }
 }
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
   try {
@@ -539,19 +523,19 @@ async function main() {
       await browser?.close();
     } finally {
       try {
-        if (worker) await stop(worker.child);
+        if (worker) await stop(worker);
       } finally {
         try {
-          if (anvil) await stop(anvil.child);
+          if (anvil) await stop(anvil);
         } finally {
           if (proxy.listening) {
             proxy.closeAllConnections();
             await new Promise<void>((done) => proxy.close(() => done()));
           }
-          await rm(directory, { recursive: true, force: true });
         }
       }
     }
+    await rm(directory, { recursive: true, force: true });
   }
 }
 await main();
