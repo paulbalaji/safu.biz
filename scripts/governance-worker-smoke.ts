@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -46,6 +46,7 @@ import {
 } from "@safu/core";
 import { z } from "zod";
 import { revealExactTransactionFields } from "../apps/app/test/account-ui-fixture.js";
+import { stopOwnedProcess as stop, trackOwnedProcess } from "./owned-process.js";
 
 // Public Anvil development accounts only. This fixture never uses a public provider or chain.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -86,6 +87,7 @@ function start(command: string, args: string[], environment = process.env) {
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
   });
+  const owned = trackOwnedProcess(child);
   let output = "";
   let failure: Error | undefined;
   child.on("error", (error) => {
@@ -97,32 +99,13 @@ function start(command: string, args: string[], environment = process.env) {
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
   return {
-    child,
+    ...owned,
     healthy() {
       if (failure) throw failure;
       if (child.exitCode !== null) throw new Error(`${command} exited: ${output}`);
     },
     output: () => output,
   };
-}
-
-async function stop(child: ChildProcess) {
-  if (child.exitCode !== null || child.pid === undefined) return;
-  const pid = child.pid;
-  const signal = (kind: NodeJS.Signals) => {
-    try {
-      if (process.platform === "win32") child.kill(kind);
-      else process.kill(-pid, kind);
-    } catch (error) {
-      if (!record(error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  const exited = once(child, "exit");
-  signal("SIGTERM");
-  if (!(await Promise.race([exited.then(() => true), delay(3_000).then(() => false)]))) {
-    signal("SIGKILL");
-    await exited;
-  }
 }
 
 async function eventually(check: () => Promise<void>, deadline: number): Promise<void> {
@@ -654,7 +637,7 @@ async function main() {
         .getByTestId("governance-error")
         .filter({ hasText: "Threshold is already set to this value" })
         .waitFor();
-      assert.deepEqual(walletCalls, [], "A no-op policy request makes no wallet request");
+      assert.deepEqual([...walletCalls], [], "A no-op policy request makes no wallet request");
       assert.deepEqual(submitted, [], "A no-op policy request cannot submit");
       await proposer.getByRole("button", { name: "Cancel", exact: true }).click();
 
@@ -782,7 +765,10 @@ async function main() {
       );
       await proposer.getByTestId("simulation-summary").waitFor();
       assert.ok(simulations.length >= 1);
-      const firstSimulation = await simulations[0];
+      const firstSimulationPromise = simulations[0];
+      if (firstSimulationPromise === undefined)
+        throw new Error("The first observed simulation is missing");
+      const firstSimulation = await firstSimulationPromise;
       assert.equal(firstSimulation.data, encodeExecuteTransaction(proposal, packed));
       assert.deepEqual(simulationRequests[0]?.proposal, proposal);
       assert.equal(simulationRequests[0]?.packedSignatures, packed);
@@ -994,10 +980,10 @@ async function main() {
       await browser?.close();
     } finally {
       try {
-        if (worker) await stop(worker.child);
+        if (worker) await stop(worker);
       } finally {
         try {
-          if (anvil) await stop(anvil.child);
+          if (anvil) await stop(anvil);
         } finally {
           if (proxy.listening) {
             proxy.closeAllConnections();
@@ -1005,10 +991,10 @@ async function main() {
               proxy.close((error) => (error ? reject(error) : done())),
             );
           }
-          await rm(directory, { recursive: true, force: true });
         }
       }
     }
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
