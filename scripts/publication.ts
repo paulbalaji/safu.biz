@@ -49,6 +49,7 @@ import {
   type SafeVersion,
 } from "@safu/core";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public Anvil development accounts. Never fund these keys on a public network.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -160,6 +161,7 @@ async function main() {
     ],
     { stdio: "ignore" },
   );
+  const ownedAnvil = trackOwnedProcess(child, "child");
   let startupError: Error | undefined;
   child.on("error", (error: Error) => {
     startupError = error;
@@ -703,15 +705,7 @@ async function main() {
     if (reportPath) await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } finally {
-    if (child.exitCode === null && child.pid) {
-      const exited = once(child, "exit");
-      child.kill("SIGTERM");
-      await Promise.race([exited, delay(3000)]);
-      if (child.exitCode === null) {
-        child.kill("SIGKILL");
-        await exited;
-      }
-    }
+    await stopOwnedProcess(ownedAnvil);
     await rm(directory, { recursive: true, force: true });
   }
 }

@@ -1529,8 +1529,14 @@ the 24 browser cases now include zero, dust and large native balances.
       removed even after stop failure; multi-version Anvil shutdown is attempted
       even when bridge closure fails, with scratch deletion after the full cleanup
       chain. The extension fixture now participates in script type checking.
-      Other direct-child launcher migrations remain separate. No production
-      behavior changes.
+      Publication, approval-recovery and history Anvil fixtures now also use
+      tracked direct-child shutdown. Approval recovery retains its handle across
+      the real chain stop and offline reconstruction; final stop failure preserves
+      scratch. History attempts Anvil shutdown even after proxy-close rejection
+      and only removes scratch after successful cleanup. Its CLI children are
+      tracked at spawn for final teardown, but their primary completion wait and
+      the multi-version CLI wait still need separately bounded settlement.
+      No production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

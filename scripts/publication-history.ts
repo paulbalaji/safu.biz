@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -41,6 +41,7 @@ import {
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 
 // Public Anvil development accounts; never fund these keys on public networks.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -106,18 +107,6 @@ const rpcRequest = z.object({
   params: z.array(z.unknown()).optional(),
 });
 
-async function stop(child: ChildProcess | undefined) {
-  if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
-    return;
-  const exited = once(child, "exit");
-  const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
-  try {
-    child.kill("SIGTERM");
-    await exited;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 async function writeJson(path: string, value: unknown) {
   await writeFile(
     path,
@@ -142,6 +131,7 @@ async function cli(args: string[], key?: Hex) {
     env,
     stdio: ["ignore", "pipe", "pipe"],
   });
+  const ownedCli = trackOwnedProcess(child, "child");
   let stdout = "",
     stderr = "",
     bytes = 0;
@@ -162,7 +152,7 @@ async function cli(args: string[], key?: Hex) {
     return { stdout, stderr };
   } finally {
     clearTimeout(timer);
-    await stop(child);
+    await stopOwnedProcess(ownedCli);
   }
 }
 async function main() {
@@ -174,14 +164,14 @@ async function main() {
   )
     throw new Error("SAFU_HISTORY_REPORT must be absolute and outside the repo");
   const directory = await mkdtemp(join(tmpdir(), "safu-publication-history-"));
-  let child: ChildProcess | undefined;
+  let ownedAnvil: OwnedProcessHandle | undefined;
   let proxy: ReturnType<typeof createServer> | undefined;
   const ledger: { method: string; params: unknown[] }[] = [];
   const proxyErrors: string[] = [];
   try {
     const port = await freePort();
     const rpcUrl = `http://127.0.0.1:${port}`;
-    child = spawn(
+    const child = spawn(
       "anvil",
       [
         "--host",
@@ -202,6 +192,7 @@ async function main() {
       ],
       { stdio: "ignore" },
     );
+    ownedAnvil = trackOwnedProcess(child, "child");
     let startupError: Error | undefined;
     child.on("error", (error: Error) => {
       startupError = error;
@@ -755,12 +746,17 @@ async function main() {
       ),
     );
   } finally {
-    const activeProxy = proxy;
-    if (activeProxy) {
-      activeProxy.closeAllConnections();
-      await new Promise<void>((done) => activeProxy.close(() => done()));
+    try {
+      const activeProxy = proxy;
+      if (activeProxy) {
+        activeProxy.closeAllConnections();
+        await new Promise<void>((done, fail) =>
+          activeProxy.close((error) => (error ? fail(error) : done())),
+        );
+      }
+    } finally {
+      await stopOwnedProcess(ownedAnvil);
     }
-    await stop(child);
     await rm(directory, { recursive: true, force: true });
   }
 }
