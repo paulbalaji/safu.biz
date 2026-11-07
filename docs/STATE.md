@@ -249,6 +249,12 @@ delivery. The CLI refuses these failure cases before submission; separately
 labelled owned raw transactions check their onchain outcomes. Browser refund
 execution remains disabled, and no public-chain or physical-wallet claim is made.
 
+The refund-return CI run exposed a separate token-browser fixture ordering error:
+its source symbol reset to `TEST` before assertions still expecting the long label.
+The fixture now retains that label through the geometry checks and exercises a
+held refresh before them. Product freshness policy and request limits are unchanged;
+the historical CI refresh timing is not established by this controlled case.
+
 ### Closed release #285: pnpm security refresh
 
 pnpm 12.16.1 is pinned consistently across local development, CI and browser-image
