@@ -72,6 +72,12 @@ and each aggregate environment variable must map one-to-one to its corresponding
 shard. The command inventory covers the workflow's current single-line fixture
 steps; it is not a general YAML or shell analyzer.
 
+The existing Assets Receive lifecycle fixture also checks shared-header copy
+feedback: refusal removes earlier success, retry clears the copy error without
+using the generic app-error state, and the full read-only Safe address is
+selectable. Late completions and navigation must not revive stale copy feedback.
+These clipboard outcomes are controlled; they are not native OS clipboard proof.
+
 | Job family                          | Work                                                                                                                                                                                    | Local build and tools                                                      |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `checks`                            | Complete workspace build, format/quality/type/lifecycle checks, unit and contract tests, CLI/release/publication/history demos, retained SQLite restart and global quota/cleanup proofs | Every workspace; pinned Foundry; full comparison history                   |

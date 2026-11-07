@@ -724,6 +724,7 @@ export function App() {
   const [error, setError] = useState<string>();
   const [feedback, setFeedback] = useState<string>();
   const [copyNotice, setCopyNotice] = useState<string>();
+  const [copyError, setCopyError] = useState<{ message: string; address?: string }>();
   const copyRevision = useRef(0);
   useEffect(() => {
     if (!copyNotice) return;
@@ -905,6 +906,7 @@ export function App() {
       setActivityReviewFeedback(undefined);
       setFeedback(undefined);
       setCopyNotice(undefined);
+      setCopyError(undefined);
       return revision.current;
     },
     [stopActivity],
@@ -2406,6 +2408,8 @@ export function App() {
   }
   async function copyValue(value: string, kind: "address" | "link" = "address") {
     const attempt = ++copyRevision.current;
+    setCopyNotice(undefined);
+    setCopyError(undefined);
     const token = revision.current;
     const scope = scopeRevision.current;
     const route = location.href;
@@ -2420,11 +2424,13 @@ export function App() {
       return true;
     } catch {
       if (current())
-        setError(
-          kind === "address"
-            ? "Could not copy the address. Select and copy it below."
-            : "Could not copy the link. Copy it from your address bar.",
-        );
+        setCopyError({
+          message:
+            kind === "address"
+              ? "Could not copy the address. Select and copy it below."
+              : "Could not copy the link. Copy it from your address bar.",
+          ...(kind === "address" ? { address: value } : {}),
+        });
       return false;
     }
   }
@@ -3616,6 +3622,7 @@ export function App() {
       routeStarted.current = true;
       copyRevision.current++;
       setCopyNotice(undefined);
+      setCopyError(undefined);
     },
   );
   useEffect(() => {
@@ -5257,6 +5264,22 @@ export function App() {
                 {chainsError ?? error}
               </div>
             )}
+          {copyError && (
+            <div className="message error-message" role="alert" data-testid="copy-error">
+              <p>{copyError.message}</p>
+              {copyError.address && (
+                <textarea
+                  aria-label="Safe address for manual copy"
+                  value={copyError.address}
+                  rows={2}
+                  readOnly
+                  autoComplete="off"
+                  spellCheck={false}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              )}
+            </div>
+          )}
           <div
             className={
               view === "review" &&
