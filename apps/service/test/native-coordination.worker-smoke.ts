@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer, request as openRequest } from "node:http";
 import { once } from "node:events";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtemp, writeFile, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -31,6 +31,11 @@ import {
   coordinationOwners,
   coordinationSafe,
 } from "./native-coordination-sqlite.js";
+import {
+  stopOwnedProcess,
+  trackOwnedProcess,
+  type OwnedProcessHandle,
+} from "../../../scripts/owned-process.js";
 
 // PREPARED FOR ROOT'S SERIAL RUNTIME QUALIFICATION. This launches local workerd,
 // never a browser/Anvil/Cloudflare account or external RPC. Not an ordinary unit test.
@@ -66,6 +71,7 @@ const sourcePaths = [
   "src/native-coordination-inspection.ts",
   "test/native-coordination.worker.ts",
   "test/native-coordination.worker-smoke.ts",
+  "../../scripts/owned-process.ts",
   "../../packages/core/src/native-coordination.ts",
   "../../packages/core/dist/native-coordination.js",
   "../../packages/core/dist/index.js",
@@ -299,7 +305,7 @@ assert(allocated && typeof allocated !== "string");
 const port = allocated.port;
 await new Promise<void>((finish) => allocate.close(() => finish()));
 const origin = `http://127.0.0.1:${port}`;
-let child: ChildProcess | undefined,
+let running: OwnedProcessHandle | undefined,
   output = "",
   stopping = false,
   overflow = false;
@@ -307,38 +313,11 @@ let stopTask: Promise<void> | undefined;
 const canceled = new AbortController();
 function stop(): Promise<void> {
   if (stopTask) return stopTask;
-  const current = child;
-  child = undefined;
-  const pid = current?.pid;
-  if (!pid) return Promise.resolve();
-  const exists = () => {
-    try {
-      process.kill(-pid, 0);
-      return true;
-    } catch (error) {
-      if (error instanceof Error && "code" in error && error.code === "ESRCH") return false;
-      throw error;
-    }
-  };
-  const signal = (value: NodeJS.Signals) => {
-    try {
-      process.kill(-pid, value);
-    } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || error.code !== "ESRCH") throw error;
-    }
-  };
-  async function gone(until: number): Promise<boolean> {
-    if (!exists()) return true;
-    if (Date.now() >= until) return false;
-    await delay(50);
-    return gone(until);
-  }
+  const current = running;
+  if (!current) return Promise.resolve();
   stopTask = (async () => {
-    signal("SIGTERM");
-    if (!(await gone(Date.now() + 3000))) {
-      signal("SIGKILL");
-      assert(await gone(Date.now() + 3000), "Owned fixture process group remains live");
-    }
+    await stopOwnedProcess(current);
+    running = undefined;
   })().finally(() => {
     stopTask = undefined;
   });
@@ -412,7 +391,7 @@ async function start(offset = 0, enabled = "1", credential = key) {
     ],
     { cwd: directory, env, detached: true, stdio: ["ignore", "pipe", "pipe"] },
   );
-  child = worker;
+  running = trackOwnedProcess(worker);
   output = "";
   for (const stream of [worker.stdout, worker.stderr])
     stream?.on("data", (chunk: Buffer) => {
