@@ -67,6 +67,11 @@ interface BodyEvent {
     | "do-throw"
     | "observer-installed"
     | "observer-unavailable"
+    | "cancel-observer-installed"
+    | "cancel-observer-unavailable"
+    | "cancel-start"
+    | "cancel-fulfilled"
+    | "cancel-rejected"
     | "pipe-start"
     | "pipe-abort"
     | "pipe-fulfilled"
@@ -105,7 +110,7 @@ function uploadLabel(request: Request, earlyRefusal = false): Upload | undefined
         ? "C"
         : undefined;
 }
-function observeBody(request: Request, upload: Upload, trace: BodyTrace) {
+function observeBody(request: Request, upload: Upload, trace: BodyTrace, observeCancel = false) {
   const body = request.body;
   if (!body) {
     trace.add(upload, "observer-unavailable");
@@ -143,6 +148,29 @@ function observeBody(request: Request, upload: Upload, trace: BodyTrace) {
     trace.add(upload, body.pipeTo === observed ? "observer-installed" : "observer-unavailable");
   } catch {
     trace.add(upload, "observer-unavailable");
+  }
+  if (observeCancel) {
+    const originalCancel = body.cancel.bind(body);
+    const observedCancel: typeof body.cancel = (reason: unknown) => {
+      trace.add(upload, "cancel-start");
+      const raw = originalCancel(reason);
+      void raw.then(
+        () => trace.add(upload, "cancel-fulfilled"),
+        () => trace.add(upload, "cancel-rejected"),
+      );
+      return raw;
+    };
+    try {
+      body.cancel = observedCancel;
+      trace.add(
+        upload,
+        body.cancel === observedCancel && request.body === body
+          ? "cancel-observer-installed"
+          : "cancel-observer-unavailable",
+      );
+    } catch {
+      trace.add(upload, "cancel-observer-unavailable");
+    }
   }
 }
 const gateway = createApp({ now: () => Date.now() + offset });
@@ -267,7 +295,7 @@ export class NativeCoordinationLocal extends NativeCoordination {
       : undefined;
     if (upload) {
       this.bodyTrace.add(upload, "do-entry");
-      observeBody(request, upload, this.bodyTrace);
+      observeBody(request, upload, this.bodyTrace, this.earlyRefusalQualification);
     }
     this.signals.started++;
     const aborted = () => {

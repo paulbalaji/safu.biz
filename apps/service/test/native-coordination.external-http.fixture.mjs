@@ -232,7 +232,7 @@ async function emptyMetadata() {
   );
 }
 
-// Optional ordinary native header refusals. No body reader/cancel/EOF is injected.
+// Observe product cancellation; the fixture never initiates a raw body read/cancel/EOF.
 async function earlyStats() {
   const response = await get("/fixture/stats");
   assert.equal(response.status, 200);
@@ -398,6 +398,8 @@ async function earlyUpload(spec, baseline) {
     row.closeInitiatorQualified = false;
     row.rawRequestBodySettlement = "unobserved_no_raw_reader_or_cancel_instrumentation";
     row.fullResponseWhileUploadUnfinishedQualified = true;
+    attempt.after = await earlyStats();
+    attempt.afterObservedBeforeClientSafetyCommand = row.clientDestroyMs === undefined;
     return attempt;
   } finally {
     clearTimeout(responseTimer);
@@ -406,7 +408,7 @@ async function earlyUpload(spec, baseline) {
     request.destroy();
     agent.destroy();
     agents.delete(agent);
-    // Only the caller's own raw socket close is joined; raw Request.body remains unqualified.
+    // Client cleanup cannot supply credit to the already captured object trace.
     let joined = false;
     await new Promise((resolveClose) => {
       const socketJoinTimer = setTimeout(
@@ -456,8 +458,8 @@ async function earlyRefusalQualification() {
     await previous;
     const baseline = await earlyStats();
     const attempt = await earlyUpload(spec, baseline);
-    const after = await earlyStats();
-    attempt.after = after;
+    const after = attempt.after;
+    assert(after && attempt.afterObservedBeforeClientSafetyCommand);
     const workerEvents = after.workerTrace.rows.slice(baseline.workerTrace.rows.length);
     const objectEvents = after.bodyTrace.slice(baseline.bodyTrace.length);
     assert(workerEvents.every((x) => x.upload === spec.upload));
@@ -470,18 +472,28 @@ async function earlyRefusalQualification() {
     );
     assert.equal(workerEvents[workerEvents.length - 1].status, spec.status);
     if (spec.authorized) {
-      // A missing observer cannot make the absence-of-pipe test pass.
+      // Require both observers; snapshot cancellation before any client safety command.
       assert.deepEqual(
-        objectEvents.map((x) => x.event),
+        objectEvents.filter((x) => !x.event.startsWith("cancel-")).map((x) => x.event),
         ["do-entry", "observer-installed", "do-return"],
       );
-      assert.equal(objectEvents[2].status, spec.status);
+      assert.deepEqual(
+        objectEvents.filter((x) => x.event.startsWith("cancel-")).map((x) => x.event),
+        ["cancel-observer-installed", "cancel-start", "cancel-fulfilled"],
+      );
+      assert.equal(objectEvents.find((x) => x.event === "do-return")?.status, spec.status);
       assert.equal(workerEvents[2].status, spec.status);
       assert(!objectEvents.some((x) => x.event.startsWith("pipe-")));
+      attempt.upload.rawRequestBodySettlementQualified = true;
+      attempt.upload.rawRequestBodySettlement =
+        "original_cancel_promise_fulfilled_before_client_safety_command";
       attempt.headerRefusalPipeObservation = {
         observerInstalled: true,
         noPipeStarted: true,
-        scope: "Actual DO Request.body.pipeTo observer only; raw stream settlement not qualified",
+        cancellationObserverInstalled: true,
+        originalCancellationFulfilled: true,
+        scope:
+          "Original DO Request.body cancellation promise fulfilled before client cleanup; no producer-stop or close-initiator claim",
       };
     } else {
       assert.deepEqual(objectEvents, []);
@@ -526,9 +538,10 @@ async function earlyRefusalQualification() {
       (x) => x.upload.transportClosedBeforeClientSafetyCommand,
     ),
     rawRequestBodySettlementQualified: false,
+    authorizedHeaderCancellationQualified: true,
     earlyRefusalBodyCleanupQualified: false,
     scope:
-      "Exact local native header refusals after one client byte write each (server consumption unqualified) and recovery; raw Request.body settlement and close initiator remain unqualified. Client destroy is cleanup only, never server-settlement credit.",
+      "Authorized 415/413 refusals preserve their complete response and original body cancellation fulfills before client cleanup. Authentication-refusal body settlement, producer stop, close initiator and public ingress remain unqualified; the whole cleanup gate stays open.",
   };
 }
 

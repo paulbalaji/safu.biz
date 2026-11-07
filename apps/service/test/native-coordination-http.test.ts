@@ -595,6 +595,88 @@ describe("configured native HTTP consumer", () => {
     expect(f.alarms.set).not.toHaveBeenCalled();
     expect(f.alarms.delete).not.toHaveBeenCalled();
   });
+  it.each([
+    { headers: { "Content-Type": "text/plain" }, status: 415, code: "content_type" },
+    { headers: { "Content-Length": "1048577" }, status: 413, code: "body_too_large" },
+  ])("returns $code while retaining untouched-body cleanup slots", async (refusal) => {
+    const f = fixture(),
+      controller = f.restart(),
+      responses: Response[] = [],
+      settlements: { resolve: () => void; reject: (reason: unknown) => void }[] = [];
+    const bodies = [0, 1].map(() => {
+      const pull = vi.fn();
+      const cancel = vi.fn(
+        () => new Promise<void>((resolve, reject) => settlements.push({ resolve, reject })),
+      );
+      return {
+        pull,
+        cancel,
+        body: new ReadableStream<Uint8Array>({ pull, cancel }, { highWaterMark: 0 }),
+      };
+    });
+    vi.useFakeTimers();
+    const pending = bodies.map(({ body }) => {
+      const headers = new Headers(f.headers);
+      for (const [name, value] of Object.entries(refusal.headers))
+        if (value !== undefined) headers.set(name, value);
+      headers.set("x-safu-native-deadline", String(f.time.now + 10000));
+      const init = {
+        method: "POST",
+        body,
+        duplex: "half",
+        headers,
+      };
+      return controller.fetch(new Request(base, init)).then((response) => {
+        responses.push(response);
+        return response;
+      });
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(responses.map((response) => response.status)).toEqual([
+        refusal.status,
+        refusal.status,
+      ]);
+      const refusalBodies = await Promise.all(responses.map((response) => response.json()));
+      for (const body of refusalBodies)
+        expect(body).toEqual({
+          error: { code: refusal.code, message: "Native coordination request failed." },
+        });
+      for (const body of bodies) {
+        expect(body.pull).not.toHaveBeenCalled();
+        expect(body.cancel).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ code: refusal.code, status: refusal.status }),
+        );
+      }
+      const busy = await f.direct();
+      expect(busy.status).toBe(429);
+      expect(await busy.json()).toMatchObject({ error: { code: "native_busy" } });
+      expect(settlements).toHaveLength(2);
+      settlements[0]?.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect((await f.direct()).status).toBe(200);
+      settlements[1]?.reject(new Error("Synthetic cancellation refusal"));
+      await vi.advanceTimersByTimeAsync(0);
+      const recovered = await Promise.all([f.direct(), f.direct()]);
+      expect(recovered.map((response) => response.status)).toEqual([200, 200]);
+      const recoveredBodies = await Promise.all(recovered.map((response) => response.json()));
+      for (const body of recoveredBodies)
+        expect(nativeCoordinationListSchema.parse(body)).toMatchObject({
+          count: 0,
+          revision: 0,
+          results: [],
+        });
+      expect(f.inspect).not.toHaveBeenCalled();
+      expect(f.readSafeInfo).not.toHaveBeenCalled();
+      expect(f.verifyExecution).not.toHaveBeenCalled();
+      expect(f.alarms.set).not.toHaveBeenCalled();
+    } finally {
+      for (const settlement of settlements) settlement.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all(pending);
+      vi.useRealTimers();
+    }
+  });
   it("holds two abandoned body work slots until cancellation actually settles", async () => {
     const f = fixture(),
       releases: (() => void)[] = [];
