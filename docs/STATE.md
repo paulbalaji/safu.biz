@@ -170,6 +170,15 @@ depth-three and mixed ownership, nonce drift and outer-success/inner-failure
 distinctions. Its source/main checks passed; test-only changes required no rollout.
 Contract-owner/EIP-1271 and nested signing remain unsupported by Safu's EOA path.
 
+The owned nested-execution gate also covers preassembled EOA child approvals and
+same-Safe recursive calls. It checks separate inner/outer outcome hashes and two
+consumed nonces at one Safe address, including outer success with inner failure
+and no destination transfer. A signed-child nonce advance invalidates the captured
+EOA quorum and refuses the unchanged parent calldata in simulation and onchain,
+in contrast to the existing caller/prevalidated-slot drift case. These are synthetic
+local execution fixtures, not nested-signing UI, contract-owner or public-chain
+acceptance.
+
 ### Closed release #285: pnpm security refresh
 
 pnpm 12.16.1 is pinned consistently across local development, CI and browser-image

@@ -125,7 +125,13 @@ process.once("SIGTERM", stop);
 const transport = boundedRpcTransport(rpc, { retryCount: 0, signal });
 const client = createPublicClient({ chain: foundry, transport, cacheTime: 0, pollingInterval: 10 });
 const wallet = createWalletClient({ account: deployer, chain: foundry, transport });
-const results: { scenario: string; transactionHash?: Hex; safeTxHashes?: Hex[] }[] = [];
+const results: {
+  scenario: string;
+  transactionHash?: Hex;
+  receiptStatus?: "success" | "reverted";
+  safeTxHashes?: Hex[];
+  failedSafeTxHashes?: Hex[];
+}[] = [];
 let phase = "startup";
 let oracleCases = 0;
 try {
@@ -217,6 +223,10 @@ try {
   const leaf = await deploySafe([middle], 1n);
   const coOwner = account(3);
   const mixed = await deploySafe([root, coOwner.address], 2n);
+  const signedChild = await deploySafe(
+    owners.map((v) => v.address),
+    2n,
+  );
   const token = await deployed(
     await wallet.deployContract({
       abi: tokenAbi,
@@ -309,7 +319,12 @@ try {
     if (status === "included") assertSafeExecutionReceipt(p, "1.5.0", r);
     else assert.throws(() => assertSafeExecutionReceipt(p, "1.5.0", r), /Safe execution failed/);
   }
-  async function execute(p: SafeProposal, entries: OwnerSignature[], nested: SafeProposal[] = []) {
+  async function execute(
+    p: SafeProposal,
+    entries: OwnerSignature[],
+    nested: SafeProposal[] = [],
+    failed: SafeProposal[] = [],
+  ) {
     const plan = await prepare(p, entries);
     assert(plan.attestation);
     const r = await receipt(
@@ -327,15 +342,22 @@ try {
     assert.equal((await client.getBlock({ blockNumber: r.blockNumber })).hash, r.blockHash);
     const currentExecutions = [p, ...nested];
     for (const current of currentExecutions) outcome(current, r, "included");
-    assert.deepEqual(
-      await Promise.all(currentExecutions.map((current) => nonce(current.safe))),
-      currentExecutions.map((current) => BigInt(current.transaction.nonce) + 1n),
-    );
+    for (const current of failed) outcome(current, r, "inner-failure");
+    const expectedNonces = new Map<Address, bigint>();
+    for (const current of [...currentExecutions, ...failed]) {
+      const next = BigInt(current.transaction.nonce) + 1n;
+      if (next > (expectedNonces.get(current.safe) ?? 0n)) expectedNonces.set(current.safe, next);
+    }
+    assert.deepEqual(await Promise.all([...expectedNonces.keys()].map(nonce)), [
+      ...expectedNonces.values(),
+    ]);
     await assert.rejects(prepare(p, entries), /nonce does not match/);
     results.push({
       scenario: phase,
       transactionHash: r.transactionHash,
+      receiptStatus: r.status,
       safeTxHashes: [p, ...nested].map((v) => v.safeTxHash),
+      ...(failed.length ? { failedSafeTxHashes: failed.map((v) => v.safeTxHash) } : {}),
     });
     return r;
   }
@@ -354,6 +376,7 @@ try {
     assert.equal(r.logs.length, 0);
     assert.equal(await nonce(p.safe), before);
     assert.equal(await balance(recipient), value);
+    return r;
   }
 
   phase = "ordinary-2-of-3-native-and-onchain-replay-refusal";
@@ -371,6 +394,119 @@ try {
       2,
     ),
   );
+
+  phase = "same-safe-eoa-nested-success-consumes-two-nonces";
+  const selfInner = await proposal(root, {
+    value: "13",
+    nonce: String((await nonce(root)) + 1n),
+  });
+  const selfApprovals = await signatures(selfInner);
+  await assert.rejects(prepare(selfInner, selfApprovals), /nonce does not match/);
+  const selfPacked = await validateAndPackSignatures(
+    selfInner,
+    selfApprovals,
+    owners.map((v) => v.address),
+    2,
+  );
+  const selfOuter = await wrap(root, selfInner, selfPacked);
+  assert.notEqual(selfOuter.safeTxHash, selfInner.safeTxHash);
+  const selfBefore = await balance(root);
+  const recipientBeforeSelf = await balance(recipient);
+  await execute(selfOuter, await signatures(selfOuter), [selfInner]);
+  assert.equal(selfBefore - (await balance(root)), 13n);
+  assert.equal((await balance(recipient)) - recipientBeforeSelf, 13n);
+  await assert.rejects(prepare(selfInner, selfApprovals), /nonce does not match/);
+
+  phase = "same-safe-outer-success-does-not-mask-inner-failure";
+  const selfFailure = await proposal(root, {
+    value: String(parseEther("3")),
+    safeTxGas: "100000",
+    nonce: String((await nonce(root)) + 1n),
+  });
+  const selfFailurePacked = await validateAndPackSignatures(
+    selfFailure,
+    await signatures(selfFailure),
+    owners.map((v) => v.address),
+    2,
+  );
+  const selfFailureOuter = await wrap(root, selfFailure, selfFailurePacked);
+  const selfFailureBalance = await balance(root);
+  assert(selfFailureBalance < BigInt(selfFailure.transaction.value));
+  const recipientBeforeSelfFailure = await balance(recipient);
+  await execute(selfFailureOuter, await signatures(selfFailureOuter), [], [selfFailure]);
+  assert.equal(await balance(root), selfFailureBalance);
+  assert.equal(await balance(recipient), recipientBeforeSelfFailure);
+
+  phase = "nested-child-with-preassembled-eoa-quorum";
+  const signedInner = await proposal(signedChild, { value: "321" });
+  const signedPacked = await validateAndPackSignatures(
+    signedInner,
+    await signatures(signedInner),
+    owners.map((v) => v.address),
+    2,
+  );
+  const signedOuter = await wrap(root, signedInner, signedPacked);
+  const signedChildBalance = await balance(signedChild);
+  const signedRecipientBalance = await balance(recipient);
+  await execute(signedOuter, await signatures(signedOuter), [signedInner]);
+  assert.equal(signedChildBalance - (await balance(signedChild)), 321n);
+  assert.equal((await balance(recipient)) - signedRecipientBalance, 321n);
+
+  const plannedSignedChild = await proposal(signedChild, { value: "456" });
+  const plannedSignedApprovals = await signatures(plannedSignedChild);
+  const plannedSignedPacked = await validateAndPackSignatures(
+    plannedSignedChild,
+    plannedSignedApprovals,
+    owners.map((v) => v.address),
+    2,
+  );
+  const plannedSignedParent = await wrap(root, plannedSignedChild, plannedSignedPacked);
+  const plannedParentApprovals = await signatures(plannedSignedParent);
+  await prepare(plannedSignedParent, plannedParentApprovals);
+  phase = "signed-child-nonce-advance";
+  const signedIntervening = await proposal(signedChild);
+  await execute(signedIntervening, await signatures(signedIntervening));
+
+  phase = "child-eoa-signature-nonce-drift-refusal";
+  const actualSignedChild = await proposal(signedChild, {
+    ...plannedSignedChild.transaction,
+    nonce: String(await nonce(signedChild)),
+  });
+  assert.notEqual(actualSignedChild.safeTxHash, plannedSignedChild.safeTxHash);
+  assert.equal(
+    encodeExecuteTransaction(actualSignedChild, plannedSignedPacked),
+    plannedSignedParent.transaction.data,
+  );
+  await assert.rejects(
+    validateAndPackSignatures(
+      actualSignedChild,
+      plannedSignedApprovals,
+      owners.map((v) => v.address),
+      2,
+    ),
+    /Signature does not match/,
+  );
+  assert.equal(await nonce(root), BigInt(plannedSignedParent.transaction.nonce));
+  // Safe 1.5 bubbles the child's signature-check revert.
+  await assert.rejects(prepare(plannedSignedParent, plannedParentApprovals), /GS026/);
+  const signedRefusalBalance = await balance(signedChild);
+  const signedRefusal = await rawRefusal(
+    plannedSignedParent,
+    await validateAndPackSignatures(
+      plannedSignedParent,
+      plannedParentApprovals,
+      owners.map((v) => v.address),
+      2,
+    ),
+  );
+  assert.equal(await balance(signedChild), signedRefusalBalance);
+  assert.equal(await nonce(signedChild), BigInt(actualSignedChild.transaction.nonce));
+  results.push({
+    scenario: phase,
+    transactionHash: signedRefusal.transactionHash,
+    receiptStatus: signedRefusal.status,
+    safeTxHashes: [plannedSignedParent.safeTxHash],
+  });
 
   phase = "two-level-safe-native";
   const innerNative = await proposal(middle, { value: String(parseEther("0.2")) });
@@ -563,12 +699,13 @@ try {
   const report = {
     scope: "owned-local-Anvil-only",
     tool: tool.trim(),
-    topology: { root, middle, leaf, mixed },
+    topology: { root, middle, leaf, mixed, signedChild },
     oracleCases,
     results,
     limits: [
       "No EIP-1271 or contract-owner signing support added",
       "Caller/prevalidated nested slots are oracle-only",
+      "Nested EOA signatures are preassembled by this fixture, not a nested-signing UI",
       "Outer success does not prove inner outcome or child nonce",
       "No physical wallet, public chain, Hyperlane account or production evidence",
     ],
