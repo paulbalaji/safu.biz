@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -42,6 +42,7 @@ import {
 import { mnemonicToAccount } from "viem/accounts";
 import { foundry } from "viem/chains";
 import { z } from "zod";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 
 // Public local-development accounts. These keys must never hold real assets.
 const mnemonic = "test test test test test test test test test test test junk";
@@ -117,18 +118,6 @@ async function freePort() {
   await new Promise<void>((done, fail) => server.close((error) => (error ? fail(error) : done())));
   return address.port;
 }
-async function stop(child: ChildProcess | undefined) {
-  if (!child || child.pid === undefined || child.exitCode !== null || child.signalCode !== null)
-    return;
-  const exited = once(child, "exit");
-  const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
-  try {
-    child.kill("SIGTERM");
-    await exited;
-  } finally {
-    clearTimeout(timer);
-  }
-}
 async function writeJson(path: string, value: unknown) {
   await writeFile(
     path,
@@ -148,7 +137,7 @@ async function main() {
   )
     throw new Error("SAFU_APPROVAL_REPORT must be absolute and outside the repository");
   const directory = await mkdtemp(join(tmpdir(), "safu-approval-publication-"));
-  let child: ChildProcess | undefined;
+  let ownedAnvil: OwnedProcessHandle | undefined;
   const rows: {
     label: string;
     transactionHash: Hex;
@@ -161,7 +150,7 @@ async function main() {
   try {
     const port = await freePort();
     const rpcUrl = `http://127.0.0.1:${port}`;
-    child = spawn(
+    const child = spawn(
       "anvil",
       [
         "--host",
@@ -182,6 +171,7 @@ async function main() {
       ],
       { stdio: "ignore" },
     );
+    ownedAnvil = trackOwnedProcess(child, "child");
     let startupError: Error | undefined;
     child.on("error", (error: Error) => {
       startupError = error;
@@ -636,7 +626,7 @@ async function main() {
     await rm(recovered.signaturesFile);
     await rm(historical.proposalFile);
     await rm(historical.signaturesFile);
-    await stop(child);
+    await stopOwnedProcess(ownedAnvil);
     const offlinePrimaryRaw: unknown = JSON.parse(
       cli([
         "approval-publication-recover",
@@ -726,11 +716,8 @@ async function main() {
         .join(", ")}`,
     );
   } finally {
-    try {
-      await stop(child);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
+    await stopOwnedProcess(ownedAnvil);
+    await rm(directory, { recursive: true, force: true });
   }
 }
 await main();

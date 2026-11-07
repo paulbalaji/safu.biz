@@ -19,6 +19,20 @@ import { parseProposal, type SafeProposal, type SafeTokenSnapshot } from "@safu/
 import { getAddress, numberToHex } from "viem";
 import { TRACKED_TOKENS_KEY } from "../src/tracked-tokens.js";
 
+let failureReported = false;
+function reportFailure(failure: unknown) {
+  if (!process.env.CI || failureReported) return;
+  failureReported = true;
+  const detail = failure instanceof Error ? (failure.stack ?? failure.message) : String(failure);
+  const annotation = detail
+    .slice(0, 8000)
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  console.error(`::error title=Token UI fixture failed::${annotation}`);
+}
+process.on("uncaughtExceptionMonitor", reportFailure);
+
 // Browser/UI evidence with synthetic API snapshots. Real token/Safe execution is
 // independently covered by the root Worker/Anvil fixture, not this static preview.
 const appRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -774,6 +788,7 @@ try {
   );
   console.log(`Token UI browser fixture passed; artifacts ${output}`);
 } catch (failure) {
+  reportFailure(failure);
   if (browser) {
     const pages = browser.contexts().flatMap((entry) => entry.pages());
     await Promise.all(
