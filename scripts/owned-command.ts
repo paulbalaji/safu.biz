@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { StringDecoder } from "node:string_decoder";
 import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 
 export async function runOwnedCommand(
@@ -19,6 +20,8 @@ export async function runOwnedCommand(
   const completed = once(child, "close", { signal: controller.signal });
   let stdout = "";
   let stderr = "";
+  const stdoutDecoder = new StringDecoder("utf8");
+  const stderrDecoder = new StringDecoder("utf8");
   let outputBytes = 0;
   const capture = (target: "stdout" | "stderr", chunk: Buffer) => {
     if (controller.signal.aborted) return;
@@ -27,8 +30,8 @@ export async function runOwnedCommand(
       controller.abort(new Error(`Owned command output exceeded ${options.maxOutputBytes} bytes`));
       return;
     }
-    if (target === "stdout") stdout += chunk.toString("utf8");
-    else stderr += chunk.toString("utf8");
+    if (target === "stdout") stdout += stdoutDecoder.write(chunk);
+    else stderr += stderrDecoder.write(chunk);
   };
   child.stdout.on("data", (chunk: Buffer) => capture("stdout", chunk));
   child.stderr.on("data", (chunk: Buffer) => capture("stderr", chunk));
@@ -38,7 +41,12 @@ export async function runOwnedCommand(
   try {
     await completed;
     controller.signal.throwIfAborted();
-    return { stdout, stderr, status: child.exitCode, signal: child.signalCode };
+    return {
+      stdout: stdout + stdoutDecoder.end(),
+      stderr: stderr + stderrDecoder.end(),
+      status: child.exitCode,
+      signal: child.signalCode,
+    };
   } catch (error) {
     controller.signal.throwIfAborted();
     throw error;

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -71,6 +72,49 @@ for (const status of [0, 7]) {
     },
   );
 }
+
+test(
+  "owned command decodes split UTF-8 streams and flushes incomplete EOF",
+  { timeout: 10_000 },
+  async (t) => {
+    const directory = await mkdtemp(join(tmpdir(), "safu-command-utf8-"));
+    const marker = join(directory, "continue");
+    let owned: OwnedProcessHandle | undefined;
+    t.after(async () => {
+      if (owned) await emergencyStop(owned);
+      await rm(directory, { recursive: true, force: true });
+    });
+    const current = start(
+      [
+        "-e",
+        `const fs = require('node:fs');
+       fs.writeSync(1, Buffer.from([0xe2]));
+       fs.writeSync(2, Buffer.from([0xc3]));
+       const timer = setInterval(() => {
+         if (!fs.existsSync(${JSON.stringify(marker)})) return;
+         clearInterval(timer);
+         fs.writeSync(1, Buffer.from([0x82, 0xac, 0xc3]));
+         fs.writeSync(2, Buffer.from([0xa9]));
+       }, 5);`,
+      ],
+      { maxOutputBytes: 6 },
+    );
+    owned = current.owned;
+    assert.ok(owned.child.stdout && owned.child.stderr);
+    const prefixes = Promise.all([
+      once(owned.child.stdout, "data", { signal: AbortSignal.timeout(1000) }),
+      once(owned.child.stderr, "data", { signal: AbortSignal.timeout(1000) }),
+    ]).then(async ([[stdout], [stderr]]) => {
+      assert.deepEqual(stdout, Buffer.from([0xe2]));
+      assert.deepEqual(stderr, Buffer.from([0xc3]));
+      await writeFile(marker, "continue", { flag: "wx" });
+    });
+    const [result] = await Promise.all([current.result, prefixes]);
+    assert.deepEqual(result, { stdout: "\u20ac\ufffd", stderr: "\u00e9", status: 0, signal: null });
+    assert.ok(owned.closed());
+    assert.equal(current.running.size, 0);
+  },
+);
 
 test(
   "owned command deadline forces termination and closes pipes",
