@@ -1,5 +1,9 @@
 import { unavailablePendingReviewFixture } from "./safe-import-fixture.js";
-import { openActivityCategory, revealExactTransactionFields } from "./account-ui-fixture.js";
+import {
+  openActivityCategory,
+  revealExactTransactionFields,
+  assertTextFieldSelection,
+} from "./account-ui-fixture.js";
 import {
   unsupportedSafeImportFixture,
   unsupportedTokenDiscoveryFixture,
@@ -37,6 +41,17 @@ if (!output || !isAbsolute(output) || !relative(project, output).startsWith(".."
     "Set SAFU_ACTIVITY_DETAILS_SCREENSHOTS to an absolute scratch directory outside the repo",
   );
 const reportDirectory = output;
+let currentContext = "setup";
+process.on("uncaughtExceptionMonitor", (error) => {
+  const detail = `${currentContext}: ${error.stack ?? error.message}`;
+  const message = (
+    detail.length <= 4000 ? detail : `${detail.slice(0, 3000)}\n...\n${detail.slice(-995)}`
+  )
+    .replaceAll("%", "%25")
+    .replaceAll("\r", "%0D")
+    .replaceAll("\n", "%0A");
+  console.error(`::error title=Activity details fixture::${message}`);
+});
 const expectAbsent = process.env.SAFU_ACTIVITY_DETAILS_EXPECT_ABSENT === "1";
 await mkdir(output, { recursive: true });
 const safe = "0x1111111111111111111111111111111111111111";
@@ -268,13 +283,11 @@ async function assertExactFieldGrid(tab: Page, proposal: SafeProposal) {
     }, Promise.resolve());
   const calldata = tab.getByTestId("review-data");
   assert.equal(await calldata.inputValue(), proposal.transaction.data);
-  await calldata.focus();
-  assert.equal(
-    await calldata.evaluate((element) => {
-      if (!(element instanceof HTMLTextAreaElement)) throw new Error("Missing calldata field");
-      return element.selectionStart === 0 && element.selectionEnd === element.value.length;
-    }),
-    true,
+  await assertTextFieldSelection(
+    tab,
+    calldata,
+    tab.getByTestId("review-refundReceiver").locator(".transaction-copy-value"),
+    proposal.transaction.data,
   );
   const geometry = await fields.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
@@ -777,22 +790,11 @@ async function runViewport(width: number) {
     transfer.safeTxHash,
     "Focusing the stored hash selects the complete value",
   );
-  await calldata.focus();
-  assert.deepEqual(
-    await calldata.evaluate((element) => {
-      const input = element as HTMLTextAreaElement;
-      return {
-        start: input.selectionStart,
-        end: input.selectionEnd,
-        length: input.value.length,
-      };
-    }),
-    {
-      start: 0,
-      end: transfer.transaction.data.length,
-      length: transfer.transaction.data.length,
-    },
-    "Focusing calldata selects every signed byte",
+  await assertTextFieldSelection(
+    tab,
+    calldata,
+    tab.getByTestId("review-refundReceiver").locator(".transaction-copy-value"),
+    transfer.transaction.data,
   );
   if (width === 1280) {
     const rawNode = await transferRow.getByTestId("activity-transaction-data").elementHandle();
@@ -1843,14 +1845,17 @@ async function runEnrichmentViewport(width: number) {
 try {
   await [320, 390, 768, 1280].reduce<Promise<void>>(async (previous, width) => {
     await previous;
+    currentContext = `details/chromium/${width}`;
     await runViewport(width);
   }, Promise.resolve());
   if (!expectAbsent) {
     await [390, 1280].reduce<Promise<void>>(async (previous, width) => {
       await previous;
+      currentContext = `enrichment/chromium/${width}`;
       await runEnrichmentViewport(width);
     }, Promise.resolve());
   }
+  currentContext = "final assertions";
   assert.deepEqual(errors, []);
   assert.deepEqual(external, []);
   assert.deepEqual(wallet, []);
