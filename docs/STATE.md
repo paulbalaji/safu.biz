@@ -239,6 +239,11 @@ acceptance.
 The ordinary owned CLI demo also covers imported native/token gas-refund fields.
 Successful payments match Safe events and balance changes; refused native refunds
 and underfunded token refunds roll back destination effects and the Safe nonce.
+Funded false-return and malformed one-byte-return tokens also refuse the refund;
+legacy empty-return tokens succeed with independently checked payment balances.
+Direct token calls establish the exact return bytes without persisting effects.
+The malformed-return token can transfer in isolation, but its refund transfer and
+the original destination transfer both roll back when Safe rejects its return data.
 An inner failure can still consume the nonce and pay a refund without destination
 delivery. The CLI refuses these failure cases before submission; separately
 labelled owned raw transactions check their onchain outcomes. Browser refund
