@@ -57,6 +57,8 @@
     "apps/app/test/automatic-execution.browser.ts",
     "apps/app/test/activity-preflight.browser.ts",
     "scripts/import-job-worker-smoke.ts",
+    "scripts/governance-worker-smoke.ts",
+    "scripts/incoming-transfers-worker-smoke.ts",
     "apps/app/test/access-intents.browser.ts",
     "apps/app/test/upgrade-timelock-intents.browser.ts",
     "apps/app/test/timelock-batch-intents.browser.ts",

@@ -1506,8 +1506,12 @@ the 24 browser cases now include zero, dust and large native balances.
       path uses direct SIGKILL-first cleanup with bounded settlement and no
       preceding TERM. Shared lifecycle coverage comprises 20 cases: the prior
       18 TERM-first cases plus two SIGKILL-first cases. These synthetic local
-      fixtures are not chain-execution proof. Other launcher migrations remain
-      separate; no production behavior changes.
+      fixtures are not chain-execution proof. Governance and Incoming Transfers
+      also use shared shutdown and now belong to the script type-check gate.
+      Incoming Transfers retains its handle until shutdown succeeds and attempts
+      bridge closure even when stopping fails. Both preserve scratch state when
+      final cleanup fails. Native-coordination interruption handling and other
+      launcher migrations remain separate; no production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
       source observations. Never manufacture an owner proposal, quorum, approval,

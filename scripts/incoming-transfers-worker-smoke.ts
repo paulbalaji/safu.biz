@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,6 +12,7 @@ import {
   importJobTransferResponseSchema,
   type ImportJobHandle,
 } from "@safu/core/import-job";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
 
 const root = resolve(import.meta.dirname, "..");
 const directory = await mkdtemp(join(tmpdir(), "safu-incoming-worker-"));
@@ -24,7 +25,7 @@ const hash = `0x${"12".repeat(32)}`;
 const sourceCalls: string[] = [];
 const productCalls: { method: string; path: string; status: number }[] = [];
 const errors: string[] = [];
-let worker: ChildProcess | undefined;
+let worker: OwnedProcessHandle | undefined;
 let workerOutput = "";
 
 async function freePort() {
@@ -52,23 +53,8 @@ async function eventually<T>(operation: () => Promise<T>, timeout = 20_000): Pro
   return attempt();
 }
 async function stop() {
-  const child = worker;
+  await stopOwnedProcess(worker);
   worker = undefined;
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
-  const closed = once(child, "exit");
-  try {
-    process.kill(-child.pid, "SIGTERM");
-  } catch {
-    // The owned process may already have exited.
-  }
-  if (!(await Promise.race([closed.then(() => true), delay(3000).then(() => false)]))) {
-    try {
-      process.kill(-child.pid, "SIGKILL");
-    } catch {
-      // The owned process may already have exited.
-    }
-    await closed;
-  }
 }
 
 const bridge = createServer((request, response) => {
@@ -146,7 +132,7 @@ await writeFile(
 );
 const state = join(directory, "state");
 async function start() {
-  const environment = { ...process.env, WRANGLER_SEND_METRICS: "false" };
+  const environment: NodeJS.ProcessEnv = { ...process.env, WRANGLER_SEND_METRICS: "false" };
   delete environment.SAFE_API_KEY;
   delete environment.ALCHEMY_API_KEY;
   delete environment.SAFU_PRIVATE_KEY;
@@ -170,12 +156,12 @@ async function start() {
     ],
     { cwd: root, env: environment, stdio: ["ignore", "pipe", "pipe"], detached: true },
   );
+  worker = trackOwnedProcess(child);
   const collect = (chunk: Buffer) => {
     workerOutput = `${workerOutput}${chunk.toString()}`.slice(-20_000);
   };
   child.stdout?.on("data", collect);
   child.stderr?.on("data", collect);
-  worker = child;
   await eventually(async () => {
     assert.equal(child.exitCode, null, workerOutput);
     assert.equal((await fetch(`${origin}/api/health`)).status, 200);
@@ -235,6 +221,7 @@ try {
       "apps/service/src/safe-transfer-activity.ts",
       "apps/service/src/index.ts",
       "scripts/incoming-transfers-worker-smoke.ts",
+      "scripts/owned-process.ts",
     ].map(async (path) => ({
       path,
       sha256: createHash("sha256")
@@ -254,8 +241,13 @@ try {
   await writeFile(reportPath, JSON.stringify(report, null, 2) + "\n");
   console.log(JSON.stringify(report));
 } finally {
-  await stop();
-  await new Promise<void>((done) => bridge.close(() => done()));
+  try {
+    await stop();
+  } finally {
+    await new Promise<void>((done, reject) =>
+      bridge.close((error) => (error ? reject(error) : done())),
+    );
+  }
   if (process.env.SAFU_INCOMING_WORKER_KEEP !== "1")
     await rm(directory, { recursive: true, force: true });
 }
