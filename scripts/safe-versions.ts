@@ -47,7 +47,8 @@ import {
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
-import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
+import { stopOwnedProcess, trackOwnedProcess, type OwnedProcessHandle } from "./owned-process.js";
+import { runOwnedCommand, stopOwnedCommands } from "./owned-command.js";
 
 // Public local development mnemonic. These accounts must never hold real assets.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -165,44 +166,22 @@ function developmentKey(index: number): Hex {
   return toHex(key);
 }
 
+const ownedCliChildren = new Set<OwnedProcessHandle>();
 async function cli(arguments_: string[], options: { key?: Hex; refusal?: RegExp } = {}) {
   const environment = { ...process.env };
   delete environment.SAFU_PRIVATE_KEY;
   if (options.key) environment.SAFU_PRIVATE_KEY = options.key;
-  const child = spawn(process.execPath, [resolve("apps/cli/dist/index.js"), ...arguments_], {
-    env: environment,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  let stdout = "";
-  let stderr = "";
-  let outputBytes = 0;
-  let failure: Error | undefined;
-  const capture = (target: "stdout" | "stderr", chunk: Buffer) => {
-    outputBytes += chunk.byteLength;
-    if (outputBytes > 2 * 1024 * 1024) {
-      failure ??= new Error("CLI fixture output exceeded 2 MiB");
-      child.kill("SIGKILL");
-      return;
-    }
-    if (target === "stdout") stdout += chunk.toString("utf8");
-    else stderr += chunk.toString("utf8");
-  };
-  child.stdout.on("data", (chunk: Buffer) => capture("stdout", chunk));
-  child.stderr.on("data", (chunk: Buffer) => capture("stderr", chunk));
-  const timer = setTimeout(() => {
-    failure ??= new Error("CLI fixture exceeded 30 seconds");
-    child.kill("SIGKILL");
-  }, 30_000);
-  const result = await new Promise<{ status: number | null }>((resolveResult, reject) => {
-    child.once("error", reject);
-    child.once("close", (status) => resolveResult({ status }));
-  }).finally(() => clearTimeout(timer));
-  if (failure) throw failure;
+  const result = await runOwnedCommand(
+    ownedCliChildren,
+    process.execPath,
+    [resolve("apps/cli/dist/index.js"), ...arguments_],
+    { env: environment, timeoutMs: 30_000, maxOutputBytes: 2 * 1024 * 1024 },
+  );
   if (options.refusal) {
     assert.equal(result.status, 1, "CLI should refuse the operation");
-    assert.match(stderr, options.refusal);
-  } else assert.equal(result.status, 0, `CLI failed: ${stderr}`);
-  return stdout;
+    assert.match(result.stderr, options.refusal);
+  } else assert.equal(result.status, 0, `CLI failed: ${result.stderr}`);
+  return result.stdout;
 }
 
 async function releaseBytecode(version: SafeVersion, contract: string): Promise<Hex> {
@@ -905,9 +884,13 @@ async function main() {
     );
   } finally {
     try {
-      if (bridge) await bridge.close();
+      await stopOwnedCommands(ownedCliChildren);
     } finally {
-      await stopOwnedProcess(ownedAnvil);
+      try {
+        if (bridge) await bridge.close();
+      } finally {
+        await stopOwnedProcess(ownedAnvil);
+      }
     }
     await rm(directory, { recursive: true, force: true });
   }

@@ -1534,8 +1534,13 @@ the 24 browser cases now include zero, dust and large native balances.
       the real chain stop and offline reconstruction; final stop failure preserves
       scratch. History attempts Anvil shutdown even after proxy-close rejection
       and only removes scratch after successful cleanup. Its CLI children are
-      tracked at spawn for final teardown, but their primary completion wait and
-      the multi-version CLI wait still need separately bounded settlement.
+      tracked at spawn for final teardown. History and multi-version CLI commands
+      now share an abortable completion wait with their existing 40-second/3-MiB
+      and 30-second/2-MiB budgets. Deadline or output refusal enters bounded
+      SIGKILL cleanup rather than waiting indefinitely for pipe closure. Failed
+      cleanup keeps the handle for final teardown; bridge and Anvil cleanup are
+      still attempted, and scratch is only removed after the full chain succeeds.
+      A dedicated lifecycle suite is included in CI and script type checking.
       No production behavior changes.
 - [ ] Add separately typed, bounded module execution History. Preserve module,
       chain/Safe, execution hash, failed outcomes and incomplete pagination as
