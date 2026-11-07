@@ -426,7 +426,15 @@ async function main() {
       outcome: "included" | "inner-failure" | "reverted";
       submission: "CLI" | "owned-raw-oracle";
       gasToken: Address;
+      refundReceiver: Address;
+      effectiveRefundReceiver: Address;
       payment: string;
+      signedGasPrice: string;
+      baseGas: string;
+      effectiveGasPrice: string;
+      receiptGasUsed: string;
+      payerGasFeeWei: string;
+      payerNativeDeltaWei: string;
       tokenTransferReturnData?: Hex;
     }[] = [];
 
@@ -437,8 +445,11 @@ async function main() {
       to: Address,
       value: bigint,
       expected: "included" | "inner-failure" | RegExp,
-      expectedTokenReturnData?: Hex,
+      options: { tokenReturnData?: Hex; cappedNativeGasPrice?: bigint } = {},
     ) {
+      const gasPrice = options.cappedNativeGasPrice ?? 1n;
+      const beneficiary = refundReceiver === zeroAddress ? deployer.address : refundReceiver;
+      if (options.cappedNativeGasPrice !== undefined) assert.equal(gasToken, zeroAddress);
       const observedToken = gasToken === zeroAddress ? refundToken : gasToken;
       async function state() {
         const [
@@ -447,6 +458,7 @@ async function main() {
           destinationNative,
           refundNative,
           refusingNative,
+          payerNative,
           safeToken,
           refundedToken,
         ] = await Promise.all([
@@ -455,6 +467,7 @@ async function main() {
           client.getBalance({ address: recipient }),
           client.getBalance({ address: refundRecipient }),
           client.getBalance({ address: refusingRecipient }),
+          client.getBalance({ address: deployer.address }),
           client.readContract({
             address: observedToken,
             abi: tokenAbi,
@@ -465,7 +478,7 @@ async function main() {
             address: observedToken,
             abi: tokenAbi,
             functionName: "balanceOf",
-            args: [refundRecipient],
+            args: [beneficiary],
           }),
         ]);
         return {
@@ -474,6 +487,7 @@ async function main() {
           destinationNative,
           refundNative,
           refusingNative,
+          payerNative,
           safeToken,
           refundedToken,
         };
@@ -481,7 +495,7 @@ async function main() {
       const beforeRefund = await state();
       if (gasToken === token) assert(beforeRefund.safeToken < 21_000n);
       let tokenTransferReturnData: Hex | undefined;
-      if (expectedTokenReturnData !== undefined) {
+      if (options.tokenReturnData !== undefined) {
         assert.notEqual(gasToken, zeroAddress);
         assert(beforeRefund.safeToken >= 1_000_000n, "Return-shape cases must have funded refunds");
         const result = await client.call({
@@ -494,7 +508,7 @@ async function main() {
           }),
         });
         tokenTransferReturnData = result.data ?? "0x";
-        assert.equal(tokenTransferReturnData, expectedTokenReturnData);
+        assert.equal(tokenTransferReturnData, options.tokenReturnData);
         assert.deepEqual(await state(), beforeRefund, "Token eth_call must not persist effects");
       }
       const proposal = createProposal({
@@ -507,7 +521,7 @@ async function main() {
           operation: 0,
           safeTxGas: "100000",
           baseGas: "21000",
-          gasPrice: "1",
+          gasPrice: gasPrice.toString(),
           gasToken,
           refundReceiver,
           nonce: String(beforeRefund.nonce),
@@ -576,11 +590,17 @@ async function main() {
       const receipt = await client.waitForTransactionReceipt({ hash: transactionHash });
       const sent = await client.getTransaction({ hash: transactionHash });
       assert.equal(sent.to?.toLowerCase(), safe.toLowerCase());
+      assert.equal(getAddress(sent.from), deployer.address);
+      assert.equal(sent.nonce, payerNonce);
+      assert.equal(sent.value, 0n);
       assert.equal(sent.input, data);
       assert.equal(
         (await client.getBlock({ blockNumber: receipt.blockNumber })).hash,
         receipt.blockHash,
       );
+      assert(receipt.effectiveGasPrice > 0n);
+      const payerGasFee = receipt.gasUsed * receipt.effectiveGasPrice;
+      const afterRefund = await state();
       let payment = 0n;
       if (expected instanceof RegExp) {
         assert.equal(receipt.status, "reverted");
@@ -589,7 +609,10 @@ async function main() {
           "Refund refusal must not be an outer out-of-gas failure",
         );
         assert.equal(receipt.logs.length, 0);
-        assert.deepEqual(await state(), beforeRefund);
+        assert.deepEqual(afterRefund, {
+          ...beforeRefund,
+          payerNative: beforeRefund.payerNative - payerGasFee,
+        });
       } else {
         assert.equal(receipt.status, "success");
         assert.equal(readSafeExecutionOutcome(proposal, "1.5.0", receipt).status, expected);
@@ -613,16 +636,36 @@ async function main() {
           expected === "included" ? "ExecutionSuccess" : "ExecutionFailure",
         );
         payment = event.args.payment;
-        assert(payment >= 21_000n);
+        const paymentRate =
+          gasToken === zeroAddress && gasPrice > receipt.effectiveGasPrice
+            ? receipt.effectiveGasPrice
+            : gasPrice;
+        const baseGas = BigInt(proposal.transaction.baseGas);
+        // These empty-data value calls cannot earn EVM storage gas refunds.
+        const paymentUpperBound = (receipt.gasUsed + baseGas) * paymentRate;
+        assert(payment >= baseGas * paymentRate);
+        assert(payment <= paymentUpperBound);
+        if (options.cappedNativeGasPrice !== undefined) {
+          assert(gasPrice > receipt.effectiveGasPrice, "Native refund price cap must be exercised");
+          assert(
+            baseGas * gasPrice > paymentUpperBound,
+            "An uncapped refund must exceed the receipt-derived upper bound",
+          );
+        }
         const nativePayment = gasToken === zeroAddress ? payment : 0n;
         const tokenPayment = gasToken === zeroAddress ? 0n : payment;
         const delivered = expected === "included" ? value : 0n;
-        assert.deepEqual(await state(), {
+        assert.deepEqual(afterRefund, {
           ...beforeRefund,
           nonce: beforeRefund.nonce + 1n,
           safeNative: beforeRefund.safeNative - delivered - nativePayment,
           destinationNative: beforeRefund.destinationNative + delivered,
-          refundNative: beforeRefund.refundNative + nativePayment,
+          refundNative:
+            beforeRefund.refundNative + (beneficiary === refundRecipient ? nativePayment : 0n),
+          payerNative:
+            beforeRefund.payerNative -
+            payerGasFee +
+            (beneficiary === deployer.address ? nativePayment : 0n),
           safeToken: beforeRefund.safeToken - tokenPayment,
           refundedToken: beforeRefund.refundedToken + tokenPayment,
         });
@@ -637,7 +680,15 @@ async function main() {
         outcome: expected instanceof RegExp ? "reverted" : expected,
         submission: expected === "included" ? "CLI" : "owned-raw-oracle",
         gasToken,
+        refundReceiver,
+        effectiveRefundReceiver: beneficiary,
         payment: payment.toString(),
+        signedGasPrice: gasPrice.toString(),
+        baseGas: proposal.transaction.baseGas,
+        effectiveGasPrice: receipt.effectiveGasPrice.toString(),
+        receiptGasUsed: receipt.gasUsed.toString(),
+        payerGasFeeWei: payerGasFee.toString(),
+        payerNativeDeltaWei: (afterRefund.payerNative - beforeRefund.payerNative).toString(),
         ...(tokenTransferReturnData === undefined ? {} : { tokenTransferReturnData }),
       });
     }
@@ -659,7 +710,7 @@ async function main() {
       recipient,
       31n,
       /GS012/,
-      numberToHex(0, { size: 32 }),
+      { tokenReturnData: numberToHex(0, { size: 32 }) },
     );
     await verifyRefund(
       "token-refund-empty-return",
@@ -668,7 +719,7 @@ async function main() {
       recipient,
       37n,
       "included",
-      "0x",
+      { tokenReturnData: "0x" },
     );
     await verifyRefund(
       "token-refund-short-return",
@@ -677,7 +728,24 @@ async function main() {
       recipient,
       41n,
       /GS012/,
-      "0x01",
+      { tokenReturnData: "0x01" },
+    );
+    await verifyRefund(
+      "native-refund-default-receiver-capped",
+      zeroAddress,
+      zeroAddress,
+      recipient,
+      43n,
+      "included",
+      { cappedNativeGasPrice: 1_000_000_000_000n },
+    );
+    await verifyRefund(
+      "token-refund-default-receiver",
+      refundToken,
+      zeroAddress,
+      recipient,
+      47n,
+      "included",
     );
     await verifyRefund(
       "inner-failure-with-refund",

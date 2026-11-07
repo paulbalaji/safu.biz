@@ -241,6 +241,10 @@ Successful payments match Safe events and balance changes; refused native refund
 and underfunded token refunds roll back destination effects and the Safe nonce.
 Funded false-return and malformed one-byte-return tokens also refuse the refund;
 legacy empty-return tokens succeed with independently checked payment balances.
+Direct-EOA submissions also check native/token refunds with a zero-address receiver,
+including native refund-price capping. Observed payer balances reconcile the refund
+with the receipt's gas fee; a reverted raw oracle still charges that fee. The price
+cap is distinguished from uncapped payment using independent receipt-based bounds.
 Direct token calls establish the exact return bytes without persisting effects.
 The malformed-return token can transfer in isolation, but its refund transfer and
 the original destination transfer both roll back when Safe rejects its return data.
