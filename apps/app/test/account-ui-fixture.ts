@@ -1,6 +1,47 @@
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 
+export async function assertTextFieldSelection(
+  page: Page,
+  field: Locator,
+  neighbor: Locator,
+  value: string,
+  { reverse = false, settle }: { reverse?: boolean; settle?: () => Promise<void> } = {},
+) {
+  const browser = page.context().browser();
+  assert.ok(browser);
+  const prefix =
+    browser.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+" : "";
+  await neighbor.focus();
+  await page.keyboard.press(`${prefix}${reverse ? "Shift+" : ""}Tab`);
+  if (settle) await settle();
+  else
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+  const selection = await field.evaluate((node) => {
+    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement))
+      throw new Error("Expected a text field");
+    return {
+      focused: node === document.activeElement,
+      readOnly: node.readOnly,
+      value: node.value,
+      start: node.selectionStart,
+      end: node.selectionEnd,
+    };
+  });
+  assert.deepEqual(selection, {
+    focused: true,
+    readOnly: true,
+    value,
+    start: 0,
+    end: value.length,
+  });
+}
+
 async function revealDisclosure(disclosure: Locator) {
   await disclosure.waitFor();
   if ((await disclosure.getAttribute("open")) === null)

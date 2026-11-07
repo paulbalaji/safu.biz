@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { assertTextFieldSelection } from "./account-ui-fixture.js";
 import { once } from "node:events";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -666,6 +667,8 @@ async function checkIncomingData(
   assert.deepEqual({ ledger: [...ledger], evidence: [...evidence], wallet: [...wallet] }, before);
   await revealIncomingData(page, row);
   headerEvidence.push(await observeIncomingHeader(row, "data-restored-open"));
+  await assertTextFieldSelection(page, hash, summary, exactHash);
+  assert.deepEqual({ ledger: [...ledger], evidence: [...evidence], wallet: [...wallet] }, before);
 }
 
 async function assertNoHorizontalOverflow(page: Page, label: string) {

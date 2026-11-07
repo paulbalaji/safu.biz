@@ -3,6 +3,7 @@ import {
   openAccountSection,
   openActivityCategory,
   openTransactionAction,
+  assertTextFieldSelection,
 } from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -884,7 +885,14 @@ async function inspect(
           }
         }
         let keyboard: (string | null)[] = [];
-        await page.getByTestId("review-data").focus();
+        if (mode === "candidate")
+          await assertTextFieldSelection(
+            page,
+            page.getByTestId("review-data"),
+            page.getByTestId("review-refundReceiver").locator("code"),
+            scenario.proposal.transaction.data,
+          );
+        else await page.getByTestId("review-data").focus();
         if (mode === "candidate") {
           const collectionManage = page.getByTestId("collection-manage");
           const draftOptions = page.getByTestId("draft-preview-options");

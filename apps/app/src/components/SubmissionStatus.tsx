@@ -1,4 +1,5 @@
 import { Icon } from "../Icon.js";
+import { selectTextAfterFocus } from "../text-selection.js";
 import "./SubmissionStatus.css";
 
 export const restoredSubmissionMessage =
@@ -104,7 +105,7 @@ export function SubmissionStatus({
               readOnly
               rows={2}
               spellCheck={false}
-              onFocus={(event) => event.currentTarget.select()}
+              onFocus={(event) => selectTextAfterFocus(event.currentTarget)}
               onClick={(event) => event.currentTarget.select()}
             />
           </dd>
