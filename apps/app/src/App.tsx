@@ -5275,7 +5275,12 @@ export function App() {
                   readOnly
                   autoComplete="off"
                   spellCheck={false}
-                  onFocus={(event) => event.currentTarget.select()}
+                  onFocus={(event) => {
+                    const field = event.currentTarget;
+                    requestAnimationFrame(() => {
+                      if (field.isConnected && document.activeElement === field) field.select();
+                    });
+                  }}
                 />
               )}
             </div>

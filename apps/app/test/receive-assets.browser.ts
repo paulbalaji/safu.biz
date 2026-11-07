@@ -756,7 +756,20 @@ try {
                 name: "Safe address for manual copy",
               });
               assert.equal(await manualAddress.inputValue(), safe);
-              await manualAddress.focus();
+              await headerCopy.focus();
+              const tabToManualAddress = async (remaining: number): Promise<void> => {
+                if (await manualAddress.evaluate((node) => node === document.activeElement)) return;
+                if (remaining === 0) return;
+                await page.keyboard.press("Tab");
+                await tabToManualAddress(remaining - 1);
+              };
+              await tabToManualAddress(4);
+              await frames(page);
+              assert.equal(
+                await manualAddress.evaluate((node) => node === document.activeElement),
+                true,
+                "Manual address is naturally keyboard reachable",
+              );
               assert.deepEqual(
                 await manualAddress.evaluate((node) => {
                   if (!(node instanceof HTMLTextAreaElement))
