@@ -47,6 +47,7 @@ import {
 } from "@safu/core";
 import { connect } from "../apps/cli/src/runtime.js";
 import { officialRuntimeFixture } from "./official-runtime-fixture.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public local development mnemonic. These accounts must never hold real assets.
 const DEV_MNEMONIC = "test test test test test test test test test test test junk";
@@ -221,6 +222,7 @@ async function main() {
     ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
     { stdio: "ignore" },
   );
+  const ownedAnvil = trackOwnedProcess(anvil, "child");
   let startupError: Error | undefined;
   anvil.on("error", (error: Error) => {
     startupError = error;
@@ -902,16 +904,10 @@ async function main() {
       `${JSON.stringify({ network: "isolated Anvil", variants: results, cancellations: cancellationResults, verified: ["canonical contract hash", "official singleton runtime installation before initialization and proxy runtime installation after initialization", "six attested CLI simulate and execute lifecycles", "two Safe1.4.0 CLI refusals before estimation or broadcast", "six official-runtime contract behavior oracles and two compiled Safe1.4.0 contract behavior oracles", "typed, mixed and native-only EOA quorum with original bytes and v31/v32", "EOA approvals and owner ordering", "nonowner refusal", "insufficient quorum refusal", "successful simulation", "version-correct execution event", "native destination effect", "nonce replay refusal", "cancellation contract hash and exact ExecutionSuccess", "target signatures rejected for cancellation", "raw Safe GS020 insufficient-signature refusal", "raw Safe GS026 wrong-hash, stale and future-nonce refusals", "cancellation first makes ordinary same-nonce transaction stale", "ordinary first makes same-nonce cancellation stale", "queued cancellation approvals do not execute before the predecessor", "fresh current-state checks admit queued cancellation after predecessor", "cancellation preserves Safe and recipient balances"] }, null, 2)}\n`,
     );
   } finally {
-    if (bridge) {
-      await bridge.close();
-    }
-    if (anvil.exitCode === null && anvil.signalCode === null && anvil.pid) {
-      anvil.kill("SIGTERM");
-      await Promise.race([once(anvil, "exit"), delay(2000)]);
-      if (anvil.exitCode === null && anvil.signalCode === null) {
-        anvil.kill("SIGKILL");
-        await once(anvil, "exit");
-      }
+    try {
+      if (bridge) await bridge.close();
+    } finally {
+      await stopOwnedProcess(ownedAnvil);
     }
     await rm(directory, { recursive: true, force: true });
   }

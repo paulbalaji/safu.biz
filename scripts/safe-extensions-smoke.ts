@@ -31,6 +31,7 @@ import {
   validateAndPackSignatures,
   type SafeVersion,
 } from "../packages/core/src/index.js";
+import { stopOwnedProcess, trackOwnedProcess } from "./owned-process.js";
 
 // Public disposable local key; never a public provider, fork or configured Safe.
 const owner = mnemonicToAccount("test test test test test test test test test test test junk");
@@ -85,6 +86,7 @@ const child = spawn(
   ["--host", "127.0.0.1", "--port", String(port), "--chain-id", "31337", "--silent"],
   { stdio: "ignore" },
 );
+const ownedAnvil = trackOwnedProcess(child, "child");
 let startupError: Error | undefined;
 child.on("error", (error) => {
   startupError = error;
@@ -136,8 +138,9 @@ const transport = custom(
         });
         assert.equal(response.status, 200);
         assert(Number(response.headers.get("content-length") ?? "0") <= 1_048_576);
-        const reader = response.body?.getReader();
-        assert(reader);
+        const body = response.body;
+        if (body === null) throw new Error("Owned RPC response body is missing");
+        const reader = body.getReader();
         const chunks: Uint8Array[] = [];
         let bytes = 0;
         try {
@@ -413,12 +416,5 @@ try {
   await Promise.allSettled([...pending]);
   process.removeListener("SIGINT", stop);
   process.removeListener("SIGTERM", stop);
-  if (child.exitCode === null && child.signalCode === null) {
-    child.kill("SIGTERM");
-    await Promise.race([once(child, "exit"), delay(2000)]);
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-      await once(child, "exit");
-    }
-  }
+  await stopOwnedProcess(ownedAnvil);
 }
