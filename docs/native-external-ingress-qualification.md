@@ -489,9 +489,10 @@ and zero outbound calls. Both retained their thirteen source/Core fingerprints.
 Restoring only the old controller failed both new unit cases because cancellation
 was never called. The external negative also failed with its observer installed
 but no cancellation-start/fulfillment events. These failed controls remain separate
-from the positive runs. The affected HTTP test file passed all 68 cases; build and
-quality checks passed after replacing two new serial test-body parses with
-`Promise.all` to satisfy lint, without changing behavior or refreshing a baseline.
+from the positive runs. Build passed. The initial quality check found two new
+serial test-body parses; replacing them with `Promise.all` satisfied lint without
+changing behavior or refreshing a baseline. The affected HTTP test file then
+passed all 68 cases again, and the quality check passed.
 
 This qualifies original cancellation-promise settlement for the two measured local
 authorized header refusals, not physical producer termination, transport-close
