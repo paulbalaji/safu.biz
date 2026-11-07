@@ -1,4 +1,8 @@
-import { revealExactTransactionFields, openTransactionAction } from "./account-ui-fixture.js";
+import {
+  revealExactTransactionFields,
+  openTransactionAction,
+  assertTextFieldSelection,
+} from "./account-ui-fixture.js";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -1278,7 +1282,63 @@ try {
                     1,
                   );
                 } else {
+                  if (name === "verified") {
+                    await exact(f.page);
+                    const before = { requests: f.requests.length, wallet: f.calls.length };
+                    await assertTextFieldSelection(
+                      f.page,
+                      f.page.getByTestId("review-data"),
+                      f.page.getByTestId("review-refundReceiver").locator("code"),
+                      proposal.transaction.data,
+                      { settle: () => f.page.clock.runFor(32) },
+                    );
+                    await f.page.evaluate(() => {
+                      const field = document.querySelector<HTMLTextAreaElement>(
+                        "[data-testid=review-data]",
+                      );
+                      const neighbor = document.querySelector<HTMLElement>(
+                        "[data-testid=review-refundReceiver] code",
+                      );
+                      if (!field || !neighbor) throw new Error("Missing exact transaction fields");
+                      field.blur();
+                      field.setSelectionRange(0, 0);
+                      field.focus();
+                      neighbor.focus();
+                    });
+                    await f.page.clock.runFor(32);
+                    assert.deepEqual(
+                      await f.page.getByTestId("review-data").evaluate((field) => {
+                        if (!(field instanceof HTMLTextAreaElement))
+                          throw new Error("Missing calldata field");
+                        return {
+                          focused: field === document.activeElement,
+                          start: field.selectionStart,
+                          end: field.selectionEnd,
+                        };
+                      }),
+                      { focused: false, start: 0, end: 0 },
+                      "A deferred selection does not run after focus leaves the field",
+                    );
+                    assert.deepEqual(
+                      { requests: f.requests.length, wallet: f.calls.length },
+                      before,
+                    );
+                  }
                   await submit(f);
+                  if (name === "verified") {
+                    const before = { requests: f.requests.length, wallet: f.calls.length };
+                    await assertTextFieldSelection(
+                      f.page,
+                      f.page.getByTestId("submission-hash"),
+                      f.page.getByTestId("check-submission"),
+                      hash,
+                      { reverse: true, settle: () => f.page.clock.runFor(32) },
+                    );
+                    assert.deepEqual(
+                      { requests: f.requests.length, wallet: f.calls.length },
+                      before,
+                    );
+                  }
                   assert.equal(f.count("/api/execution"), 1);
                   assert.equal(
                     f.count("/api/balance"),

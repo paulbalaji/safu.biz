@@ -1,6 +1,73 @@
 import assert from "node:assert/strict";
 import type { Locator, Page } from "playwright";
 
+export async function assertTextFieldSelection(
+  page: Page,
+  field: Locator,
+  neighbor: Locator,
+  value: string,
+  { reverse = false, settle }: { reverse?: boolean; settle?: () => Promise<void> } = {},
+) {
+  const browser = page.context().browser();
+  assert.ok(browser);
+  const prefix =
+    browser.browserType().name() === "webkit" && process.platform === "darwin" ? "Alt+" : "";
+  await neighbor.focus();
+  await page.keyboard.press(`${prefix}${reverse ? "Shift+" : ""}Tab`);
+  if (settle) await settle();
+  else
+    await page.evaluate(
+      () =>
+        new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done())),
+        ),
+    );
+  const selection = await field.evaluate((node) => {
+    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement))
+      throw new Error("Expected a text field");
+    return {
+      focused: node === document.activeElement,
+      readOnly: node.readOnly,
+      value: node.value,
+      start: node.selectionStart,
+      end: node.selectionEnd,
+    };
+  });
+  assert.deepEqual(selection, {
+    focused: true,
+    readOnly: true,
+    value,
+    start: 0,
+    end: value.length,
+  });
+  const exposure = await field.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    const document = node.ownerDocument;
+    const viewport = document.documentElement;
+    return {
+      top: bounds.top,
+      bottom: bounds.bottom,
+      left: bounds.left,
+      right: bounds.right,
+      width: viewport.clientWidth,
+      height: viewport.clientHeight,
+      exposed: [bounds.top + 2, bounds.bottom - 2].every((y) => {
+        const hit = document.elementFromPoint((bounds.left + bounds.right) / 2, y);
+        return hit !== null && (hit === node || node.contains(hit));
+      }),
+    };
+  });
+  const subpixelTolerance = 0.5;
+  assert.ok(
+    exposure.top >= -subpixelTolerance &&
+      exposure.bottom <= exposure.height + subpixelTolerance &&
+      exposure.left >= -subpixelTolerance &&
+      exposure.right <= exposure.width + subpixelTolerance &&
+      exposure.exposed,
+    `Focused text field remains exposed: ${JSON.stringify(exposure)}`,
+  );
+}
+
 async function revealDisclosure(disclosure: Locator) {
   await disclosure.waitFor();
   if ((await disclosure.getAttribute("open")) === null)

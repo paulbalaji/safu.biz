@@ -102,6 +102,7 @@ import {
   type SavedSafeInput,
 } from "./saved-safes.js";
 import { TransactionFields, selectExactValue } from "./components/TransactionFields.js";
+import { selectTextAfterFocus } from "./text-selection.js";
 import { TransactionIntentActions } from "./components/TransactionIntentActions.js";
 import { DraftSimulation } from "./components/DraftSimulation.js";
 import { TransactionExplanation } from "./components/TransactionExplanation.js";
@@ -5275,12 +5276,7 @@ export function App() {
                   readOnly
                   autoComplete="off"
                   spellCheck={false}
-                  onFocus={(event) => {
-                    const field = event.currentTarget;
-                    requestAnimationFrame(() => {
-                      if (field.isConnected && document.activeElement === field) field.select();
-                    });
-                  }}
+                  onFocus={(event) => selectTextAfterFocus(event.currentTarget)}
                 />
               )}
             </div>

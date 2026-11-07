@@ -1,5 +1,6 @@
 import type { SafeProposal } from "@safu/core";
 import { useId } from "react";
+import { selectTextAfterFocus } from "../text-selection.js";
 import "./TransactionFields.css";
 
 export function selectExactValue(element: HTMLElement) {
@@ -86,7 +87,7 @@ export function TransactionFields({
         rows={2}
         spellCheck={false}
         aria-label={`Calldata, ${(transaction.data.length - 2) / 2} bytes. Select exact value to copy.`}
-        onFocus={(event) => event.currentTarget.select()}
+        onFocus={(event) => selectTextAfterFocus(event.currentTarget)}
         onClick={(event) => event.currentTarget.select()}
       />
       {showDelegateWarning && transaction.operation === 1 && (

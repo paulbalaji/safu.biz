@@ -12,6 +12,7 @@ import { assetBalanceLabel } from "../asset-format.js";
 import { IncomingTransferController, type IncomingTransferLoader } from "../incoming-transfers.js";
 import { Icon } from "../Icon.js";
 import { AddressIdentity } from "./AddressIdentity.js";
+import { selectTextAfterFocus } from "../text-selection.js";
 import { NativeAssetLogo, TokenLogo } from "./AssetLogo.js";
 import { watchVisibleActivity } from "../visible-queue-refresh.js";
 import "./IncomingTransfers.css";
@@ -231,7 +232,7 @@ export function IncomingTransferRow({
               value={row.transactionHash}
               readOnly
               spellCheck={false}
-              onFocus={(event) => event.currentTarget.select()}
+              onFocus={(event) => selectTextAfterFocus(event.currentTarget)}
               onClick={(event) => event.currentTarget.select()}
             />
           </label>
