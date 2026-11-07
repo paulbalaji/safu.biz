@@ -40,6 +40,32 @@ export async function assertTextFieldSelection(
     start: 0,
     end: value.length,
   });
+  const exposure = await field.evaluate((node) => {
+    const bounds = node.getBoundingClientRect();
+    const document = node.ownerDocument;
+    const viewport = document.documentElement;
+    return {
+      top: bounds.top,
+      bottom: bounds.bottom,
+      left: bounds.left,
+      right: bounds.right,
+      width: viewport.clientWidth,
+      height: viewport.clientHeight,
+      exposed: [bounds.top + 2, bounds.bottom - 2].every((y) => {
+        const hit = document.elementFromPoint((bounds.left + bounds.right) / 2, y);
+        return hit !== null && (hit === node || node.contains(hit));
+      }),
+    };
+  });
+  const subpixelTolerance = 0.5;
+  assert.ok(
+    exposure.top >= -subpixelTolerance &&
+      exposure.bottom <= exposure.height + subpixelTolerance &&
+      exposure.left >= -subpixelTolerance &&
+      exposure.right <= exposure.width + subpixelTolerance &&
+      exposure.exposed,
+    `Focused text field remains exposed: ${JSON.stringify(exposure)}`,
+  );
 }
 
 async function revealDisclosure(disclosure: Locator) {
