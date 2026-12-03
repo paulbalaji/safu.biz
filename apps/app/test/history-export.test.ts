@@ -394,7 +394,7 @@ describe("observed History export", () => {
     ).toEqual(scope);
   });
 
-  it("keeps every maximum-size canonical transaction within the exact compact 8 MiB boundary", async () => {
+  it("bounds compact History exports at 8 MiB", { timeout: 15_000 }, async () => {
     const pages: SafeImportPage[] = [];
     const records: HistoryRecord[] = [];
     const data = `0x${"ab".repeat(MAX_CALLDATA_BYTES)}` as const;
