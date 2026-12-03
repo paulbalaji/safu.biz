@@ -3,25 +3,22 @@
 Independent transaction coordination for Safe accounts. Agents propose, owners
 approve, and the Safe enforces its current authorization rules.
 
-This is the single monorepo for the transaction core, CLI, contracts, marketing
-website, browser app, read-only service, and documentation. It is a personal project, private during early
-development and prepared for public release. First-party code is MIT licensed.
+This MIT-licensed project includes the transaction core, CLI, contracts, browser
+app, read-only service, and documentation. The hosted app has been retired.
+[safu.biz](https://safu.biz) describes the project’s goals. Follow the
+instructions below to run the prototype locally.
 
 ## Run the prototype
 
 Install Git, Node from `.nvmrc`, and Foundry **1.5.0** (`forge` and `anvil` must be
 on `PATH`). Use the exact pnpm version in `package.json`.
 
-Use `~/work/safu` as the working checkout. Clone only for initial setup; routine
-work and parallel agents reuse this directory. Temporary worktrees and generated
-campaign artifacts must be cleaned up when their task ends; see
+Reuse your existing checkout for development. See the
 [workspace and cleanup rules](AGENTS.md#workspace-and-cleanup).
-An authorized cloud session uses its provided repository checkout instead of this
-local path; see [cloud continuation](docs/WORKLIST.md#fresh-cloud-session).
 
 ```sh
-git clone git@github.com:paulbalaji/safu.biz.git ~/work/safu
-cd ~/work/safu
+git clone https://github.com/paulbalaji/safu.biz.git
+cd safu.biz
 nvm use
 npm install --global pnpm@12.16.1
 pnpm install --frozen-lockfile
@@ -319,13 +316,11 @@ pnpm dev:service   # Worker and built app on localhost:8787
 pnpm dev:app       # Vite proxies /api to localhost:8787
 ```
 
-The service supports the configured major Alchemy EVM networks through the
-dedicated Safu Alchemy project, including Ethereum, Base, Arbitrum, Optimism,
-Polygon, HyperEVM, Robinhood, BNB Chain, and Avalanche. Store its API key as
-an `ALCHEMY_API_KEY` Cloudflare Worker secret, never a browser environment variable.
-No RPC key, production secret, or live endpoint response is needed to build or run
-CI. See [service configuration](apps/service/README.md). Cloudflare and Depot use
-personal accounts; the explicitly approved Alchemy project is the RPC exception.
+An operator can configure the read-only service with their own `ALCHEMY_API_KEY`
+server secret. The service supports Ethereum, Base, Arbitrum, Optimism, Polygon,
+HyperEVM, Robinhood, BNB Chain, Avalanche, and other configured chains. Builds,
+CI, and the isolated coordination demo run without an RPC key or hosted Safu
+service. See [service configuration](apps/service/README.md).
 
 ```sh
 pnpm exec playwright install chromium
@@ -376,10 +371,10 @@ see [execution checks and limits](docs/browser-execution.md).
 | `scripts`       | Local end-to-end demo and zero-debt quality checks                               |
 | `docs`          | Architecture, provenance, quality policy, and current state                      |
 
-`safu.biz` serves all product pages. The application is configured for `app.safu.biz`. There is no separate docs site. Start the site locally with
-`pnpm dev`. [Site development and deployment](apps/site/README.md) uses the personal
-Cloudflare account and the pinned `cf` CLI. No Hyperlane account or private
-dependency is required. Source builds do not fetch live application data. The bounded transaction reader is described in [transaction decoding](docs/transaction-decoding.md).
+Run the static product site locally with `pnpm dev`. The Worker configurations
+remain available as a starting point for a self-hosted deployment. Builds use
+public dependencies and run without live application data. See
+[site development](apps/site/README.md) and [transaction decoding](docs/transaction-decoding.md).
 
 Turbo uses local caching explicitly. Contract dependencies come from committed
 Soldeer pins; normal installation refuses changes to accepted manifests/locks.

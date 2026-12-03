@@ -8,13 +8,12 @@ inspection and signing checks use RPC.
 
 ## RPC configuration
 
-Production RPC access uses a Safu-specific Alchemy key in the Cloudflare secret
-binding `ALCHEMY_API_KEY`. The Worker constructs provider URLs internally. Keep
-the key in Cloudflare secrets, never plaintext configuration, source, browser
-assets, request parameters, logs, or exported proposal files. Configure the
-secret using the personal Cloudflare CLI before deploying; do not paste its
-value into shell arguments or commit it. Cloudflare and Depot remain personally
-owned infrastructure.
+For self-hosting, set your Worker name and domain in `cloudflare.config.ts` and
+update the corresponding expectations in `scripts/guard-retained-config.mjs`
+at the repository root. Supply your own `ALCHEMY_API_KEY` as a Cloudflare secret.
+The Worker constructs provider URLs internally. Keep the key out of source,
+browser assets, requests, logs, and exported files. The local loopback profile
+below runs without a key.
 
 Supported production mainnets are Ethereum, Base, Arbitrum, Optimism, Polygon,
 BNB Smart Chain, Avalanche, Gnosis, HyperEVM, Robinhood Chain, Monad, Unichain,

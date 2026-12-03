@@ -1284,8 +1284,8 @@ production runtime. The first manual publisher
 stopped before snapshot creation on pre-existing runner credential locations.
 Presence-only diagnostics identified them and qualified removal of those fixed
 disposable paths. Publisher correction and manifest provenance are separate from
-restoration and the finite comparison; see
-[the experiment](ci-browser-image.md).
+restoration and the finite comparison. The provider-specific experiments were
+retired when CI moved to GitHub Actions.
 
 PR #112's publisher-path correction passed all sixteen PR checks and merged as
 `35a3278f6ed22acc9973319e87bfd3b94b30b755`. Its exact-main transaction lane failed

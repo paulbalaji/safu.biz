@@ -1,9 +1,9 @@
 # Website state
 
-The website has four product pages on `safu.biz`: overview, architecture, security,
-and roadmap. Main navigation links these pages directly. Technical setup and
-contributor instructions live in the repository; personal-site lessons remain in
-the research gist.
+The website has four pages: overview, architecture, security, and roadmap.
+Main navigation links these pages directly. Technical setup and contributor
+instructions live in the repository. The deployment records below describe the
+former hosted prototype.
 
 Content describes the mission, design goals, and major milestones rather than
 routine repository changes. Architecture, security, and roadmap have their own
@@ -15,14 +15,13 @@ records, and independent reconstruction without the hosted transaction service.
 Public pending intent is an explicit privacy tradeoff.
 
 The initial separate docs deployment and build splitting have been retired.
-Astro builds one `dist/` asset tree for the personal `safu-marketing` Worker.
-The separate browser application is available at `app.safu.biz`; the overview
-links to its early prototype.
+Astro builds one `dist/` asset tree. The website records below refer to the
+previous Cloudflare deployment.
 
 Verification covers all four output routes, their canonical URLs, local links,
 assets, anchors, zero client scripts, Astro diagnostics, native quality checks,
 and formatting. Desktop/mobile rendering and live production readback remain
-separate from local builds and Depot CI.
+separate from local builds and GitHub Actions.
 
 Passkeys, hosted coordination, device proof, independent recovery, contract audit,
 and production Safe transaction execution remain product implementation gates.

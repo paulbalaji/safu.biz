@@ -8,10 +8,8 @@ the operator explicitly runs its execution command.
 The project is in early development. No audit, physical-device acceptance,
 production transaction execution, or independent recovery proof is claimed.
 
-While the repository is private, report vulnerabilities directly to the
-maintainer through an existing private channel. Before public release, enable
-and verify GitHub private vulnerability reporting. Do not publish sensitive details,
-credentials, or pending production signatures in public issues.
+Report vulnerabilities through GitHub's private vulnerability reporting. Keep
+sensitive details, credentials, and pending signatures out of public issues.
 
 Security-sensitive changes need behavior/refusal tests and review of the exact
 final source. The current client supports the documented Safe 1.5.0 EOA path;

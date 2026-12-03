@@ -1,20 +1,17 @@
 # Working on Safu
 
-Safu coordinates transactions for existing Safe accounts. This single `safu.biz`
-monorepo owns the core, CLI, contracts, marketing, docs, browser app, and read-only service. It is Paul Balaji's
-personal project. Keep it independent of Hyperlane accounts, private packages,
-infrastructure, credentials, and operational data, except the explicitly authorized
-Safu Alchemy project for EVM RPC. Keep that project’s API key in a server-side
-Cloudflare secret; Cloudflare and Depot remain on personal accounts.
+Safu coordinates transactions for existing Safe accounts. This monorepo owns the
+core, CLI, contracts, static site, docs, browser app, and read-only service. Use
+public dependencies and synthetic fixtures. Keep self-hosted service credentials
+in server-side secrets.
 
 ## Workspace and cleanup
 
-- Work in `~/work/safu`. Reuse this checkout and its installed dependencies; do not
-  create sibling checkouts or worktrees for routine parallel tasks. Give agents
+- Reuse the current checkout and its installed dependencies. Use a single
+  checkout for routine work. Give agents
   disjoint write sets and keep Git operations and shared manifests under one owner.
-- In an explicitly authorized cloud development session, use its provided Safu
-  checkout as the canonical workspace instead of requiring the local home path.
-  Apply the same single-checkout, ownership and cleanup rules there.
+- Apply the same single-checkout, ownership and cleanup rules in cloud development
+  sessions.
 - If isolation genuinely requires a temporary worktree, record its path, branch
   and owner. Remove it when merged, abandoned or no longer needed, before handing
   off the task. Preserve uncommitted, untracked and ignored work and recovery refs
@@ -60,9 +57,8 @@ Cloudflare secret; Cloudflare and Depot remain on personal accounts.
   Identify affected trust boundaries and abuse paths, preserve resource budgets,
   and validate relevant latency, CPU, RPC, storage and browser costs with evidence.
 - Keep generated outputs, secrets, local chain state, and AI transcripts out of Git.
-- Run CI from `.depot/workflows/` in the personal `pbio` Depot organization. Do not
-  add GitHub Actions execution or Dependabot update jobs. Future container builds
-  must use personal Depot infrastructure when a real container consumer exists.
+- Run CI from `.github/workflows/` on standard GitHub-hosted runners. Keep action
+  versions pinned to commit SHAs and workflow permissions read-only.
 
 ## Verification and delivery
 
@@ -82,8 +78,7 @@ Cloudflare secret; Cloudflare and Depot remain on personal accounts.
   and identify the next weak flow without waiting for user screenshots.
 - Keep local tests, CI, review, merge, deployment, activation, device tests, and live
   transaction proof distinct. Record only evidence that actually exists.
-- Cloudflare resources and tokens belong to the personal project. Untrusted PR
-  checks must not receive production secrets or deployment permissions.
+- Untrusted PR checks must run with local fixtures and read-only permissions.
 
 Read `README.md` for supported commands and `docs/STATE.md` for the current
 implementation and remaining gates. Do not copy private handoff documents into

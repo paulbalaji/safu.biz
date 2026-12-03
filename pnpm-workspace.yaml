@@ -30,3 +30,5 @@ overrides:
   solc@0.7.6>fs-extra: 11.4.1
   # AJV permits this patched URI parser within its existing dependency range.
   ajv@8.20.0>fast-uri: 3.1.9
+  # Upstream consumers still pin a version affected by GHSA-37g9-w4hg-h9qr.
+  ws@8.21.0: 8.23.0
