@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 
-const workflowPath = ".depot/workflows/ci.yml";
+const workflowPath = ".github/workflows/ci.yml";
 const laneCounts = Object.freeze({ workspace: 3, composition: 2, transactions: 4 });
 const buildCommands = Object.freeze({
   workspace: "pnpm exec turbo run build --filter=@safu/app --cache local:rw",
@@ -158,9 +158,14 @@ function baselineSource() {
     encoding: "utf8",
   }).trim();
   assert(mergeBase.length > 0, `no merge base with CI partition baseline ${ref}`);
+  const previousPath =
+    spawnSync("git", ["cat-file", "-e", `${mergeBase}:${workflowPath}`], { stdio: "ignore" })
+      .status === 0
+      ? workflowPath
+      : ".depot/workflows/ci.yml";
   return {
     mergeBase,
-    source: execFileSync("git", ["show", `${mergeBase}:${workflowPath}`], {
+    source: execFileSync("git", ["show", `${mergeBase}:${previousPath}`], {
       encoding: "utf8",
       maxBuffer: 1024 * 1024,
     }),
@@ -254,64 +259,6 @@ if (previous !== undefined) {
     requireBaselineCommands(before, after, lane);
   }
 }
-
-// The manual comparison must run the real lane, not a smaller browser canary.
-const experimentSource = await readFile(".depot/workflows/browser-image-experiment.yml", "utf8");
-assert(experimentSource.includes("  workflow_dispatch:"), "manual experiment trigger");
-assert(!/^  (?:push|pull_request|schedule):/mu.test(experimentSource), "no automatic experiment");
-const experimentJobs = parseJobs(experimentSource);
-assert.deepEqual([...experimentJobs.keys()], ["baseline", "snapshot"]);
-for (const [name, block] of experimentJobs) {
-  assert.deepEqual(
-    fixtureRuns(block),
-    fixtureRuns(jobs.get("workspace-2")),
-    `${name} retains the complete workspace-2 fixture workload`,
-  );
-  const text = block.join("\n");
-  assert(text.includes("github.ref == 'refs/heads/main'"), `${name} uses reviewed main workflow`);
-  assert(text.includes("timeout-minutes: 10"), `${name} stays bounded`);
-  assert(!text.includes("continue-on-error:"), `${name} cannot soft-fail`);
-  for (const command of [
-    "pnpm install --frozen-lockfile",
-    buildCommands.workspace,
-    "git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json",
-  ])
-    assert(text.includes(command), `${name} preserves ${command}`);
-}
-assert(
-  experimentJobs
-    .get("baseline")
-    .join("\n")
-    .includes("pnpm exec playwright install --with-deps chromium webkit"),
-);
-assert(
-  !experimentJobs.get("snapshot").join("\n").includes("pnpm exec playwright install"),
-  "no download fallback in snapshot comparison",
-);
-assert(
-  experimentJobs.get("snapshot").join("\n").includes("safu/ci-browsers@${{ inputs.image-digest }}"),
-  "snapshot is addressed by digest",
-);
-
-const publisherSource = await readFile(".depot/workflows/browser-image.yml", "utf8");
-assert(publisherSource.includes("  workflow_dispatch:"), "manual publisher trigger");
-assert(!/^  (?:push|pull_request|schedule):/mu.test(publisherSource), "no automatic publisher");
-assert(!publisherSource.includes("actions/checkout@"), "publisher has no repository checkout");
-assert(!publisherSource.includes("secrets."), "publisher has no configured project secrets");
-assert.deepEqual([...parseJobs(publisherSource).keys()], ["publish"]);
-for (const boundary of [
-  "github.ref == 'refs/heads/main'",
-  "timeout-minutes: 10",
-  "JSON.parse(s).block_disk",
-  "f4dd1f908bc50679115b150d30ca7ed4fd0b3d521065f73a379fec2bef1be5a9",
-  "e4f12a6eca384db25710e3fc089afca74466a24c500e297e3dda5854306a8e01",
-  '"$tool" thin-compose',
-  "--upload-mode oci-x-depot",
-  "--max-age 2d",
-  "${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}",
-  "compgen -e",
-])
-  assert(publisherSource.includes(boundary), `publisher preserves ${boundary}`);
 
 process.stdout.write(
   `${JSON.stringify({

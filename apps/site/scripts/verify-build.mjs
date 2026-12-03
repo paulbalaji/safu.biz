@@ -31,6 +31,10 @@ await Promise.all(
       `${file} needs its own canonical URL`,
     );
     assert.ok(!html.includes("docs.safu.biz"), `${file} links to the retired docs host`);
+    assert.ok(!html.includes("app.safu.biz"), `${file} links to the retired app host`);
+    if (path === "/") {
+      assert.ok(html.includes('href="https://github.com/paulbalaji/safu.biz"'));
+    }
     const pageUrl = new URL(path, origin);
     await Promise.all(
       [...html.matchAll(/(?:href|src)="([^"?]+)"/g)].map(async (match) => {

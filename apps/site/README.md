@@ -1,15 +1,14 @@
 # Safu website
 
-One static website at `safu.biz`, with four pages:
+The static project site at `safu.biz` has four pages:
 
 - `/`: product overview.
 - `/architecture/`: transaction flow and authority model.
 - `/security/`: approval, security, and recovery boundaries.
 - `/roadmap/`: current, in-progress, and future features.
 
-There is no separate docs website. Developer instructions live in the repository;
-personal engineering lessons stay in the research gist. The browser application
-is served at `app.safu.biz`; this workspace serves the product website at `safu.biz`.
+Developer instructions live in the repository. See the [root README](../../README.md)
+to run the browser app locally.
 
 ## Development
 
@@ -32,15 +31,7 @@ the transaction packages use TS7.
 
 ## Deployment
 
-The single Worker serves the complete `dist/` tree. The existing internal Worker
-name is `safu-marketing`. Use personal Cloudflare authentication:
-
-```sh
-pnpm deploy
-```
-
-For a local Worker preview, use `pnpm --filter @safu/site preview`. Default Worker
-mode has no custom domains; explicit `prod` mode binds `safu.biz`. The pinned `cf`
-CLI uses `cloudflare.config.ts`; Wrangler supplies its static-assets build backend.
-Depot CI checks source without Cloudflare or wallet credentials. Publication is
-an explicit operator step, followed by live page and asset verification.
+Serve the complete `dist/` tree on any static host. For a local Worker preview,
+use `pnpm --filter @safu/site preview`. For a Cloudflare deployment, configure
+your Worker name and domain in `deploy/marketing/cloudflare.config.ts` before
+running the deploy script. GitHub Actions builds and verifies the site locally.

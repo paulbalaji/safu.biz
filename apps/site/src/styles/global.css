@@ -480,24 +480,6 @@ h2 {
   font-size: 13px;
   color: var(--green);
 }
-.app-reservation {
-  display: flex;
-  gap: 12px;
-  margin-top: 32px;
-  padding-top: 22px;
-  border-top: 1px solid #47614f;
-  font-size: 11px;
-  line-height: 1.8;
-  color: #c2cdbd;
-}
-.app-reservation .status-dot {
-  margin-top: 6px;
-  background: var(--green);
-}
-.app-reservation strong {
-  font-weight: 400;
-  color: var(--paper);
-}
 .closing-section {
   padding-block: 88px 94px;
   text-align: center;

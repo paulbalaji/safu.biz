@@ -1,5 +1,9 @@
 # Implementation state
 
+The deployment and live verification records below describe the former hosted
+prototype. For current local setup and checks, use the [README](../README.md) and
+[CI documentation](ci.md).
+
 Updated 7 November 2026. This page describes supported behavior, the deployed
 release and remaining gates. The current release table records the 7 November
 App deployment and provider readback; Marketing remains unchanged from 28 October.

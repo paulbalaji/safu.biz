@@ -16,14 +16,14 @@ env:
   TURBO_TEAM: ""
   TURBO_TEAMID: ""
   TURBO_TELEMETRY_DISABLED: "1"
-  # Reviewed Site build-staging wiring migration: retain scanner, lint-tool pins, zero findings and complete owned-source coverage.
-  SAFU_QUALITY_POLICY_MIGRATION: "47de168ae2577065f33190fd56f0b0d4f9ffd355ca7dfc3d95870dad14b7dc9d:ebeb8cd5d05b8d3054929249be8800ac993bfbfab5506b46dc5e37a236d6b3ec"
+  # Astro security patch changes the pinned site manifest while preserving zero findings.
+  SAFU_QUALITY_POLICY_MIGRATION: "ebeb8cd5d05b8d3054929249be8800ac993bfbfab5506b46dc5e37a236d6b3ec:51d1d4a7502fbbe40caedaaa4596cea9eb3f52ef6ae12b7f473a437ec5702ffb"
 jobs:
   verify:
     name: verify
     needs: [checks, workspace, composition, transactions]
     if: ${{ always() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every verification job to succeed
@@ -44,7 +44,7 @@ jobs:
           fi
   checks:
     name: checks
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source and full comparison history
@@ -160,7 +160,7 @@ jobs:
     name: workspace
     needs: [workspace-1, workspace-2, workspace-3]
     if: ${{ always() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every workspace shard to succeed
@@ -177,7 +177,7 @@ jobs:
           fi
   workspace-1:
     name: workspace-1
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -213,7 +213,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   workspace-2:
     name: workspace-2
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -253,7 +253,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   workspace-3:
     name: workspace-3
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -307,7 +307,7 @@ jobs:
     name: composition
     needs: [composition-1, composition-2]
     if: ${{ always() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every composition shard to succeed
@@ -322,7 +322,7 @@ jobs:
           fi
   composition-1:
     name: composition-1
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -370,7 +370,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   composition-2:
     name: composition-2
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -432,7 +432,7 @@ jobs:
     name: transactions
     needs: [transactions-1, transactions-2, transactions-3, transactions-4]
     if: ${{ always() }}
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Require every transactions shard to succeed
@@ -451,7 +451,7 @@ jobs:
           fi
   transactions-1:
     name: transactions-1
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -501,7 +501,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-2:
     name: transactions-2
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -550,7 +550,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-3:
     name: transactions-3
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -615,7 +615,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   transactions-4:
     name: transactions-4
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Check out source without persisted credentials
@@ -668,7 +668,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock quality-baseline.json
   coordination:
     name: coordination
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check out source without persisted credentials
@@ -703,7 +703,7 @@ jobs:
         run: git diff --exit-code -- pnpm-lock.yaml contracts/foundry.toml contracts/soldeer.lock
   secrets:
     name: secrets
-    runs-on: depot-ubuntu-24.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: Check out full history without persisted credentials

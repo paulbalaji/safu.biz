@@ -749,25 +749,6 @@ production-completion claim.
       After the frontend live closeout, removed four further superseded clean
       worktrees under the same checks, for 27 total. Ordinary removal succeeded
       and all Git refs remained unchanged; no physical disk saving is claimed.
-- [ ] Prioritize the trusted Depot browser-image experiment. PR #110's WebKit
-      acquisition took 253.869 seconds in one lane versus 3.790 seconds on main;
-      the complete runs took 512 and 274 seconds. Compare a pinned, immutable
-      browser image against the unchanged workload, preserving all sixteen checks
-      and isolation from untrusted PR writers. Measure pull/setup and total wall
-      time before adopting it. The [manual publisher and comparison](ci-browser-image.md)
-      use a reviewed immutable digest as the code-integrity boundary; ambient
-      trusted-job registry write/availability risks remain distinct. See
-      [Depot CI cost and setup](depot-costs.md). PR #111 passed all sixteen PR/main
-      checks. Its first publisher stopped before snapshot creation on pre-existing
-      runner credential locations; diagnostics confirmed the fixed cleanup and
-      actual command interface. The corrected publisher completed from qualified
-      PR #113 main and reported its digest. Authenticated manifest capture and
-      independent offline representation validation passed; earlier reader
-      refusals remain recorded. Baseline A1 passed in 263 seconds, but consumer B1
-      failed before runner creation because Depot could not resolve the immutable
-      digest. The campaign stopped: A2/B2 were not dispatched, normal CI is unchanged
-      and no image is adopted. Investigate supported immutable runner identities
-      before proposing another finite campaign; no speedup or saving is proven.
 - [x] Ship the measured Overview fixture browser reuse improvement. Reuse one
       browser per engine while retaining all 58 fresh contexts, serial case order,
       assertions, read limits and 64 captures. One paired local run passed with
@@ -1990,20 +1971,8 @@ the 24 browser cases now include zero, dust and large native balances.
 - [ ] Measure initial bundle/route cost, parser latency and allocations, RPC/API
       usage, cold discovery latency, backfill throughput, cancellation and cache hits.
       Optimize measured bottlenecks without weakening validation or coverage.
-- [ ] Measure Depot CI wall time, aggregate runner-seconds, repeated setup and
-      account cost after each material workflow change. Keep every verification
-      command and required gate. Do not add a GitHub Actions execution path or a
-      branch-shared browser cache; evaluate a trusted immutable Depot snapshot
-      only through a separately reviewed miss/hit experiment. See
-      [Depot CI cost and setup](depot-costs.md).
-      PR #102 passed in 289 seconds; exact main took 469 seconds, including one
-      253-second WebKit download. Prepare a trusted versioned browser image with
-      exact Playwright revisions and strict local inventory checks, preserving
-      all 61 commands and 69 gates. Prove writer isolation and measure cold/warm
-      startup, total runner seconds and storage before replacing download steps.
-
-## Cost controls and typography
-
+- [ ] Measure GitHub Actions wall time, aggregate runner time, and repeated setup
+      after material workflow changes. Preserve fixture coverage and required gates.
 - [ ] Measure marketing asset cache behavior before changing its header policy.
       Live hashed stylesheets currently inherit both global `max-age=0` and
       Astro `max-age=31536000` values. Cloudflare [joins matching header rules](https://developers.cloudflare.com/workers/static-assets/headers/),
@@ -2110,7 +2079,7 @@ the 24 browser cases now include zero, dust and large native balances.
       PR #121's corrected head/main passed in 283/301 seconds; the first Linux
       browser run exposed an inbox fixture navigation race, corrected with explicit
       response fences while preserving request counts and limits.
-      See [measured CI evidence](ci.md) and [cost controls](depot-costs.md).
+      See [current CI checks](ci.md).
       Measure exact job and command durations, setup/build repetition, cache hits
       and runner allocation before changing the graph. Partition slow browser and
       execution fixtures without dropping any command, assertion or comparison
@@ -2244,9 +2213,8 @@ the 24 browser cases now include zero, dust and large native balances.
 
 For each slice: focused behavior/refusal and lifecycle tests, required quality
 checks against its merge base, appropriate independent/comprehensive review,
-required Depot checks, protected merge, exact-main checks, immutable deployment,
-and live readback. Keep these stages distinct. Preserve third-party provenance,
-personal-project infrastructure and public-ready repository hygiene.
+required GitHub Actions checks, protected merge, and exact-main checks. Preserve
+third-party provenance and keep private data out of the repository.
 
 Public positions research (2026-10-17): [Alchemy Portfolio catalog](https://www.alchemy.com/docs/reference/portfolio-apis)
 covers token/NFT/transfer data; [ERC-4626](https://eips.ethereum.org/EIPS/eip-4626)
