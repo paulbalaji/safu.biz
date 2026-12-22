@@ -15,6 +15,9 @@ assert.ok(html.includes("Safu is retired"));
 assert.ok(html.includes(`rel="canonical" href="${origin}/"`));
 assert.ok(html.includes('href="https://github.com/paulbalaji/safu.biz"'));
 assert.ok(html.includes('href="#main"'));
+assert.ok(html.includes(`property="og:image" content="${origin}/preview.png"`));
+const preview = await readFile(resolve(root, "preview.png"));
+assert.deepEqual([preview.readUInt32BE(16), preview.readUInt32BE(20)], [1200, 630]);
 assert.doesNotMatch(html, /<script[\s>]/i);
 
 for (const [, href] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
