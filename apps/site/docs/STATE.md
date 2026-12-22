@@ -1,35 +1,11 @@
 # Website state
 
-The website has four pages: overview, architecture, security, and roadmap.
-Main navigation links these pages directly. Technical setup and contributor
-instructions live in the repository. The deployment records below describe the
-former hosted prototype.
+The public site is a single retirement note at [safu.pbio.xyz](https://safu.pbio.xyz/).
+The build checks the canonical URL, local assets, source link, anchors, and absence of client scripts or extra HTML pages.
 
-Content describes the mission, design goals, and major milestones rather than
-routine repository changes. Architecture, security, and roadmap have their own
-visual diagrams and cards. Public branding is standalone, with no personal project credit.
+## Former product site
 
-Safe already supplies account authorization, execution, and onchain hash approval.
-Safu’s planned contribution is complete pending proposal data, discoverable approval
-records, and independent reconstruction without the hosted transaction service.
-Public pending intent is an explicit privacy tradeoff.
-
-The initial separate docs deployment and build splitting have been retired.
-Astro builds one `dist/` asset tree. The website records below refer to the
-previous Cloudflare deployment.
-
-Verification covers all four output routes, their canonical URLs, local links,
-assets, anchors, zero client scripts, Astro diagnostics, native quality checks,
-and formatting. Desktop/mobile rendering and live production readback remain
-separate from local builds and GitHub Actions.
-
-Passkeys, hosted coordination, device proof, independent recovery, contract audit,
-and production Safe transaction execution remain product implementation gates.
-
-The architecture page lists supported Safe 1.3.0, 1.4.0, 1.4.1, and 1.5.0 base/L2
-variants with current EOA signing scope. OpenZeppelin is explicitly under evaluation:
-no contract or product version is shipped yet. This is compatibility information,
-not a repository progress feed.
+The following notes describe the previous deployment and its verification.
 
 PR #159 merged the App-aligned typography, restrained palette and simpler review
 example. Local Chromium/WebKit rendering passed all four routes at 1280/390 px,
