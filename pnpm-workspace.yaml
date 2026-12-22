@@ -32,3 +32,6 @@ overrides:
   ajv@8.20.0>fast-uri: 3.1.9
   # Upstream consumers still pin a version affected by GHSA-37g9-w4hg-h9qr.
   ws@8.21.0: 8.23.0
+  # SVGO 4.1.0 still selects css-what 7 and the domutils 3 selector stack.
+  svgo@4.1.0>css-select: 7.0.0
+  svgo@4.1.0>css-what: 8.1.0
