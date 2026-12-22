@@ -6,6 +6,6 @@ export default defineConfig(({ mode }) => ({
     compatibilityDate: "2026-10-15",
     workersDev: false,
     previewUrls: false,
-    domains: mode === "prod" ? ["safu.biz"] : [],
+    domains: mode === "prod" ? ["safu.pbio.xyz"] : [],
   },
 }));

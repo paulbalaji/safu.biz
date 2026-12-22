@@ -5,7 +5,7 @@ approve, and the Safe enforces its current authorization rules.
 
 This MIT-licensed project includes the transaction core, CLI, contracts, browser
 app, read-only service, and documentation. The hosted app has been retired.
-[safu.biz](https://safu.biz) describes the project’s goals. Follow the
+The [retirement note](https://safu.pbio.xyz/) explains why. Follow the
 instructions below to run the prototype locally.
 
 ## Run the prototype
