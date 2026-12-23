@@ -1,4 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 242" fill="none" stroke="#16372d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .sleep path { animation: drift 3.6s ease-in-out infinite; }
+      .sleep path:nth-child(2) { animation-delay: -3s; }
+      .sleep path:nth-child(3) { animation-delay: -2.4s; }
+      @keyframes drift {
+        0%, 100% { opacity: .35; }
+        50% { opacity: 1; transform: translate(1px, -3px); }
+      }
+    }
+  </style>
   <defs>
     <pattern id="shade" width="6" height="6" patternUnits="userSpaceOnUse">
       <circle cx="2" cy="2" r="1" fill="#16372d" stroke="none"/>
@@ -21,6 +32,10 @@
   <circle cx="137" cy="146" r="14" fill="#d9f894"/>
   <path d="m137 146 5-7" />
   <path d="M244 102h10m-10 11h10m-10 11h10" stroke-width="3"/>
-  <path d="M181 46h11l-11 11h11m15-32h16l-16 16h16m20-31h22l-22 22h22" transform="rotate(-7 222 35)"/>
+  <g class="sleep" transform="rotate(-7 222 35)">
+    <path d="M181 46h11l-11 11h11"/>
+    <path d="M207 25h16l-16 16h16"/>
+    <path d="M243 10h22l-22 22h22"/>
+  </g>
   <path d="M31 113v16m-8-8h16m247 40v12m-6-6h12" stroke-width="3"/>
 </svg>
