@@ -53,7 +53,7 @@ header div {
   align-items: center;
 }
 header {
-  padding: 24px 0;
+  padding: clamp(12px, 3svh, 24px) 0;
   border-bottom: 1px solid #ced5c7;
   justify-content: space-between;
 }
@@ -81,16 +81,16 @@ header span::before {
 main {
   margin: auto;
   text-align: center;
-  padding: clamp(20px, 5vh, 62px) 0 clamp(40px, 11vh, 120px);
+  padding: clamp(12px, 12svh - 65px, 62px) 0 clamp(18px, 19svh - 100px, 120px);
 }
 main img {
-  width: min(78%, 320px);
+  width: min(78%, 36svh, 320px);
   height: auto;
 }
 h1 {
   margin: 14px 0 24px;
   font:
-    700 clamp(42px, 8vw, 82px)/1.05 "Space Grotesk",
+    700 clamp(42px, min(8vw, 10svh), 82px)/1.05 "Space Grotesk",
     sans-serif;
   letter-spacing: -0.075em;
 }
@@ -112,4 +112,27 @@ main a {
 ::selection {
   background: #d9f894;
   color: var(--ink);
+}
+
+@media (min-width: 640px) and (max-height: 520px) {
+  main {
+    display: grid;
+    grid-template-columns: min(32vw, 54svh) minmax(0, 42ch);
+    column-gap: 4vw;
+    text-align: left;
+    align-items: center;
+  }
+  main img {
+    width: 100%;
+    grid-row: 1 / 5;
+  }
+  h1,
+  p,
+  main a {
+    margin: 4px 0;
+    justify-self: start;
+  }
+  p {
+    font-size: 16px;
+  }
 }
